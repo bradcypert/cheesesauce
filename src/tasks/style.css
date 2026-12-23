@@ -415,3 +415,23 @@
     display: none;
   }
 }
+.t-links {
+  padding: 0 20px 18px;
+}
+.t-links > div {
+  border-top: 1px solid var(--edge);
+  padding: 8px 0;
+}
+.t-links button:first-child {
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.t-links small {
+  color: var(--soft);
+}
+.t-setup .t-warning {
+  margin-bottom: 10px;
+}

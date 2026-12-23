@@ -617,6 +617,7 @@ header .i-header {
   font-size: 13px;
   font-weight: 570;
 }
+.t-setup .i-subject,
 .i-editor .i-subject {
   font-size: 22px;
   line-height: 1.25;
@@ -872,4 +873,32 @@ header .i-header {
 .i-editor .i-excerpt {
   border-radius: 9px;
   margin: 14px 0;
+}
+.i-providers {
+  margin: 18px 20px 0;
+  background: #17181e;
+  border-radius: 10px;
+  padding: 4px;
+  gap: 4px;
+}
+.i-providers button {
+  flex: 1;
+  justify-content: center;
+  padding: 9px;
+  color: var(--soft);
+}
+.issues .i-providers button[aria-pressed="true"] {
+  background: #343542;
+  color: var(--amber);
+  box-shadow: 0 1px 4px #08091266;
+}
+.i-key .i-search {
+  flex: 1;
+  min-width: 0;
+}
+.i-pad > p.i-hint {
+  margin-top: 10px;
+  color: var(--soft);
+  font-size: 12px;
+  margin-bottom: 0;
 }

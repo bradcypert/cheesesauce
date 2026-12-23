@@ -1,3 +1,4 @@
+import { testLinear } from "./linear-flow.mjs";
 import { testTask } from "./task-flow.mjs";
 import assert from "node:assert/strict";
 
@@ -232,6 +233,8 @@ export async function testIssues(app, win) {
   await win.getByLabel("Quick issue").click();
   await field("Issue title").fill("Save for tomorrow");
   await click("Save draft");
+  assert.equal((await writes()).length, 6);
+  await testLinear(app, win);
   assert.equal((await writes()).length, 6);
   console.log(
     "Issue discovery, agent triage, selection capture, batched approval, comments and local drafts passed.",

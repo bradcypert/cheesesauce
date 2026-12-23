@@ -33,7 +33,7 @@ import {
   type TaskAction,
   type Result,
 } from "./types";
-type Start = { scope: Scope; issue: Issue };
+type Start = { scope: Scope; issue: Issue } | "local";
 type Act = (a: TaskAction) => Promise<Result>;
 type LocalDraft = { version: number; edit?: Plan; text: string };
 export function useTasks(account?: string) {
@@ -91,11 +91,13 @@ export function Setup({
 }) {
   const [repo, set] = useState<Repository>(),
     [index, pick] = useState(0),
+    [title, setTitle] = useState(""),
     [text, write] = useState(""),
     [busy, wait] = useState(false),
     [error, warn] = useState("");
   const base = repo?.branches[index];
   const mismatch =
+    source !== "local" &&
     source.scope.provider === "github" &&
     repo &&
     repo.remote?.toLowerCase() !== source.scope.project.name.toLowerCase();
@@ -105,14 +107,18 @@ export function Setup({
     try {
       if (start && repo && base && agent)
         await act({
-          type: "start",
+          ...(source === "local"
+            ? { type: "local" as const, title, body: text }
+            : {
+                type: "start" as const,
+                scope: source.scope,
+                key: source.issue.key,
+              }),
           ticket: repo.ticket,
           base,
-          scope: source.scope,
-          key: source.issue.key,
           provider: agent.provider,
           model: agent.model,
-          instruction: text,
+          instruction: source === "local" ? "" : text,
         });
       else {
         const r = await act({ type: "choose" });
@@ -128,12 +134,40 @@ export function Setup({
     }
   }
   return (
-    <Modal title="Plan this issue" close={busy ? undefined : close} narrow>
+    <Modal
+      title={source === "local" ? "New local task" : "Plan this issue"}
+      close={busy ? undefined : close}
+      narrow
+    >
       <div className="t-setup i-scroll">
-        <div className="t-kicker">
-          {source.scope.project.name} {source.issue.display}
-        </div>
-        <h2>{source.issue.title}</h2>
+        {source === "local" ? (
+          <>
+            <input
+              className="i-subject"
+              autoFocus
+              aria-label="Task title"
+              placeholder="What should change?"
+              maxLength={256}
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+            />
+            <textarea
+              rows={4}
+              aria-label="Task description"
+              placeholder="Add context, constraints or acceptance criteria (optional)"
+              maxLength={65536}
+              value={text}
+              onChange={(e) => write(e.target.value)}
+            />
+          </>
+        ) : (
+          <>
+            <div className="t-kicker">
+              {source.scope.project.name} {source.issue.display}
+            </div>
+            <h2>{source.issue.title}</h2>
+          </>
+        )}
         <button className="t-repo" disabled={busy} onClick={() => run(false)}>
           <FolderOpen />
           <span>{repo?.root ?? "Choose a local Git repository"}</span>
@@ -172,17 +206,20 @@ export function Setup({
             )}
           </>
         )}
-        <textarea
-          aria-label="Planning guidance"
-          placeholder="Anything the agent should keep in mind?"
-          value={text}
-          rows={3}
-          onChange={(e) => write(e.target.value)}
-        />
+        {source !== "local" && (
+          <textarea
+            aria-label="Planning guidance"
+            placeholder="Anything the agent should keep in mind?"
+            value={text}
+            rows={3}
+            onChange={(e) => write(e.target.value)}
+          />
+        )}
         <p>
           Choose a trusted repository. {agent?.name ?? "The agent"} will receive
-          the issue, tracked file names and relevant committed text. Edits and
-          test commands require your approval.
+          {source === "local" ? "your task" : "the issue"}, tracked file names
+          and relevant committed text. Edits and test commands require your
+          approval.
         </p>
         {error && <Note>{error}</Note>}
       </div>
@@ -194,7 +231,7 @@ export function Setup({
         {agent ? (
           <button
             className="i-primary"
-            disabled={!base || busy}
+            disabled={!base || busy || (source === "local" && !title.trim())}
             onClick={() => run(true)}
           >
             <Sparkles />
@@ -346,11 +383,24 @@ export function TaskView({
         <button onClick={toggle} aria-label="Toggle sidebar">
           <PanelLeft />
         </button>
-        <button onClick={back} aria-label="Back to issues">
+        <button
+          onClick={back}
+          aria-label={t.local ? "Back to session" : "Back to issues"}
+        >
           <ArrowLeft />
         </button>
         <strong>
-          {t.scope.project.name} <span>{t.issue.display}</span>
+          {t.scope.project.title ?? t.scope.project.name}{" "}
+          <span>{t.issue.display}</span>
+          {t.links?.map((l) => (
+            <span
+              key={l.scope.provider + l.scope.user.id + l.id}
+              title={l.scope.project.name + " · " + l.title}
+            >
+              {" "}
+              · {l.display}
+            </span>
+          ))}
         </strong>
         <div className="spacer" />
         <span className="t-model" title={t.provider}>
@@ -404,7 +454,13 @@ export function TaskView({
           <div className="t-scroll" ref={log}>
             <details className="t-source">
               <summary>
-                Original issue <span>{t.issue.display}</span>
+                {t.local ? (
+                  "Task description"
+                ) : (
+                  <>
+                    Original issue <span>{t.issue.display}</span>
+                  </>
+                )}
               </summary>
               <Rich text={t.issue.body || "No description."} />
             </details>
@@ -459,7 +515,7 @@ export function TaskView({
             {running && (
               <div className="t-live">
                 <LoaderCircle className="spin" />
-                {t.events.at(-1) || "Reading the issue…"}
+                {t.events.at(-1) || "Reading the task…"}
               </div>
             )}
           </div>

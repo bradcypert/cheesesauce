@@ -1,32 +1,50 @@
 # Cheesesauce
 
-Cheesesauce is a desktop workspace for software development. You can discuss code, manage GitHub issues, and take an issue through planning, local implementation and testing with a bundled Codex agent and an eligible ChatGPT plan. It runs without a separate API key or global Codex installation.
+Cheesesauce is a desktop workspace for software development. You can discuss code, manage GitHub and Linear issues, and take an issue or a standalone task through planning, local implementation and testing with a bundled Codex agent and an eligible ChatGPT plan. The agent runs without a separate OpenAI API key or global Codex installation.
 
 ## Try it
 
 Open Cheesesauce, choose **Continue with ChatGPT**, and allow plan usage in your system browser. Pick a model from your account, attach a small source file, and ask about it. Enter submits a message. Shift+Enter adds a line. Use the square stop button to interrupt a response. Reopen a session from the sidebar to continue it.
 
-Ordinary chat sends prompts and selected text files to OpenAI. It accepts up to six UTF-8 files totaling 128 KB per turn. Attach only content you intend to share. A file is sent as text, so questions about later edits require attaching the updated file. Chat runs in an empty directory with read-only permissions and shell execution disabled. Start a task from an issue to work with a repository.
+Ordinary chat sends prompts and selected text files to OpenAI. It accepts up to six UTF-8 files totaling 128 KB per turn. Attach only content you intend to share. A file is sent as text, so questions about later edits require attaching the updated file. Chat runs in an empty directory with read-only permissions and shell execution disabled. Choose **New local task** or **Plan issue** to work with a repository.
 
 Manage accounts and plan usage from **Connection settings**. OpenAI determines eligibility, limits, and model access. There is no fallback to API-key billing. The subscription connection follows OpenAI’s [local application sign-in flow](https://developers.openai.com/siwc/token-sharing-open-source) and [Codex integration](https://developers.openai.com/siwc/token-sharing-open-source/codex-app-server). Check [preview limitations](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations) before changing distribution or enabling additional tools.
 
-## Manage GitHub issues
+## Manage GitHub and Linear issues
+
+Choose **Issues** in the sidebar. Use the project name at the top of the inbox to switch trackers, repositories or teams. You can also change the destination at the top of a new draft.
+
+### GitHub
 
 Install the [GitHub CLI](https://cli.github.com/) separately. If you already use it with GitHub.com, open **Issues** and choose a repository. Otherwise run `gh auth login --hostname github.com` first. You can also enter an owner/repository pair or repository URL. No local checkout is required. The GitHub identity is independent of your ChatGPT account. Check the username, repository and visibility in the review panel.
+
+### Linear
+
+Select **Linear**, enter a [personal API key](https://linear.app/developers/graphql#personal-api-keys) in the password field, then choose a team. Grant only the team access and issue permissions you need. Enter the key only in the connection dialog. The desktop checks the account and encrypts the key with OS-backed storage when available. Otherwise it keeps the key in memory until quit. **Forget key** removes the local connection. Revoke keys separately in Linear. Reconnect to the same workspace, account and team to see earlier drafts.
+
+Search by words, a key such as `ENG-42`, or a Linear issue URL. The inbox displays the team’s workflow status. Completed, canceled and duplicate issues count as closed. **Close issue** chooses a completed state. **Reopen** uses the team’s default backlog or unstarted state when possible, then falls back to the first matching state in workflow order. Other edits preserve the existing status. An issue can have one assignee. Ambiguous member or label names block the write.
+
+### Shared inbox
 
 | To do this | Start here |
 | --- | --- |
 | Capture a follow-up | Select text in a conversation or issue and press **Ctrl+I** or **⌘I**. Edit the draft yourself or ask the agent to fill it in. Your unsent chat stays in place. |
-| Find an issue | Press **Ctrl+Shift+I** or **⌘⇧I**. Search by words, number or issue URL in the selected repository. Filter by status or assignment. |
+| Find an issue | Press **Ctrl+Shift+I** or **⌘⇧I**. Search by words, issue key or URL in the selected repository or team. Filter by status or assignment. |
 | Work from chat | Type `/issue Add a retry button to failed uploads` or `/issues #42 Draft a reply asking for reproduction steps`. Enter opens the relevant view with your request ready to send. |
 | Triage several issues | Choose **Triage issues** to start with up to ten recently updated open issues, or check up to 30 in the inbox. Ask the agent to group duplicates, suggest labels or draft replies. |
-| Review work | Open **Drafts**, select changes and review the exact fields. Only **Publish … to GitHub** sends a write. Find successful changes and locally linked issues in **Activity**. |
+| Review work | Open **Drafts**, select changes and review the exact fields. Only **Publish … to GitHub** or **Publish … to Linear** sends a write. Find successful changes and locally linked issues in **Activity**. |
 
-You can create issues, revise titles and descriptions, change labels and assignees, comment, close and reopen. Automatic duplicate suggestions compare against loaded issues locally. **Check GitHub for duplicates** searches GitHub using words from the title. **Link instead** records a local reference and leaves GitHub unchanged.
+You can create issues, revise titles and descriptions, change labels and assignees, comment, close and reopen. Automatic duplicate suggestions compare against loaded issues locally. Use the duplicate check to search the selected tracker using words from the title. **Link instead** records a local reference and leaves the tracker unchanged.
 
 When you ask the issue assistant for help, it receives the instruction, relevant draft, selected issues, loaded discussion for a focused issue, any attached excerpt, available labels and assignees, and any previous issue summary. Review private details before asking and again before publishing. GitHub CLI handles GitHub authentication. The agent only produces local proposals.
 
-**Save draft** keeps work across restarts. A paused editor is temporary. Before publishing, the app checks the account, destination, visibility and existing issue version. A stale edit needs fresh review. Each change has its own result. If delivery is uncertain, inspect GitHub and link the result or confirm the earlier attempt failed before retrying. A remote change between the preflight check and the write is still possible.
+**Save draft** keeps work across restarts. A paused editor is temporary. Before publishing, the app checks the account, destination, visibility and existing issue version. A stale edit needs fresh review. Each change has its own result. If delivery is uncertain, inspect the tracker and link the result or confirm the earlier attempt failed before retrying. A remote change between the preflight check and the write is still possible.
+
+## Start a local task
+
+Choose **New local task** in the sidebar. Enter a title and optional requirements, select a trusted local Git checkout and base branch, then choose **Draft plan**. This needs a connected agent and Git. It works without a Git remote, GitHub CLI, or Linear key. The task stays on this device, and planning sends the task description and relevant committed code to the selected agent. Continue with the same approval and review steps below.
+
+To associate it with an issue later, open that issue and choose **Link task**. Select **Link** next to the task. **Linked tasks** lets you return to it or remove the link. The app verifies the issue and saves a local reference. Linking preserves the discussion, plan, approval and review, and sends no tracker update.
 
 ## Take an issue to local review
 
@@ -47,7 +65,7 @@ Open a task awaiting review, or choose **Review local diff** to start from your 
 3. Use **Send** on each thread to choose what the agent receives. Your new comments start checked. **Send feedback** previews the selected threads, editable paths and commands. **Revise & rerun checks** authorizes one pass in the same worktree. It sends the selected conversation and original excerpts with relevant source and task context. Unselected threads stay local.
 4. The agent proposes edits and replies. The desktop applies permitted changes, reruns the approved checks and stops for another review. If a pass stops before the checks run, they are marked skipped. Use **All changes** to compare with the base or **Since R1** and subsequent comparisons to inspect just the latest pass. Use the revision menu to inspect older diffs and results.
 5. Reply, resolve or reopen threads yourself. If the original text no longer matches unambiguously, the thread keeps its earlier location and quote. **File issue** opens a private follow-up draft. You can also use **Ctrl+I** or **⌘I** on selected text. Neither action expands the approved plan.
-6. **Accept locally** records the exact tree you inspected. Refreshing after an external edit invalidates that acceptance. The service rechecks disk before accepting or starting a revision. No commit, push or GitHub update is part of local acceptance.
+6. **Accept locally** records the exact tree you inspected. Refreshing after an external edit invalidates that acceptance. The service rechecks disk before accepting or starting a revision. No commit, push or tracker update is part of local acceptance.
 
 Review history, saved comments, agent replies and check logs are stored locally without encryption. Only review repositories you are comfortable sharing with your provider. File-name filters cannot detect secrets inside source or test commands. The [review service](src/review/service.ts) owns thread state and the [diff parser](src/review/diff.ts) locates comments across revisions.
 
@@ -73,7 +91,7 @@ On headless Linux, use `xvfb-run -a npm run smoke` for the last command. The pac
 
 The [desktop workflow](.github/workflows/desktop.yml) runs these checks on native Linux, macOS, and Windows runners. Tests use a temporary profile, a test identity, and a loopback model endpoint. They exercise the real bundled Codex process without spending plan credits. A live user-approved turn remains the check for actual account access.
 
-The packaged issue workflow uses a simulated GitHub service. For a separate read-only check with your GitHub CLI account, run `node --import tsx scripts/check-github.ts OWNER/REPOSITORY` against a repository with issues.
+The packaged issue workflow uses simulated GitHub and Linear services. For a separate read-only check with your GitHub CLI account, run `node --import tsx scripts/check-github.ts OWNER/REPOSITORY` against a repository with issues.
 
 ## Storage and trust boundaries
 
@@ -83,15 +101,15 @@ Electron’s per-user application data directory contains `desktop.sqlite` and a
 
 The local SQLite database also retains the chosen issue destination, saved drafts, issue snapshots, source excerpts and publication results without encryption. Drafts and activity are grouped by tracker, account and project.
 
-Task records include the issue, local paths, discussion, plan, check output and diff. These records are local and unencrypted. Git worktrees remain on disk after sign-out and share Git metadata with the original checkout. Preserve any desired changes before removing a worktree. Restart recovery checks the worktree and never automatically reruns interrupted commands.
+Task records include the local description or issue snapshot, any links, local paths, discussion, plan, check output and diff. These records are local and unencrypted. Git worktrees remain on disk after sign-out and share Git metadata with the original checkout. Preserve any desired changes before removing a worktree. Restart recovery checks the worktree and never automatically reruns interrupted commands.
 
 The [task service](src/tasks/service.ts) owns the approval boundary. [Agent requests](src/tasks/agent.ts) use the existing provider interface, while [Git operations](src/tasks/git.ts) and the [isolated check runner](src/tasks/checks.ts) are separate from model inference. The current check runner uses the sandbox executable bundled with Codex. [Task tests](tests/tasks.test.ts) use disposable repositories and a simulated agent. [The desktop test](tests/task-flow.mjs) exercises the packaged UI and native runtime against a loopback model fixture.
 
 ## Adding an issue tracker
 
-Implement [Tracker](src/issues/tracker.ts) and register an instance alongside [GitHub](src/issues/github.ts) in [main](src/main.ts). Map the provider’s projects, identities, issue keys, status, versions, pagination and write results into the [shared types](src/issues/types.ts). A project can represent a GitHub repository or a Linear team. Keep URL validation, authentication, and definitive rejection handling in the adapter.
+Implement [Tracker](src/issues/tracker.ts) and register an instance alongside [GitHub](src/issues/github.ts) and [Linear](src/issues/linear.ts) in [main](src/main.ts). Map the provider’s projects, identities, issue keys, status, versions, pagination and write results into the [shared types](src/issues/types.ts). A project can represent a GitHub repository or a Linear team. Keep URL validation, authentication, and definitive rejection handling in the adapter.
 
-[IssueDesk](src/issues/desk.ts) owns local drafts, approvals, conflict checks and delivery recovery. The [issue assistant](src/issues/agent.ts) uses the same agent interface as chat. [Issue tests](tests/issues.test.ts) exercise the common workflow with opaque keys and a simulated tracker. GitHub.com is the only production tracker currently implemented.
+[IssueDesk](src/issues/desk.ts) owns local drafts, approvals, conflict checks and delivery recovery. The [issue assistant](src/issues/agent.ts) uses the same agent interface as chat. [Issue tests](tests/issues.test.ts) exercise the common workflow with opaque keys and a simulated tracker. [Linear adapter tests](tests/linear.test.ts) exercise team scoping, pagination, authentication failures, workflow mapping and recovery with simulated GraphQL responses.
 
 ## Adding an agent
 

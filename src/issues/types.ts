@@ -15,9 +15,18 @@ export type Issue = Fields & {
   updated: string;
   version: string;
   comments: number;
+  moreComments?: boolean;
+  statusName?: string;
 };
 export type Comment = { author: string; text: string; created: string };
-export type Project = { id: string; name: string; private: boolean };
+export type Project = {
+  id: string;
+  name: string;
+  private: boolean;
+  title?: string;
+  workspace?: string;
+  visibility?: string;
+};
 export type Identity = { id: string; name: string };
 export type Scope = { provider: string; user: Identity; project: Project };
 export type Query = {
@@ -64,6 +73,8 @@ export type TrackerInfo = {
   projectLabel: string;
   capabilities: Operation[];
   setup: string;
+  apiKey?: { configured: boolean; persistent: boolean };
+  singleAssignee?: boolean;
 };
 export type AgentRequest = {
   provider: string;
@@ -84,6 +95,7 @@ export type DeskState = {
 };
 export type Requests = {
   state: [undefined, DeskState];
+  configure: [{ provider: string; key: string | null }, DeskState];
   projects: [
     { provider: string; cursor?: string },
     { user: Identity; projects: Page<Project> },

@@ -2,6 +2,7 @@ import { app, BrowserWindow, dialog, ipcMain, shell, Menu } from "electron";
 import path from "node:path";
 import { Tasks } from "./tasks/service";
 import { IsolatedChecks } from "./tasks/checks";
+import { Linear } from "./issues/linear";
 import { GitHub } from "./issues/github";
 import { IssueDesk } from "./issues/desk";
 import { storage } from "./storage";
@@ -73,7 +74,7 @@ function openWindow() {
 }
 async function start() {
   const dir = app.getPath("userData");
-  const { journal, openVault, issues, tasks: taskStore } = storage(dir);
+  const { journal, openVault, issues, secret, tasks: taskStore } = storage(dir);
   const vault = openVault("codex", initial(), (data) => ({
     ...data,
     active: undefined,
@@ -106,8 +107,11 @@ async function start() {
   };
   const agents = [codex];
   const sessions = new Sessions(agents, journal, update);
-  const desk = new IssueDesk([new GitHub()], issues, agents, (url) =>
-    shell.openExternal(url),
+  const desk = new IssueDesk(
+    [new GitHub(), new Linear(secret("linear"))],
+    issues,
+    agents,
+    (url) => shell.openExternal(url),
   );
   let queued = false;
   const tasks: Tasks = new Tasks(

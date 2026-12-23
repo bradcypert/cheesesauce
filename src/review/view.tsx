@@ -234,11 +234,24 @@ export function Review({ task: t, act, back, toggle, capture }: Props) {
         <button onClick={toggle} aria-label="Toggle sidebar">
           <PanelLeft />
         </button>
-        <button onClick={back} aria-label="Back to issues">
+        <button
+          onClick={back}
+          aria-label={t.local ? "Back to session" : "Back to issues"}
+        >
           <ArrowLeft />
         </button>
         <strong>
-          {t.scope.project.name} <span>{t.issue.display}</span>
+          {t.scope.project.title ?? t.scope.project.name}{" "}
+          <span>{t.issue.display}</span>
+          {t.links?.map((l) => (
+            <span
+              key={l.scope.provider + l.scope.user.id + l.id}
+              title={l.scope.project.name + " · " + l.title}
+            >
+              {" "}
+              · {l.display}
+            </span>
+          ))}
         </strong>
         <div className="spacer" />
         <button onClick={() => perform({ type: "open", id: t.id })}>

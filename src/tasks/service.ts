@@ -1,7 +1,7 @@
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import type { AgentProvider } from "../provider";
-import type { Issue, Scope } from "../issues/types";
+import { sameScope, type Issue, type Scope } from "../issues/types";
 import { describe } from "../session";
 import { validate, work } from "./agent";
 import {
@@ -215,7 +215,7 @@ export class Tasks {
     a: TaskAction,
     open?: (folder: string) => Promise<string>,
   ): Promise<Result> {
-    if (a.type === "start" || a.type === "import") {
+    if (a.type === "start" || a.type === "import" || a.type === "local") {
       const repo = this.chosen;
       const base = repo?.branches.find(
         (b) => b.name === a.base.name && b.sha === a.base.sha,
@@ -226,6 +226,15 @@ export class Tasks {
         .find((p) => p.info().id === a.provider)
         ?.info().active;
       if (!account) throw Error("Connect an agent first.");
+      if (
+        a.type === "local" &&
+        (typeof a.title !== "string" ||
+          !a.title.trim() ||
+          a.title.length > 256 ||
+          typeof a.body !== "string" ||
+          a.body.length > 65536)
+      )
+        throw Error("Enter a task title and keep the description under 64 KB.");
       const id = randomUUID();
       const issue: Issue =
         a.type === "start"
@@ -234,9 +243,16 @@ export class Tasks {
               id,
               key: id,
               display: "Local",
-              title: "Review changes in " + path.basename(repo.root),
+              title:
+                a.type === "local"
+                  ? a.title.trim()
+                  : "Review changes in " + path.basename(repo.root),
               body:
-                "Isolated copy of the local diff against " + base.name + ".",
+                a.type === "local"
+                  ? a.body.trim()
+                  : "Isolated copy of the local diff against " +
+                    base.name +
+                    ".",
               state: "open",
               labels: [],
               assignees: [],
@@ -249,6 +265,7 @@ export class Tasks {
       const t: Task = {
         id,
         issue,
+        local: a.type !== "start",
         scope:
           a.type === "start"
             ? a.scope
@@ -283,7 +300,6 @@ export class Tasks {
           files: [],
           checks: a.checks,
         });
-        t.local = true;
         t.revision = await importWorkspace(t);
         const files = parsePatch(t.revision.patch)
           .map((f) => f.path)
@@ -302,7 +318,7 @@ export class Tasks {
         t,
         false,
         a.instruction ||
-          "Inspect the repository and propose a plan for this issue.",
+          "Inspect the repository and propose a plan for this task.",
       );
       return { tasks: this.list(), id };
     }
@@ -311,6 +327,19 @@ export class Tasks {
     if (!t) throw Error("This task is unavailable for the current account.");
     if ("serial" in a) {
       await this.reviewAction(t, a);
+    } else if (a.type === "linkIssue" || a.type === "unlinkIssue") {
+      if (!t.local) throw Error("Choose a local task.");
+      const keep = () =>
+        (t.links ?? []).filter(
+          (l) => l.id !== a.issueId || !sameScope(l.scope, a.scope),
+        );
+      if (a.type === "linkIssue") {
+        const { id, display, title } = await this.issue(a.scope, a.key);
+        if (id !== a.issueId || !this.list().includes(t))
+          throw Error("The issue or task changed. Refresh and try again.");
+        t.links = [...keep(), { scope: a.scope, id, display, title }];
+      } else t.links = keep();
+      this.persist(t);
     } else if (a.type === "stop") {
       this.runs.get(t.id)?.abort();
     } else if (a.type === "open") {

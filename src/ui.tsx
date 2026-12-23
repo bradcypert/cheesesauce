@@ -35,6 +35,7 @@ import {
 } from "lucide-react";
 import type { Action, Snapshot, Attachment } from "./shared";
 
+import { TaskLinks } from "./tasks/links";
 import { Setup, TaskView, useTasks } from "./tasks/view";
 import { ImportReview } from "./review/import";
 import { Review } from "./review/view";
@@ -94,9 +95,9 @@ function App() {
   const tasks = useTasks(active?.id);
   const task = tasks.task;
   const [importing, showImport] = useState(false);
-  function backToIssues() {
+  function leaveTask() {
     tasks.select("");
-    activate(true);
+    activate(!task?.local);
   }
   const running = !!state.running;
   const locked = running || !!busy;
@@ -104,11 +105,11 @@ function App() {
     s.title.toLowerCase().includes(search.toLowerCase()),
   );
   const issueIntent =
-    /\b(create|open|file|draft|write|raise|submit)\s+(?:an? |new |github |follow.up )*(issue|ticket|bug)\b/i.test(
+    /\b(create|open|file|draft|write|raise|submit)\s+(?:an? |new |github |linear |follow.up )*(issue|ticket|bug)\b/i.test(
       draft,
     )
       ? "create"
-      : /\b(triage|close|reopen|assign|label|comment|update|edit|manage|list|prioritize)\b.*(issues?\b|#\d+)/i.test(
+      : /\b(triage|close|reopen|assign|label|comment|update|edit|manage|list|prioritize)\b.*(issues?\b|#\d+|\b[a-z][a-z0-9]*-\d+\b)/i.test(
             draft,
           )
         ? "ask"
@@ -282,7 +283,7 @@ function App() {
       if (document.querySelector("dialog[open]")) return;
       if (e.key === "Escape") {
         if (settings) show(false);
-        else if (task) backToIssues();
+        else if (task) leaveTask();
         else if (issues) activate(false);
       }
       if (
@@ -390,6 +391,14 @@ function App() {
           </div>
           <button
             className="i-draftlink"
+            onClick={() =>
+              active && model ? tasks.prepare("local") : show(true)
+            }
+          >
+            <ListChecks /> New local task
+          </button>
+          <button
+            className="i-draftlink"
             onClick={() => (active && model ? showImport(true) : show(true))}
           >
             <GitPullRequest />
@@ -415,9 +424,11 @@ function App() {
                   title={item.issue.title}
                 >
                   <span>
-                    {item.issue.display} {item.issue.title}
+                    {item.local ? item.links?.[0]?.display : item.issue.display}{" "}
+                    {item.issue.title}
                   </span>
                   <small>
+                    {item.local && "Local · "}
                     {item.review?.accepted
                       ? "Accepted locally"
                       : item.phase === "review"
@@ -848,7 +859,7 @@ function App() {
           key={task.id + ":" + task.review?.history.length}
           task={task}
           act={tasks.act}
-          back={backToIssues}
+          back={leaveTask}
           toggle={() => toggle(!panel)}
           capture={(text) => capture("create", undefined, text)}
         />
@@ -859,13 +870,22 @@ function App() {
             task={task}
             drafts={tasks.drafts}
             act={tasks.act}
-            back={backToIssues}
+            back={leaveTask}
             toggle={() => toggle(!panel)}
             capture={() => capture("create")}
           />
         )
       )}
       <IssueWorkspace
+        taskLinks={(scope, issue) => (
+          <TaskLinks
+            scope={scope}
+            issue={issue}
+            tasks={tasks.list}
+            act={tasks.act}
+            open={tasks.select}
+          />
+        )}
         plan={(scope, issue) => tasks.prepare({ scope, issue })}
         active={issues && !task}
         intent={intent}

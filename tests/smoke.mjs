@@ -23,7 +23,9 @@ const launch = () =>
     executablePath: exe,
     args: [
       "--user-data-dir=" + profile,
-      ...(process.platform === "linux" ? ["--password-store=basic"] : []),
+      ...(process.platform === "linux"
+        ? ["--password-store=basic", "--disable-gpu"]
+        : []),
     ],
     timeout: 20000,
   });

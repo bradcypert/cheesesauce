@@ -1,5 +1,5 @@
 import { InboxList, DraftList, ready, title } from "./lists";
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, type ReactNode } from "react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -62,6 +62,7 @@ export type Intent = {
 type Tab = "Inbox" | "Drafts" | "Activity";
 type Editing = { proposal: Proposal; draft?: Draft; seed?: string };
 type Props = {
+  taskLinks: (scope: Scope, issue: Issue) => ReactNode;
   plan: (scope: Scope, issue: Issue) => void;
   active: boolean;
   suspended: boolean;
@@ -86,12 +87,15 @@ function Destination({ scope }: { scope: Scope }) {
     <div className="i-destination">
       {scope.project.private ? <LockKeyhole /> : <ExternalLink />}
       <b>{scope.project.name}</b> ·{" "}
-      {scope.project.private ? "Private" : "Public"} · @{scope.user.name}
+      {scope.project.visibility ??
+        (scope.project.private ? "Private" : "Public")}{" "}
+      · @{scope.user.name}
     </div>
   );
 }
 
 export function IssueWorkspace({
+  taskLinks,
   plan,
   active,
   suspended,
@@ -192,8 +196,8 @@ export function IssueWorkspace({
       contextFrom(intent.source);
       view(intent.draftId ?? "");
       if (intent.type === "ask") {
-        const key = intent.text?.match(/(?:^|\s)#(\d+)\b/);
-        if (key) setQuery({ ...initialQuery, text: "#" + key[1] });
+        const key = intent.text?.match(/(?:^|\s)(#\d+|[a-z][a-z0-9]*-\d+)\b/i);
+        if (key) setQuery({ ...initialQuery, text: key[1] });
         else if (intent.text?.startsWith("Triage these")) {
           setTriage(true);
           setQuery({ ...initialQuery });
@@ -615,7 +619,11 @@ export function IssueWorkspace({
               onClick={() => choose(true)}
               disabled={locked}
             >
-              <span>{scope?.project.name ?? "Choose project"}</span>
+              <span>
+                {scope?.project.title
+                  ? scope.project.title + " · " + scope.project.name
+                  : (scope?.project.name ?? "Choose project")}
+              </span>
               <ChevronDown />
             </button>
             <div className="spacer" />
@@ -774,6 +782,7 @@ export function IssueWorkspace({
                           external={external}
                           edit={openEditor}
                           discussion={discussion}
+                          taskLinks={taskLinks(scope, issue)}
                           plan={() => plan(scope, issue)}
                         />
                       ) : (
@@ -944,6 +953,21 @@ export function IssueWorkspace({
       {picker && (
         <ProjectPicker
           providers={state.providers}
+          configured={(next) => {
+            if (scope && !next.scope) {
+              setPage({ items: [] });
+              discussion([]);
+              options(empty);
+              report("");
+              seed("");
+              contextFrom(undefined);
+              pick([]);
+              check([]);
+              restore(undefined);
+              setQuery(initialQuery);
+            }
+            trigger(next);
+          }}
           scope={scope}
           close={() => {
             choose(false);
@@ -1017,6 +1041,7 @@ export function IssueWorkspace({
             )}
             <fieldset disabled={locked}>
               <EditorFields
+                singleAssignee={info?.singleAssignee}
                 proposal={editing.proposal}
                 change={(proposal) => edit({ ...editing, proposal })}
                 catalog={catalog}
@@ -1176,9 +1201,9 @@ export function IssueWorkspace({
         >
           <div className="i-pad">
             <p>
-              Check the issue or repository in {info?.name} first. If it already
-              went through, link the existing issue instead. Restoring this
-              draft does not send it again.
+              Check the issue in {info?.name} first. If it already went through,
+              link the existing issue instead. Restoring this draft does not
+              send it again.
             </p>
             <button
               className="i-primary"

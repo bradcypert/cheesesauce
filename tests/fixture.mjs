@@ -37,7 +37,17 @@ export async function testInference(app, win, authorization) {
     event("response.created", {
       response: { id: "resp_test", status: "in_progress" },
     });
-    const task = taskResponse(requests.at(-1).input);
+    const input = requests.at(-1).input;
+    const task = JSON.stringify(input).includes(
+      "This tracker allows at most one assignee",
+    )
+      ? {
+          summary: "Drafted an empty state check.",
+          actions: [
+            { kind: "create", fields: { title: "Test an empty session" } },
+          ],
+        }
+      : taskResponse(input);
     if (!task) regular++;
     if (!task && regular === 2) return;
     const answer = task

@@ -31,6 +31,8 @@ function current(a: Issue, b: Issue) {
       "labels",
       "assignees",
       "comments",
+      "moreComments",
+      "statusName",
     ] as const
   ).every((k) => JSON.stringify(a[k]) === JSON.stringify(b[k]));
 }
@@ -38,6 +40,8 @@ export class IssueDesk {
   private data: LocalState;
   private agent?: AbortController;
   private publishing = false;
+  private configuring = false;
+  private generation = 0;
   constructor(
     private trackers: Tracker[],
     private store: IssueStorage,
@@ -88,6 +92,11 @@ export class IssueDesk {
       if (ref && !editable(this.find(ref)))
         throw Error("This change cannot be edited.");
       const { kind, fields, before, reason, source } = validate(proposal);
+      if (
+        this.tracker(scope.provider).info.singleAssignee &&
+        (fields.assignees?.length ?? 0) > 1
+      )
+        throw Error("Choose a single assignee for this tracker.");
       return {
         kind,
         fields,
@@ -128,7 +137,8 @@ export class IssueDesk {
         actor.id !== scope.user.id ||
         project.id !== scope.project.id ||
         project.name !== scope.project.name ||
-        project.private !== scope.project.private
+        project.private !== scope.project.private ||
+        project.visibility !== scope.project.visibility
       )
         throw Error(
           "Account, project or visibility changed. Reconnect and review your drafts.",
@@ -186,6 +196,25 @@ export class IssueDesk {
       return;
     }
     if (this.publishing) throw Error("Wait for publishing to finish.");
+    if (this.configuring) throw Error("Wait for the account change to finish.");
+    if (name === "configure") {
+      const req = args as Requests["configure"][0],
+        tracker = this.tracker(req.provider);
+      if (!tracker.configure || this.agent)
+        throw Error("Cannot change this connection right now.");
+      this.configuring = true;
+      try {
+        await tracker.configure(req.key);
+        this.generation++;
+        if (this.data.scope?.provider === req.provider) {
+          this.data.scope = undefined;
+          this.store.write(this.data);
+        }
+        return this.state();
+      } finally {
+        this.configuring = false;
+      }
+    }
     if (name === "projects") {
       const req = args as Requests["projects"][0],
         t = this.tracker(req.provider);
@@ -196,13 +225,19 @@ export class IssueDesk {
       return { user, projects };
     }
     if (name === "connect") {
+      const generation = this.generation;
       const req = args as Requests["connect"][0],
         t = this.tracker(req.provider);
       const [user, project] = await Promise.all([
         t.identity(),
         t.project(req.project),
       ]);
-      if (this.publishing || this.agent)
+      if (
+        this.publishing ||
+        this.agent ||
+        this.configuring ||
+        this.generation !== generation
+      )
         throw Error("Finish the current operation before switching projects.");
       this.data.scope = { provider: t.info.id, user, project };
       this.store.write(this.data);
@@ -235,7 +270,12 @@ export class IssueDesk {
         if (!a) throw Error("Choose an agent.");
         this.agent = new AbortController();
         try {
-          return await suggest(a, req, this.agent.signal);
+          return await suggest(
+            a,
+            req,
+            this.agent.signal,
+            t.info.singleAssignee,
+          );
         } finally {
           this.agent = undefined;
         }

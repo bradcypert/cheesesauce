@@ -16,10 +16,13 @@ import {
   X,
   Sparkles,
   GitBranch,
+  UsersRound,
+  KeyRound,
   ArrowRight,
   Link2,
 } from "lucide-react";
 import type {
+  DeskState,
   Catalog,
   Comment,
   Draft,
@@ -106,25 +109,55 @@ export function Modal({
     </dialog>
   );
 }
-export function ProjectPicker({
-  providers,
-  scope,
-  connect,
-  close,
-}: {
+type PickerProps = {
   providers: TrackerInfo[];
   scope?: Scope;
   connect: (id: string, name: string) => Promise<void>;
+  configured: (state: DeskState) => void;
   close: () => void;
-}) {
-  const [id, setId] = useState(scope?.provider ?? providers[0].id);
+};
+export function ProjectPicker(props: PickerProps) {
+  const [id, setId] = useState(props.scope?.provider ?? props.providers[0].id);
+  const info = props.providers.find((p) => p.id === id)!;
+  const [saving, save] = useState(false);
+  return (
+    <Modal
+      title={"Choose " + info.projectLabel.toLowerCase()}
+      close={saving ? undefined : props.close}
+      narrow
+    >
+      <div className="i-line i-providers">
+        {props.providers.map((p) => (
+          <button
+            key={p.id}
+            aria-pressed={id === p.id}
+            disabled={saving}
+            onClick={() => setId(p.id)}
+          >
+            {p.name}
+          </button>
+        ))}
+      </div>
+      <Connection key={id} {...props} info={info} save={save} />
+    </Modal>
+  );
+}
+function Connection({
+  info,
+  scope,
+  connect,
+  configured,
+  save,
+}: PickerProps & { info: TrackerInfo; save: (v: boolean) => void }) {
+  const { id, apiKey } = info;
   const [q, set] = useState("");
   const [items, list] = useState<Project[]>([]),
     [actor, user] = useState(""),
     [next, page] = useState<string>();
-  const [busy, wait] = useState(true),
+  const [busy, wait] = useState(false),
     [error, warn] = useState("");
-  const info = providers.find((p) => p.id === id)!;
+  const input = useRef<HTMLInputElement>(null);
+  const ready = !apiKey || apiKey.configured;
   async function load(cursor?: string) {
     wait(true);
     warn("");
@@ -140,97 +173,151 @@ export function ProjectPicker({
     }
   }
   useEffect(() => {
-    list([]);
-    set("");
-    void load();
-  }, [id]);
-  async function choose(name: string) {
+    if (ready) void load();
+  }, [ready]);
+  async function submit(action: () => Promise<void>) {
+    save(true);
     wait(true);
     warn("");
     try {
-      await connect(id, name);
+      await action();
     } catch (e) {
       warn(message(e));
+    } finally {
+      save(false);
       wait(false);
     }
   }
+  function configure(key: string | null) {
+    if (input.current) input.current.value = "";
+    void submit(async () => {
+      const state = await call("configure", { provider: id, key });
+      list([]);
+      set("");
+      user("");
+      page(undefined);
+      configured(state);
+    });
+  }
+  const choose = (name: string) => submit(() => connect(id, name));
   const matches = items.filter((i) =>
-    i.name.toLowerCase().includes(q.toLowerCase()),
+    [i.name, i.title].some((v) => v?.toLowerCase().includes(q.toLowerCase())),
   );
   return (
-    <Modal
-      title={"Choose " + info.projectLabel.toLowerCase()}
-      close={close}
-      narrow
-    >
+    <>
       <div className="i-pad">
-        <div className="i-line">
-          {providers.length > 1 ? (
-            <select
-              aria-label="Issue tracker"
-              onChange={(e) => setId(e.target.value)}
-              value={id}
+        {!ready ? (
+          <>
+            <b>Connect {info.name}</b>
+            <p>{info.setup}</p>
+            <form
+              className="i-line i-key"
+              onSubmit={(e) => {
+                e.preventDefault();
+                configure(input.current!.value.trim());
+              }}
             >
-              {providers.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-          ) : (
-            <b>{info.name}</b>
-          )}
-          {actor && <small>Signed in as @{actor}</small>}
-        </div>
-        <form
-          className="i-search"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!busy && q.trim())
-              void choose(matches.length === 1 ? matches[0].name : q);
-          }}
-        >
-          <Search />
-          <input
-            autoFocus
-            aria-label="Find repository"
-            placeholder={"Find or enter a " + info.projectLabel.toLowerCase()}
-            value={q}
-            onChange={(e) => set(e.target.value)}
-          />
-          {q && (
-            <button disabled={busy} aria-label="Open project">
-              <ArrowRight />
-            </button>
-          )}
-        </form>
+              <div className="i-search">
+                <KeyRound />
+                <input
+                  ref={input}
+                  required
+                  autoFocus
+                  type="password"
+                  autoComplete="off"
+                  placeholder="Personal API key"
+                  aria-label="Personal API key"
+                  maxLength={512}
+                />
+              </div>
+              <button className="i-primary" disabled={busy}>
+                Connect
+              </button>
+            </form>
+            <p className="i-hint">
+              {apiKey?.persistent
+                ? "Your key is encrypted on this device using the OS keychain."
+                : "No secure keychain available. Your key stays in memory until you quit."}
+            </p>
+          </>
+        ) : (
+          <>
+            <div className="i-line">
+              {actor && <small>Signed in as @{actor}</small>}
+              <div className="spacer" />
+              {apiKey && (
+                <button disabled={busy} onClick={() => configure(null)}>
+                  Forget key
+                </button>
+              )}
+            </div>
+            <form
+              className="i-search"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!busy && q.trim())
+                  void choose(matches.length === 1 ? matches[0].name : q);
+              }}
+            >
+              <Search />
+              <input
+                autoFocus
+                aria-label={"Find " + info.projectLabel.toLowerCase()}
+                placeholder={
+                  "Find or enter a " +
+                  info.projectLabel.toLowerCase() +
+                  (apiKey ? " key" : "")
+                }
+                value={q}
+                onChange={(e) => set(e.target.value)}
+              />
+              {q && (
+                <button disabled={busy} aria-label="Open project">
+                  <ArrowRight />
+                </button>
+              )}
+            </form>
+          </>
+        )}
         {error && (
           <Note>
-            {error} <button onClick={() => load()}>Retry</button>
+            {error} {ready && <button onClick={() => load()}>Retry</button>}
           </Note>
         )}
       </div>
-      <div className="i-scroll i-projects">
-        {matches.map((p) => (
-          <button disabled={busy} key={p.id} onClick={() => choose(p.name)}>
-            <GitBranch />
-            <span>{p.name}</span>
-            {p.private && <LockKeyhole />}
-            {scope?.project.id === p.id && <Check />}
-          </button>
-        ))}
-        {next && !busy && <button onClick={() => load(next)}>Load more</button>}
-        {busy ? (
-          <p className="i-line">
-            <LoaderCircle className="spin" />
-            Connecting…
-          </p>
-        ) : (
-          !matches.length &&
-          !error && <p>Enter the full project name to open it.</p>
-        )}
-      </div>
-    </Modal>
+      {ready && (
+        <div className="i-scroll i-projects">
+          {matches.map((p) => (
+            <button disabled={busy} key={p.id} onClick={() => choose(p.name)}>
+              {p.title ? <UsersRound /> : <GitBranch />}
+              <span>
+                {p.title ? p.title + " · " : ""}
+                {p.name}
+              </span>
+              {p.private && <LockKeyhole />}
+              {scope?.provider === id && scope.project.id === p.id && <Check />}
+            </button>
+          ))}
+          {next && !busy && (
+            <button onClick={() => load(next)}>Load more</button>
+          )}
+          {busy ? (
+            <p className="i-line">
+              <LoaderCircle className="spin" />
+              Connecting…
+            </p>
+          ) : (
+            !matches.length &&
+            !error && (
+              <p>
+                Enter the full {info.projectLabel.toLowerCase()}{" "}
+                {apiKey ? "key" : "name"} to open it.
+              </p>
+            )
+          )}
+        </div>
+      )}
+    </>
   );
 }
 export function Rich({ text }: { text: string }) {
@@ -271,8 +358,10 @@ export function IssueDetail({
   edit,
   external,
   discussion,
+  taskLinks,
   plan,
 }: {
+  taskLinks: ReactNode;
   plan: () => void;
   issue: Issue;
   scope: Scope;
@@ -316,10 +405,11 @@ export function IssueDetail({
       <div className="i-line i-muted">
         <IssueIcon issue={issue} />
         <b>{issue.display}</b>
-        <span>{issue.state}</span>
+        <span>{issue.statusName ?? issue.state}</span>
         <span>·</span>
         <span>@{issue.author}</span>
         <div className="spacer" />
+        {taskLinks}
         <button onClick={() => external(issue.url)} title="Open in browser">
           <ExternalLink />
         </button>
@@ -538,7 +628,9 @@ export function EditorFields({
   proposal,
   change,
   catalog,
+  singleAssignee,
 }: {
+  singleAssignee?: boolean;
   proposal: Proposal;
   change: (p: Proposal) => void;
   catalog: Catalog;
@@ -593,10 +685,14 @@ export function EditorFields({
             change={(labels) => patch({ labels })}
           />
           <Tokens
-            name="Assignees"
+            name={singleAssignee ? "Assignee" : "Assignees"}
             options={catalog.assignees}
             values={values.assignees}
-            change={(assignees) => patch({ assignees })}
+            change={(assignees) =>
+              patch({
+                assignees: singleAssignee ? assignees.slice(-1) : assignees,
+              })
+            }
           />
           {kind === "update" && (
             <div className="i-line i-status">

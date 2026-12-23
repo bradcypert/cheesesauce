@@ -135,7 +135,9 @@ export function InboxList({
         />
         {picked.length
           ? picked.length + " selected"
-          : page.items.length + " issues"}
+          : page.items.length === 1
+            ? "1 issue"
+            : page.items.length + " issues"}
         <div className="spacer" />
         <small>Recently updated</small>
       </div>
@@ -167,6 +169,7 @@ export function InboxList({
                   <span className="i-comments">
                     <MessageSquare />
                     {i.comments}
+                    {i.moreComments && "+"}
                   </span>
                 )}
                 {shortTime(i.updated)}

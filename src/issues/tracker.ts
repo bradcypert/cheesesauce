@@ -14,6 +14,7 @@ import type {
 // IDs are stable, keys and cursors are opaque provider values.
 export interface Tracker {
   info: TrackerInfo;
+  configure?(key: string | null): Promise<void>;
   identity(): Promise<Identity>;
   projects(cursor?: string): Promise<Page<Project>>;
   project(name: string): Promise<Project>;

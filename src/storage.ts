@@ -85,5 +85,27 @@ export function storage(dir: string) {
         .map((r) => JSON.parse(String(r.data))),
     save: (t) => set.run("task:" + t.id, JSON.stringify(t)),
   };
-  return { journal, openVault, issues, tasks };
+  function secret(provider: string) {
+    const name = "tracker-key:" + provider;
+    let value: string | undefined;
+    const stored = get(name);
+    if (persistent && stored) {
+      try {
+        value = safeStorage.decryptString(Buffer.from(stored, "base64"));
+      } catch {
+        // A locked or replaced keychain must not block unrelated providers.
+      }
+    }
+    return {
+      persistent,
+      read: () => value,
+      write(key: string | null) {
+        if (!key) db.prepare("DELETE FROM state WHERE key=?").run(name);
+        else if (persistent)
+          set.run(name, safeStorage.encryptString(key).toString("base64"));
+        value = key ?? undefined;
+      },
+    };
+  }
+  return { journal, openVault, issues, tasks, secret };
 }

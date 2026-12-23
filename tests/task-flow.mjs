@@ -227,7 +227,20 @@ export async function testTask(app, win) {
     .getByText(/This unsaved edit must survive/)
     .first()
     .waitFor();
-  await click("Back to issues");
+  await click("Back to session");
+  await click("New local task");
+  await win.getByLabel("Task title").fill("Restore saved sessions");
+  await win
+    .getByLabel("Task description")
+    .fill("Handle the first launch safely.");
+  await click("Choose a local Git repository");
+  await win.getByLabel("Base branch").waitFor();
+  await win.screenshot({ path: "release/local-task.png", scale: "css" });
+  await click("Draft plan");
+  await win.getByText("v1", { exact: true }).waitFor({ timeout: 15000 });
+  await win.getByText("Task description", { exact: true }).waitFor();
+  await click("Back to session");
+  await click("Issues");
   await win.getByText("What happened").waitFor();
   console.log(
     "Task planning, refinement, approval, real Git worktree, checks and review passed.",

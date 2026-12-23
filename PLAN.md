@@ -7,7 +7,7 @@ Start a **session** at any stage of development. Spend a morning triaging issues
 ## Confirmed first-release decisions
 
 - **Platforms.** Support Linux, macOS, and Windows from day one. Build and test on all three starting with the first desktop milestone.
-- **GitHub first.** Support standalone issue management and issue creation throughout the app. The first end-to-end coding workflow takes a GitHub issue through planning, implementation, testing, and local review. Linear follows through the same interface.
+- **GitHub first.** Support standalone issue management and issue creation throughout the app. The first end-to-end coding workflow takes a GitHub issue through planning, implementation, testing, and local review. Linear uses the same interface.
 - **Agent authority.** Once the developer approves the plan, the agent can edit and test locally. It must then stop for human review. Neither plan approval nor local acceptance authorizes a commit, push, pull request, or tracker update.
 
 ## Work at any stage
@@ -122,7 +122,7 @@ Windows x64 and macOS arm64 development packages were cross-built on Linux. Laun
 
 ## Milestone 1 status
 
-The [issue tracker interface](src/issues/tracker.ts) and [GitHub adapter](src/issues/github.ts) support the inbox, contextual capture, agent triage, editable drafts, batch review and activity history. The desktop service owns approvals and writes. The agent supplies proposals. [Usage and shortcuts](README.md#manage-github-issues) cover both entry points.
+The [issue tracker interface](src/issues/tracker.ts) and [GitHub adapter](src/issues/github.ts) support the inbox, contextual capture, agent triage, editable drafts, batch review and activity history. The desktop service owns approvals and writes. The agent supplies proposals. [Usage and shortcuts](README.md#manage-github-and-linear-issues) cover both entry points.
 
 Live GitHub checks exercised repository discovery, issue search, details, comments and labels. Packaged Linux tests used a simulated GitHub service for publication and verified that unsent chat text survives an issue detour. Service tests cover stale changes, partial failures, uncertain delivery and recovery after restart. Live writes to a designated test repository and native Windows and macOS verification remain outstanding.
 
@@ -137,6 +137,12 @@ The Linux packaged test exercised the full flow using simulated GitHub and model
 The [review workflow](README.md#review-and-request-changes) supports issue tasks and imported local changes. Each selected feedback pass uses the latest worktree contents, preserves previous diffs and checks, and stops for another review. Inline threads retain their original excerpts, and ambiguous locations are shown separately. Read-only AI findings are advisory. Acceptance records the reviewed Git tree locally.
 
 Packaged Linux tests used disposable repositories, a temporary application profile and simulated GitHub and model responses. They exercised inline feedback, a follow-up draft, selective revision, local checks, comparison, acceptance and existing-diff import. Service tests also cover failed revisions, a third pass, interrupted work, file drift, renames and ambiguous anchors. Native Windows and macOS verification and a live subscription-backed review remain outstanding.
+
+## Milestone 4 status
+
+[Linear](src/issues/linear.ts) uses the shared tracker interface for workspace and team selection, search, discussion, agent proposals, approvals and publication. A personal API key connects one workspace at a time. The app keeps drafts separate by account and team. [Local tasks](README.md#start-a-local-task) start from a description and a Git checkout, use the existing approval and review flow and can link to issues later without changing the plan.
+
+The GraphQL operations were validated offline against [Linear’s schema](https://github.com/linear/linear/blob/master/packages/sdk/src/schema.graphql). Automated tests use simulated services and disposable repositories. Live Linear access, real subscription-backed task execution and native Windows and macOS verification remain outstanding.
 
 ## Build order and exit tests
 

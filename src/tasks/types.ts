@@ -24,6 +24,9 @@ export type Revision = {
   captured: number;
   stats: string;
 };
+export type TaskLink = Pick<Issue, "id" | "display" | "title"> & {
+  scope: Scope;
+};
 export type Task = {
   id: string;
   provider: string;
@@ -46,6 +49,7 @@ export type Task = {
   reviewedSnapshot?: Revision;
   review?: import("../review/types").ReviewState;
   local?: boolean;
+  links?: TaskLink[];
   changed?: boolean;
   summary?: string;
   error?: string;
@@ -63,15 +67,22 @@ export type TaskAction =
     }
   | { type: "list" | "choose" }
   | {
-      type: "start";
-      ticket: string;
-      base: Branch;
+      type: "linkIssue" | "unlinkIssue";
+      id: string;
       scope: Scope;
       key: string;
+      issueId: string;
+    }
+  | ((
+      | { type: "start"; scope: Scope; key: string }
+      | { type: "local"; title: string; body: string }
+    ) & {
+      ticket: string;
+      base: Branch;
       provider: string;
       model: string;
       instruction: string;
-    }
+    })
   | {
       type: "discuss" | "save" | "approve";
       id: string;

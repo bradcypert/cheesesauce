@@ -29,7 +29,7 @@ const scope = {
   project: { id: "p", name: "team", private: true },
   user: { id: "u", name: "u" },
 } satisfies Scope;
-function fixture(t: import("node:test").TestContext) {
+function fixture(t: import("node:test").TestContext, offline = false) {
   const dir = mkdtempSync(path.join(tmpdir(), "task test ü "));
   t.after(() => rmSync(dir, { force: true, recursive: true, maxRetries: 4 }));
   const root = path.join(dir, "original");
@@ -104,7 +104,15 @@ function fixture(t: import("node:test").TestContext) {
       [agent],
       path.join(dir, "trees"),
       runner,
-      async () => ({ title: "Fix the value", body: "Issue snapshot" }) as Issue,
+      async () => {
+        if (offline) assert.fail("Unexpected tracker request");
+        return {
+          id: "i1",
+          display: "DEV-1",
+          title: "Fix the value",
+          body: "Issue snapshot",
+        } as Issue;
+      },
       () => {},
     );
   const tasks = service();
@@ -535,4 +543,82 @@ test("a file edited during inference blocks the feedback patch and rerun", async
   assert.equal(last.checks[0].status, "skipped");
   assert.match(last.revision!.patch, /outside edit/);
   assert.match(last.revision!.patch, /42/);
+});
+test("local tasks need no tracker, survive restart and pause for approval and review", async (t) => {
+  const { tasks, root, settle, service, responses, prompts } = fixture(t, true);
+  const repo = await tasks.choose(root);
+  const start = {
+    type: "local" as const,
+    ticket: repo.ticket,
+    base: repo.branches[0],
+    title: "Fix a local bug",
+    body: "Return 42",
+    instruction: "",
+    provider: "a",
+    model: "test",
+  };
+  await assert.rejects(tasks.handle({ ...start, title: "   " }), /task title/);
+  await tasks.handle(start);
+  const draft = await settle();
+  assert.equal(draft.local, true);
+  assert.equal(draft.scope.provider, "local");
+  assert.equal(draft.phase, "draft");
+  assert.equal(existsSync(draft.folder), false);
+  assert.equal(service().list()[0].issue.body, start.body);
+  assert.match(prompts[0], /Fix a local bug.*Return 42/);
+  responses.shift();
+  await tasks.handle({
+    type: "approve",
+    id: draft.id,
+    version: draft.version,
+    plan: draft.plan,
+  });
+  const result = await settle();
+  assert.equal(result.phase, "review");
+  assert.match(result.revision!.patch, /module.exports = 42/);
+  assert.equal(
+    readFileSync(path.join(root, "main.js"), "utf8"),
+    "Keep my edits",
+  );
+  assert.equal(service().list()[0].phase, "review");
+});
+test("links are scoped, reversible local metadata and cannot replace the plan or conversation", async (t) => {
+  const { tasks, root, settle, service } = fixture(t);
+  const repo = await tasks.choose(root);
+  await tasks.handle({
+    type: "local",
+    title: "Local fix",
+    body: "Details",
+    ticket: repo.ticket,
+    base: repo.branches[0],
+    instruction: "",
+    model: "test",
+    provider: "a",
+  });
+  const draft = await settle();
+  const link = {
+    type: "linkIssue" as const,
+    id: draft.id,
+    scope,
+    key: "DEV-1",
+    issueId: "i1",
+  };
+  await assert.rejects(
+    tasks.handle({ ...link, issueId: "another" }),
+    /changed/,
+  );
+  await tasks.handle(link);
+  await tasks.handle(link);
+  const { links, ...after } = service().list()[0];
+  assert.deepEqual(after, draft);
+  assert.equal(links?.length, 1);
+  assert.equal(links?.[0].display, "DEV-1");
+  await tasks.handle({
+    ...link,
+    type: "unlinkIssue",
+    scope: { ...scope, provider: "other" },
+  });
+  assert.equal(service().list()[0].links?.length, 1);
+  await tasks.handle({ ...link, type: "unlinkIssue" });
+  assert.deepEqual(service().list()[0].links, []);
 });
