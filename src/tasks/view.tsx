@@ -243,53 +243,6 @@ function Checks({ task: t }: { task: Task }) {
     </div>
   );
 }
-function Diff({ patch, available }: { patch?: string; available: boolean }) {
-  if (!patch)
-    return (
-      <p>
-        {available
-          ? "No file changes in this revision."
-          : "No diff available. Check the task folder."}
-      </p>
-    );
-  return (
-    <div className="t-diff">
-      {patch
-        .split(/^diff --git /m)
-        .slice(1)
-        .map((part, i) => {
-          const [header, ...rows] = part.replace(/\n$/, "").split("\n");
-          return (
-            <details key={header + i} open>
-              <summary>
-                <FileCode2 />
-                {header.replace(/^a\/.*? b\//, "")}
-              </summary>
-              <pre>
-                {rows.map((line, n) => (
-                  <span
-                    key={n}
-                    className={
-                      line.startsWith("+")
-                        ? "add"
-                        : line.startsWith("-")
-                          ? "del"
-                          : line.startsWith("@@")
-                            ? "hunk"
-                            : ""
-                    }
-                  >
-                    {line || " "}
-                    {"\n"}
-                  </span>
-                ))}
-              </pre>
-            </details>
-          );
-        })}
-    </div>
-  );
-}
 type Props = {
   task: Task;
   drafts: Map<string, LocalDraft>;
@@ -319,9 +272,7 @@ export function TaskView({
       drafts.set(t.id, { version: t.version, edit, text });
     else drafts.delete(t.id);
   }, [drafts, t.id, t.version, t.approved, edit, text]);
-  const [original, selectOriginal] = useState(false);
-  const revision = original ? t.reviewedSnapshot : t.revision;
-  const [page, tab] = useState<"changes" | "plan" | "activity">("changes");
+  const [page, tab] = useState<"plan" | "activity">("activity");
   const log = useRef<HTMLDivElement>(null);
   const running = runningTask(t.phase),
     approved = !!t.approved,
@@ -646,17 +597,13 @@ export function TaskView({
           ) : (
             <>
               <div className="t-toolbar t-tabs">
-                {(["changes", "plan", "activity"] as const).map((name) => (
+                {(["plan", "activity"] as const).map((name) => (
                   <button
                     key={name}
                     className={page === name ? "current" : ""}
                     onClick={() => tab(name)}
                   >
-                    {name === "changes"
-                      ? "Changes"
-                      : name === "plan"
-                        ? "Plan"
-                        : "Activity"}
+                    {name === "plan" ? "Plan" : "Activity"}
                   </button>
                 ))}
                 <div className="spacer" />
@@ -674,7 +621,7 @@ export function TaskView({
               <div className="t-scroll t-result">
                 {page === "plan" ? (
                   details
-                ) : page === "activity" || !done ? (
+                ) : (
                   <>
                     {t.events.map((line, i) => (
                       <div className="t-step" key={i}>
@@ -683,21 +630,6 @@ export function TaskView({
                       </div>
                     ))}
                     {running && <LoaderCircle className="spin" />}
-                  </>
-                ) : (
-                  <>
-                    {t.reviewedSnapshot && (
-                      <button
-                        className="t-history"
-                        onClick={() => selectOriginal(!original)}
-                      >
-                        {original
-                          ? "Show current files"
-                          : "Show snapshot before changes"}
-                      </button>
-                    )}
-                    <p>{revision?.stats}</p>
-                    <Diff patch={revision?.patch} available={!!revision} />
                   </>
                 )}
               </div>

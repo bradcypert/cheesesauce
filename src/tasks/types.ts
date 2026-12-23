@@ -18,6 +18,7 @@ export type Check = {
   code?: number;
 };
 export type Revision = {
+  delta?: string;
   patch: string;
   tree: string;
   captured: number;
@@ -43,12 +44,23 @@ export type Task = {
   branch: string;
   revision?: Revision;
   reviewedSnapshot?: Revision;
+  review?: import("../review/types").ReviewState;
+  local?: boolean;
   changed?: boolean;
   summary?: string;
   error?: string;
   updated: number;
 };
 export type TaskAction =
+  | import("../review/types").ReviewAction
+  | {
+      type: "import";
+      ticket: string;
+      provider: string;
+      model: string;
+      checks: string[];
+      base: Branch;
+    }
   | { type: "list" | "choose" }
   | {
       type: "start";

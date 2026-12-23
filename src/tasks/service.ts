@@ -4,7 +4,23 @@ import type { AgentProvider } from "../provider";
 import type { Issue, Scope } from "../issues/types";
 import { describe } from "../session";
 import { validate, work } from "./agent";
-import { inspect, createWorkspace, snapshot } from "./git";
+import {
+  analyze,
+  change,
+  recordReplies,
+  startRound,
+  verify,
+} from "../review/service";
+import { parsePatch } from "../review/diff";
+import { emptyReview, type ReviewAction } from "../review/types";
+import {
+  inspect,
+  createWorkspace,
+  snapshot,
+  compareTrees,
+  importWorkspace,
+  permitted,
+} from "./git";
 import type { CheckRunner } from "./checks";
 import {
   runningTask,
@@ -21,6 +37,7 @@ export interface TaskStore {
 export class Tasks {
   private tasks: Task[];
   private chosen?: Repository;
+  private checking = new Set<string>();
   private runs = new Map<string, AbortController>();
   constructor(
     private store: TaskStore,
@@ -32,7 +49,29 @@ export class Tasks {
   ) {
     this.tasks = store.list();
     for (const t of this.tasks) {
+      if (t.revision && !t.review) {
+        t.review = emptyReview();
+        if (t.reviewedSnapshot && t.reviewedSnapshot.tree !== t.revision.tree) {
+          t.review.history.push({
+            revision: t.reviewedSnapshot,
+            checks: t.checks,
+            summary: t.summary,
+          });
+          t.reviewedSnapshot = undefined;
+        }
+        store.save(t);
+      }
+      if (t.review?.reviewing) {
+        t.review.reviewing = false;
+        t.error = "Read-only review interrupted.";
+        store.save(t);
+      }
       if (!runningTask(t.phase)) continue;
+      recordReplies(
+        t,
+        undefined,
+        "Interrupted before a reply was recorded. Check the worktree.",
+      );
       t.error = "Interrupted when the app closed. No actions were replayed.";
       for (const c of t.checks)
         if (c.status === "running") c.status = "cancelled";
@@ -42,13 +81,13 @@ export class Tasks {
   }
   async recover() {
     for (const t of this.tasks.filter((t) => t.phase === "review"))
-      await this.capture(t);
+      await this.refresh(t);
   }
   close() {
     for (const ctrl of this.runs.values()) ctrl.abort();
   }
   get busy() {
-    return this.runs.size > 0;
+    return this.runs.size > 0 || this.checking.size > 0;
   }
   list() {
     return this.tasks
@@ -79,16 +118,95 @@ export class Tasks {
     this.chosen = await inspect(folder);
     return this.chosen;
   }
+  private async refresh(t: Task) {
+    if (this.checking.has(t.id) || this.runs.has(t.id)) return;
+    this.checking.add(t.id);
+    try {
+      await this.capture(t);
+    } finally {
+      this.checking.delete(t.id);
+    }
+  }
+  private async reviewAction(t: Task, a: ReviewAction) {
+    verify(t, a);
+    if (this.runs.has(t.id) || this.checking.has(t.id))
+      throw Error("Wait for the current operation.");
+    if (a.type === "accept" || a.type === "revise" || a.type === "analyze") {
+      this.checking.add(t.id);
+      try {
+        const fresh = await snapshot(t);
+        if (fresh.tree !== a.tree) {
+          await this.capture(t);
+          throw Error(
+            "Files changed since this review. Inspect the refreshed diff before continuing.",
+          );
+        }
+        verify(t, a);
+        if (a.type === "revise") {
+          this.agent(t);
+          startRound(t, a.threads);
+          this.begin(t, true);
+          return;
+        }
+        if (a.type === "analyze") {
+          const provider = this.agent(t);
+          const ctrl = new AbortController();
+          this.runs.set(t.id, ctrl);
+          t.review!.reviewing = true;
+          t.error = undefined;
+          this.persist(t);
+          void analyze(t, provider, ctrl.signal)
+            .catch((e) => {
+              t.error = ctrl.signal.aborted ? "Review stopped." : describe(e);
+            })
+            .finally(() => {
+              t.review!.reviewing = false;
+              this.runs.delete(t.id);
+              this.persist(t);
+            });
+          return;
+        }
+      } finally {
+        this.checking.delete(t.id);
+      }
+    }
+    change(t, a);
+    this.persist(t);
+  }
   private async capture(t: Task) {
     try {
       const next = await snapshot(t);
       if (t.revision && t.revision.tree !== next.tree) {
-        t.reviewedSnapshot ??= t.revision;
+        const review = (t.review ??= emptyReview());
+        // A submitted revision is already in history. External edits and test
+        // side effects may also replace a snapshot before it has been archived.
+        if (
+          review.history.at(-1)?.revision.tree !== t.revision.tree ||
+          !this.runs.has(t.id)
+        ) {
+          review.history.push({
+            revision: t.revision,
+            checks: t.checks,
+            summary: t.summary,
+            error: t.error,
+            changed: t.changed,
+          });
+          next.delta = await compareTrees(t, t.revision.tree, next.tree).catch(
+            () => undefined,
+          );
+        }
+        review.analysis = undefined;
+        review.serial++;
+        review.accepted = undefined;
         t.changed = true;
       }
+      if (t.revision?.tree === next.tree && next.delta === undefined)
+        next.delta = t.revision.delta;
       t.revision = next;
+      t.review ??= emptyReview();
     } catch (e) {
       t.changed = true;
+      if (t.review) t.review.accepted = undefined;
       t.error = [t.error, describe(e)].filter(Boolean).join("\n").slice(-2000);
     }
     this.persist(t);
@@ -97,7 +215,7 @@ export class Tasks {
     a: TaskAction,
     open?: (folder: string) => Promise<string>,
   ): Promise<Result> {
-    if (a.type === "start") {
+    if (a.type === "start" || a.type === "import") {
       const repo = this.chosen;
       const base = repo?.branches.find(
         (b) => b.name === a.base.name && b.sha === a.base.sha,
@@ -108,12 +226,41 @@ export class Tasks {
         .find((p) => p.info().id === a.provider)
         ?.info().active;
       if (!account) throw Error("Connect an agent first.");
-      const issue = await this.issue(a.scope, a.key);
       const id = randomUUID();
+      const issue: Issue =
+        a.type === "start"
+          ? await this.issue(a.scope, a.key)
+          : {
+              id,
+              key: id,
+              display: "Local",
+              title: "Review changes in " + path.basename(repo.root),
+              body:
+                "Isolated copy of the local diff against " + base.name + ".",
+              state: "open",
+              labels: [],
+              assignees: [],
+              author: "you",
+              comments: 0,
+              updated: new Date().toISOString(),
+              version: base.sha,
+              url: "",
+            };
       const t: Task = {
         id,
         issue,
-        scope: a.scope,
+        scope:
+          a.type === "start"
+            ? a.scope
+            : {
+                provider: "local",
+                user: { id: account, name: "you" },
+                project: {
+                  id: repo.root,
+                  name: path.basename(repo.root),
+                  private: true,
+                },
+              },
         root: repo.root,
         base,
         provider: a.provider,
@@ -130,6 +277,26 @@ export class Tasks {
         updated: Date.now(),
       };
       this.agent(t);
+      if (a.type === "import") {
+        const config = validate({
+          body: "Address selected feedback in the imported files. Preserve unrelated changes.",
+          files: [],
+          checks: a.checks,
+        });
+        t.local = true;
+        t.revision = await importWorkspace(t);
+        const files = parsePatch(t.revision.patch)
+          .map((f) => f.path)
+          .filter(permitted);
+        t.plan = { ...config, files: [...new Set(files)] };
+        t.phase = "review";
+        t.version = 1;
+        t.approved = 1;
+        t.review = emptyReview();
+        this.tasks.unshift(t);
+        this.persist(t);
+        return { tasks: this.list(), id };
+      }
       this.tasks.unshift(t);
       this.begin(
         t,
@@ -142,7 +309,9 @@ export class Tasks {
     if (!("id" in a)) return { tasks: this.list() };
     const t = this.list().find((t) => t.id === a.id);
     if (!t) throw Error("This task is unavailable for the current account.");
-    if (a.type === "stop") {
+    if ("serial" in a) {
+      await this.reviewAction(t, a);
+    } else if (a.type === "stop") {
       this.runs.get(t.id)?.abort();
     } else if (a.type === "open") {
       if (!t.approved || !open) throw Error("No worktree yet.");
@@ -151,7 +320,7 @@ export class Tasks {
     } else if (a.type === "refresh") {
       if (t.phase !== "review" || this.runs.has(t.id))
         throw Error("Wait for the run to finish.");
-      await this.capture(t);
+      await this.refresh(t);
     } else if ("version" in a) {
       if (t.phase !== "draft" || this.runs.has(t.id) || a.version !== t.version)
         throw Error("The plan changed. Review the latest version.");
@@ -209,8 +378,17 @@ export class Tasks {
     };
     try {
       if (implement) {
-        log("Creating " + t.branch + " at " + t.base.sha.slice(0, 10));
-        await createWorkspace(t);
+        if (t.review?.pending)
+          log(
+            "Addressing " +
+              t.review.pending.length +
+              " selected threads from revision " +
+              t.review.history.length,
+          );
+        else {
+          log("Creating " + t.branch + " at " + t.base.sha.slice(0, 10));
+          await createWorkspace(t);
+        }
         signal.throwIfAborted();
         if (t.plan.checks.length) {
           log("Verifying test isolation");
@@ -256,6 +434,11 @@ export class Tasks {
           : "Planning stopped."
         : describe(e);
     } finally {
+      recordReplies(
+        t,
+        undefined,
+        "This pass stopped before the agent replied. Check the changes and request another pass if needed.",
+      );
       t.phase = implement ? "review" : "draft";
       t.updated = Date.now();
       if (implement) await this.capture(t);

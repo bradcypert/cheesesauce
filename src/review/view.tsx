@@ -1,0 +1,674 @@
+import {
+  Fragment,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import {
+  ArrowLeft,
+  Check,
+  ChevronDown,
+  CircleCheck,
+  FileCode2,
+  FolderOpen,
+  GitBranch,
+  MessageSquare,
+  PanelLeft,
+  Plus,
+  RefreshCw,
+  Send,
+  Sparkles,
+  Square,
+  Terminal,
+  X,
+} from "lucide-react";
+import { Modal, Note, Rich, message } from "../issues/components";
+import type { Task, Result, TaskAction } from "../tasks/types";
+import { anchor, label, locate, parsePatch, type Point } from "./diff";
+import { emptyReview, type Thread, type Action } from "./types";
+
+import { Editor, ThreadCard } from "./thread";
+type Act = (a: TaskAction) => Promise<Result>;
+type Draft = { point: Point; text: string };
+type Props = {
+  task: Task;
+  act: Act;
+  toggle: () => void;
+  back: () => void;
+  capture: (text?: string) => void;
+};
+
+export function Review({ task: t, act, back, toggle, capture }: Props) {
+  const r = t.review ?? emptyReview(),
+    number = r.history.length + 1;
+  const key = "review:" + t.id + ":" + number;
+  const [past, view] = useState<number>(),
+    [delta, compare] = useState(
+      () => sessionStorage.getItem(key + "delta") === "true",
+    );
+  const round = past ? r.history[past - 1] : undefined;
+  const revision = round?.revision ?? t.revision!;
+  const current = past ?? number;
+  const isDelta = delta && revision.delta !== undefined;
+  const files = useMemo(
+    () => parsePatch(isDelta ? revision.delta! : revision.patch),
+    [revision.patch, revision.delta, isDelta],
+  );
+  const [selected, pick] = useState<string[]>(() =>
+      JSON.parse(sessionStorage.getItem(key + "selected") ?? "[]"),
+    ),
+    [draft, edit] = useState<Draft | undefined>(
+      () =>
+        JSON.parse(sessionStorage.getItem(key + "draft") ?? "null") ??
+        undefined,
+    );
+  const [busy, wait] = useState(false),
+    [error, warn] = useState(""),
+    [modal, show] = useState<"send" | "accept" | "report" | "analyze">();
+  const [panel, open] = useState<"threads" | "files">();
+  const body = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    sessionStorage.setItem(key + "selected", JSON.stringify(selected));
+  }, [key, selected]);
+  const pending = r.threads.filter((th) => !th.resolved);
+  const chosen = pending.filter((th) => selected.includes(th.id));
+  const checks = round?.checks ?? t.checks,
+    passed = checks.filter((c) => c.status === "passed").length;
+  const locked = busy || !!r.reviewing;
+  const visible = r.threads.filter((th) => th.anchor.revision <= current);
+  const spots = useMemo(
+    () =>
+      r.threads.map((th) => ({
+        th,
+        point: locate(files, th.anchor, current, isDelta),
+      })),
+    [r.threads, files, current, isDelta],
+  );
+  const outdated = spots.filter(
+    ({ point, th }) => !point && th.anchor.revision <= current,
+  );
+  const grouped = new Map<string, Thread[]>();
+  for (const { th, point } of spots)
+    if (point && th.anchor.revision <= current) {
+      const id = point.file + ":" + point.end;
+      grouped.set(id, [...(grouped.get(id) ?? []), th]);
+    }
+  useLayoutEffect(() => {
+    const box = body.current!;
+    box.scrollTop =
+      Number(sessionStorage.getItem(key + ":" + current + ":" + isDelta)) || 0;
+  }, [key, current, isDelta]);
+  useEffect(() => {
+    if (draft) sessionStorage.setItem(key + "draft", JSON.stringify(draft));
+    else sessionStorage.removeItem(key + "draft");
+  }, [draft, key]);
+  async function perform(action: TaskAction) {
+    wait(true);
+    warn("");
+    try {
+      await act(action);
+      return true;
+    } catch (e) {
+      warn(message(e));
+      return false;
+    } finally {
+      wait(false);
+    }
+  }
+  async function send(a: Action) {
+    const previous = new Set(r.threads.map((th) => th.id));
+    wait(true);
+    warn("");
+    try {
+      const result = await act({
+        ...a,
+        id: t.id,
+        tree: t.revision!.tree,
+        serial: r.serial,
+      });
+      const task = result.tasks.find((x) => x.id === t.id);
+      if (a.type === "reply") pick((ids) => [...new Set([...ids, a.thread])]);
+      if (a.type === "comment") {
+        edit(undefined);
+        pick((ids) => [
+          ...ids,
+          ...(task?.review?.threads
+            .filter((th) => !previous.has(th.id))
+            .map((th) => th.id) ?? []),
+        ]);
+      }
+      return true;
+    } catch (e) {
+      warn(message(e));
+      return false;
+    } finally {
+      wait(false);
+      show(undefined);
+    }
+  }
+  function comment(file: number, row: number, extend: boolean) {
+    if (past || locked) return;
+    if (draft?.text && !extend) {
+      warn("Save or cancel your open comment first.");
+      return;
+    }
+    const start = extend && draft?.point.file === file ? draft.point.row : row;
+    const point = {
+      file,
+      row: Math.min(start, row),
+      end: Math.max(start, row),
+      delta: isDelta,
+    };
+    try {
+      anchor(files, point, current);
+      warn("");
+      edit({ point, text: extend ? (draft?.text ?? "") : "" });
+    } catch (e) {
+      warn(message(e));
+    }
+  }
+  function jump(id: string) {
+    open(undefined);
+    const el = document.getElementById(id);
+    const parent = el?.closest("details");
+    if (parent) parent.open = true;
+    el?.scrollIntoView({ block: "center" });
+  }
+  function card(th: Thread, old = false) {
+    if (past)
+      return (
+        <div className="r-thread" id={"feedback-" + th.id} key={th.id}>
+          <strong>{label(th.anchor)}</strong>
+          <p>{th.text}</p>
+          {th.replies
+            .filter((x) => x.revision <= current)
+            .map((x, i) => (
+              <p key={i}>
+                {x.author} · {x.text}
+              </p>
+            ))}
+        </div>
+      );
+    return (
+      <ThreadCard
+        key={th.id}
+        th={th}
+        send={send}
+        busy={locked}
+        selected={selected.includes(th.id)}
+        outdated={old}
+        toggle={() =>
+          pick((ids) =>
+            ids.includes(th.id)
+              ? ids.filter((id) => id !== th.id)
+              : [...ids, th.id],
+          )
+        }
+        fileIssue={() => capture(label(th.anchor) + "\n" + th.text)}
+      />
+    );
+  }
+  const approval = r.accepted === t.revision!.tree;
+  const status = (round ? round.changed : t.changed)
+    ? "Checks outdated"
+    : checks.length
+      ? passed + "/" + checks.length + " passed"
+      : "No checks";
+  useEffect(() => {
+    sessionStorage.setItem(key + "delta", String(delta));
+  }, [key, delta]);
+  const runId = t.id;
+  useEffect(() => {
+    const check = () => {
+      if (!draft && !modal && !locked && !past)
+        void act({ type: "refresh", id: runId }).catch(() => {});
+    };
+    window.addEventListener("focus", check);
+    return () => window.removeEventListener("focus", check);
+  }, [act, draft, modal, locked, runId, past]);
+  return (
+    <section className="issues t-work r-work">
+      <div className="i-top">
+        <button onClick={toggle} aria-label="Toggle sidebar">
+          <PanelLeft />
+        </button>
+        <button onClick={back} aria-label="Back to issues">
+          <ArrowLeft />
+        </button>
+        <strong>
+          {t.scope.project.name} <span>{t.issue.display}</span>
+        </strong>
+        <div className="spacer" />
+        <button onClick={() => perform({ type: "open", id: t.id })}>
+          <FolderOpen />
+          Open folder
+        </button>
+        <button
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => capture()}
+        >
+          <Plus />
+          New issue
+        </button>
+      </div>
+      <div className="r-title">
+        <h2>{t.issue.title}</h2>
+        <div className="i-line">
+          <span className="r-state">
+            <CircleCheck />
+            {approval ? "Accepted locally" : "Awaiting review"}
+          </span>
+          <span className="r-branch" title={t.folder}>
+            <GitBranch />
+            {t.branch}
+          </span>
+          <div className="spacer" />
+          <button
+            className={
+              passed === checks.length && !t.changed ? "r-pass" : "r-fail"
+            }
+            onClick={() => show("report")}
+          >
+            <Terminal />
+            {status}
+            <ChevronDown />
+          </button>
+        </div>
+      </div>
+      <div className="r-tools i-line">
+        <select
+          aria-label="Revision"
+          disabled={!!draft}
+          value={current}
+          onChange={(e) => {
+            view(+e.target.value === number ? undefined : +e.target.value);
+            compare(false);
+          }}
+        >
+          {Array.from({ length: number }, (_, i) => (
+            <option key={i} value={number - i}>
+              Revision {number - i}
+              {i ? "" : " · Latest"}
+            </option>
+          ))}
+        </select>
+        {revision.delta !== undefined && (
+          <select
+            aria-label="Comparison"
+            disabled={!!draft}
+            value={isDelta ? "delta" : "all"}
+            onChange={(e) => compare(e.target.value === "delta")}
+          >
+            <option value="all">All changes</option>
+            <option value="delta">Since R{current - 1}</option>
+          </select>
+        )}
+        <button onClick={() => open(panel === "files" ? undefined : "files")}>
+          <FileCode2 />
+          {files.length} {files.length === 1 ? "file" : "files"}
+        </button>
+        <div className="spacer" />
+        <button
+          onClick={() => open(panel === "threads" ? undefined : "threads")}
+        >
+          <MessageSquare />
+          {pending.length} open
+        </button>
+        {!past && (
+          <button
+            disabled={busy || !!draft}
+            aria-label="Refresh diff"
+            title="Refresh diff"
+            onClick={() => perform({ type: "refresh", id: t.id })}
+          >
+            <RefreshCw />
+          </button>
+        )}
+      </div>
+      {(error || t.error) && (
+        <Note clear={error ? () => warn("") : undefined}>
+          {error || t.error}
+        </Note>
+      )}
+      {panel && (
+        <div className="r-pop">
+          <button
+            className="r-hide"
+            aria-label="Close list"
+            onClick={() => open(undefined)}
+          >
+            <X />
+          </button>
+          {panel === "files" ? (
+            files.map((f, i) => (
+              <button key={i} onClick={() => jump("file-" + i)}>
+                <FileCode2 />
+                {f.path}
+              </button>
+            ))
+          ) : visible.length ? (
+            visible.map((th) => (
+              <button key={th.id} onClick={() => jump("feedback-" + th.id)}>
+                {th.resolved ? <CircleCheck /> : <MessageSquare />}
+                <span>
+                  {label(th.anchor)} · {th.text}
+                </span>
+              </button>
+            ))
+          ) : (
+            <p>Select a line number to add feedback.</p>
+          )}
+        </div>
+      )}
+      <div
+        className="r-scroll"
+        ref={body}
+        onScroll={(e) =>
+          sessionStorage.setItem(
+            key + ":" + current + ":" + isDelta,
+            String(e.currentTarget.scrollTop),
+          )
+        }
+      >
+        {past && (
+          <Note>
+            Viewing a previous revision. Return to Latest to add feedback.
+          </Note>
+        )}
+        {!past && r.analysis && (
+          <div className="r-analysis">
+            <Sparkles />
+            {r.analysis}
+          </div>
+        )}
+        <div className="r-tip">
+          {(round ? round.summary : t.summary) && (
+            <details className="r-summary">
+              <summary>Agent summary</summary>
+              <Rich text={(round ? round.summary : t.summary)!} />
+            </details>
+          )}
+          {!past && (
+            <small>
+              Click a line number to comment · Shift-click to extend
+            </small>
+          )}
+        </div>
+        {outdated.length > 0 && (
+          <div className="r-outdated">
+            <strong>
+              {outdated.length} {outdated.length === 1 ? "thread" : "threads"}{" "}
+              {isDelta ? "outside this comparison" : "on earlier code"}
+            </strong>
+            {outdated.map(({ th }) => card(th, true))}
+          </div>
+        )}
+        {files.length === 0 && (
+          <p className="r-empty">No file changes in this comparison.</p>
+        )}
+        {files.map((f, i) => (
+          <details
+            className="r-file"
+            key={current + ":" + isDelta + ":" + i}
+            id={"file-" + i}
+            open
+          >
+            <summary>
+              <ChevronDown />
+              <code>
+                {f.oldPath !== f.path ? f.oldPath + " → " : ""}
+                {f.path}
+              </code>
+              <div className="spacer" />
+              <span className="r-pass">+{f.added}</span>
+              <span className="r-fail">−{f.removed}</span>
+            </summary>
+            {f.note && <div className="r-meta">{f.note}</div>}
+            {f.rows.map((line, j) => {
+              const k = i + ":" + j;
+              if (line.kind === "meta")
+                return (
+                  <div className="r-meta" key={j}>
+                    {line.text}
+                  </div>
+                );
+              const range =
+                draft?.point.file === i &&
+                draft.point.delta === isDelta &&
+                j >= draft.point.row &&
+                j <= (draft.point.end ?? draft.point.row);
+              return (
+                <Fragment key={j}>
+                  <div
+                    className={"r-line " + line.kind + (range ? " focus" : "")}
+                  >
+                    <button
+                      disabled={!!past || locked}
+                      title="Comment on this line · Shift-click to extend"
+                      aria-label={
+                        "Comment on " +
+                        f.path +
+                        " " +
+                        (line.kind === "del" ? "old " : "") +
+                        "line " +
+                        (line.next ?? line.old)
+                      }
+                      onClick={(e) => comment(i, j, e.shiftKey)}
+                    >
+                      <span>{line.old}</span>
+                      <span>{line.next}</span>
+                      <Plus />
+                    </button>
+                    <code>
+                      {line.kind === "add"
+                        ? "+"
+                        : line.kind === "del"
+                          ? "-"
+                          : " "}
+                      {line.text}
+                    </code>
+                  </div>
+                  {grouped.get(k)?.map((th) => card(th))}
+                  {range && draft?.point.end === j && (
+                    <Editor
+                      button="Add comment"
+                      busy={locked}
+                      value={draft.text}
+                      set={(text) => edit({ ...draft, text })}
+                      cancel={() => edit(undefined)}
+                      submit={() =>
+                        send({
+                          type: "comment",
+                          point: draft.point,
+                          text: draft.text,
+                        })
+                      }
+                    />
+                  )}
+                </Fragment>
+              );
+            })}
+          </details>
+        ))}
+      </div>
+      <div className="r-foot i-line">
+        {r.reviewing ? (
+          <button onClick={() => perform({ type: "stop", id: t.id })}>
+            <Square />
+            Stop review
+          </button>
+        ) : (
+          <button
+            className="r-ai"
+            disabled={busy || !!past || !!draft}
+            onClick={() => show("analyze")}
+          >
+            <Sparkles />
+            AI review
+          </button>
+        )}
+        <div className="spacer" />
+        {past ? (
+          <button
+            className="i-primary"
+            onClick={() => {
+              view(undefined);
+              compare(false);
+            }}
+          >
+            Latest revision
+          </button>
+        ) : (
+          <>
+            <button
+              disabled={locked || !!draft || approval}
+              onClick={() => show("accept")}
+            >
+              <Check />
+              {approval ? "Accepted" : "Accept locally"}
+            </button>
+            <button
+              disabled={locked || !!draft || !chosen.length}
+              className="i-primary"
+              onClick={() => show("send")}
+            >
+              <Send />
+              Send feedback{chosen.length ? " (" + chosen.length + ")" : ""}
+            </button>
+          </>
+        )}
+      </div>
+      {modal && (
+        <Modal
+          narrow={modal !== "report"}
+          title={
+            modal === "report"
+              ? "Review details"
+              : modal === "accept"
+                ? "Accept revision " + number + " locally"
+                : modal === "analyze"
+                  ? "Request AI review"
+                  : "Send feedback to agent"
+          }
+          close={() => show(undefined)}
+        >
+          <div className="i-scroll t-confirm">
+            {modal === "report" ? (
+              <>
+                <h3>
+                  Revision {current} · {status}
+                </h3>
+                <div className="t-checks">
+                  {checks.map((c) => (
+                    <details key={c.command} open>
+                      <summary className={c.status}>
+                        <code>{c.command}</code>
+                        <span>
+                          {c.status} {c.code}
+                        </span>
+                      </summary>
+                      <pre>{c.output || "No output recorded"}</pre>
+                    </details>
+                  ))}
+                </div>
+                <h3>Plan</h3>
+                <Rich text={t.plan.body} />
+                <h3>Folder</h3>
+                <p>{t.folder}</p>
+                <h3>Activity</h3>
+                {t.events.map((e, i) => (
+                  <code key={i} className="t-path">
+                    {e}
+                  </code>
+                ))}
+              </>
+            ) : modal === "accept" ? (
+              <>
+                <p>
+                  Mark this exact revision as reviewed. Files stay uncommitted
+                  in the local worktree. No issues or pull requests will change.
+                </p>
+                <h3>
+                  {status} · {pending.length} unresolved
+                </h3>
+                <code>{t.branch}</code>
+              </>
+            ) : modal === "analyze" ? (
+              <p>
+                The agent will receive the current diff, plan and check status
+                in a fresh read-only session. Findings stay local and unselected
+                until you choose them.
+              </p>
+            ) : (
+              <>
+                <p>
+                  One more local pass on revision {number}. Only the selected
+                  threads go to the agent, along with the plan and relevant
+                  source files.
+                </p>
+                {chosen.map((th) => (
+                  <div className="r-preview" key={th.id}>
+                    <code>{label(th.anchor)}</code>
+                    <p>{th.text}</p>
+                    {th.replies.map((x, i) => (
+                      <p key={i}>
+                        {x.author} · {x.text}
+                      </p>
+                    ))}
+                  </div>
+                ))}
+                <h3>Editable files</h3>
+                {t.plan.files.map((f) => (
+                  <code key={f} className="t-path">
+                    {f}
+                  </code>
+                ))}
+                <h3>Rerun checks</h3>
+                {t.plan.checks.length ? (
+                  t.plan.checks.map((c) => (
+                    <code className="t-path" key={c}>
+                      $ {c}
+                    </code>
+                  ))
+                ) : (
+                  <p>No checks configured.</p>
+                )}
+                <p>
+                  Commands can run project code throughout the isolated
+                  worktree. Changes stay local for your next review.
+                </p>
+              </>
+            )}
+          </div>
+          {modal !== "report" && (
+            <div className="i-line i-bottom">
+              <button onClick={() => show(undefined)}>Cancel</button>
+              <div className="spacer" />
+              <button
+                disabled={locked}
+                className="i-primary"
+                onClick={() =>
+                  send(
+                    modal === "send"
+                      ? { type: "revise", threads: chosen.map((x) => x.id) }
+                      : modal === "analyze"
+                        ? { type: "analyze" }
+                        : { type: "accept" },
+                  )
+                }
+              >
+                {modal === "send"
+                  ? "Revise & rerun checks"
+                  : modal === "analyze"
+                    ? "Start review"
+                    : "Accept revision"}
+              </button>
+            </div>
+          )}
+        </Modal>
+      )}
+    </section>
+  );
+}

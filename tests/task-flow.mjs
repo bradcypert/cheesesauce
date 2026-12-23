@@ -9,7 +9,43 @@ const plan = {
 };
 export function taskResponse(input) {
   const text = JSON.stringify(input);
+  if (text.includes("Independently review this diff"))
+    return {
+      summary: "One input case needs coverage.",
+      findings: [
+        { file: 1, row: 1, text: "Cover invalid session identifiers." },
+      ],
+    };
   if (!text.includes("working inside Cheesesauce")) return;
+  if (text.includes("Address only the selected review feedback")) {
+    assert.ok(!text.includes("Cover invalid session identifiers."));
+    const prompt = input.findLast((item) => item.role === "user").content[0]
+      .text;
+    const data = JSON.parse(prompt.split("\n").at(-1));
+    assert.equal(data.feedback.length, 1);
+    assert.match(data.feedback[0].text, /empty string/);
+    return {
+      message: "An empty value now opens a fresh session.",
+      replies: [
+        {
+          id: data.feedback[0].id,
+          text: "Empty strings now return null. I added a regression check.",
+        },
+      ],
+      edits: [
+        {
+          path: "session.js",
+          find: "return saved ?? null;",
+          replace: "return saved || null;",
+        },
+        {
+          path: "session.test.js",
+          find: "if (restore(",
+          replace: "if (restore('') !== null) process.exit(1);\nif (restore(",
+        },
+      ],
+    };
+  }
   if (text.includes("Implement only the approved plan")) {
     assert.match(text, /Preserve the empty state/);
     return {
@@ -131,12 +167,66 @@ export async function testTask(app, win) {
     "This unsaved edit must survive.",
   );
   assert.equal((await app.evaluate(() => globalThis.writes)).length, 0);
+  await click("Comment on session.js line 2");
+  await win.getByLabel("Review feedback").fill("Draft text remains.");
+  await click("Back to issues");
+  await win.locator(".t-rail button").first().click();
+  assert.equal(
+    await win.getByLabel("Review feedback").inputValue(),
+    "Draft text remains.",
+  );
+  await win
+    .getByLabel("Review feedback")
+    .fill("Treat an empty string as a missing session and test it.");
+  await click("Add comment");
+  await click("AI review");
+  await click("Start review");
+  await win
+    .getByText("Cover invalid session identifiers.")
+    .waitFor({ timeout: 15000 });
+  await win.screenshot({ path: "release/review-threads.png", scale: "css" });
+  await win.getByRole("button", { name: "File issue" }).last().click();
+  await win
+    .getByRole("dialog")
+    .getByText(/Selected context/)
+    .waitFor();
+  await win.keyboard.press("Escape");
+  await click("Send feedback (1)");
+  await win.screenshot({ path: "release/review-send.png", scale: "css" });
+  await click("Revise & rerun checks");
+  await win
+    .getByText("Empty strings now return null. I added a regression check.")
+    .waitFor({ timeout: 20000 });
+  await win.getByLabel("Comparison").selectOption("delta");
+  await win.getByText(/^-  return saved \?\?/).waitFor({ timeout: 5000 });
+  await win.screenshot({ path: "release/review-revised.png", scale: "css" });
+  await win.setViewportSize({ width: 800, height: 600 });
+  await win.screenshot({ path: "release/review-small.png", scale: "css" });
+  await win.setViewportSize({ width: 1180, height: 792 });
+  await win.getByLabel("Comparison").selectOption("all");
+  await win
+    .getByRole("button", { name: "Resolve", exact: true })
+    .first()
+    .click();
+  await click("Reopen");
+  await win.getByLabel("Revision", { exact: true }).selectOption("1");
+  await click("Latest revision");
+  await click("Accept locally");
+  await click("Accept revision");
+  await win.getByText("Accepted locally", { exact: true }).first().waitFor();
   await click("New issue");
   await win
     .getByRole("dialog")
     .getByText(/From #87/)
     .waitFor();
   await win.keyboard.press("Escape");
+  await click("Review local diff");
+  await click("Choose a local Git repository");
+  await click("Open review");
+  await win
+    .getByText(/This unsaved edit must survive/)
+    .first()
+    .waitFor();
   await click("Back to issues");
   await win.getByText("What happened").waitFor();
   console.log(

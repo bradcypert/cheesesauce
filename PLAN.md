@@ -132,6 +132,12 @@ The [task workflow](README.md#take-an-issue-to-local-review) now pins a local Gi
 
 The Linux packaged test exercised the full flow using simulated GitHub and model responses, the bundled Codex runtime, a real disposable Git repository and a Node check. Service tests cover failure, cancellation, recovery, stale approvals, external edits, protected credentials and preservation of the original checkout and Git index. A live subscription-backed task and native macOS and Windows tests remain unverified.
 
+## Milestone 3 status
+
+The [review workflow](README.md#review-and-request-changes) supports issue tasks and imported local changes. Each selected feedback pass uses the latest worktree contents, preserves previous diffs and checks, and stops for another review. Inline threads retain their original excerpts, and ambiguous locations are shown separately. Read-only AI findings are advisory. Acceptance records the reviewed Git tree locally.
+
+Packaged Linux tests used disposable repositories, a temporary application profile and simulated GitHub and model responses. They exercised inline feedback, a follow-up draft, selective revision, local checks, comparison, acceptance and existing-diff import. Service tests also cover failed revisions, a third pass, interrupted work, file drift, renames and ambiguous anchors. Native Windows and macOS verification and a live subscription-backed review remain outstanding.
+
 ## Build order and exit tests
 
 | Milestone | Demonstration required to move on |

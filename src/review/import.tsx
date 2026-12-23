@@ -1,0 +1,114 @@
+import { useState } from "react";
+import { ChevronDown, FolderOpen, GitBranch } from "lucide-react";
+import { Modal, Note, message } from "../issues/components";
+import type { Repository, TaskBridge } from "../tasks/types";
+type Act = TaskBridge["act"];
+export function ImportReview({
+  act,
+  provider,
+  model,
+  close,
+}: {
+  act: Act;
+  provider: string;
+  model: string;
+  close: () => void;
+}) {
+  const [repo, set] = useState<Repository>(),
+    [index, pick] = useState(0),
+    [text, write] = useState(""),
+    [busy, wait] = useState(false),
+    [error, warn] = useState("");
+  async function run(open: boolean) {
+    wait(true);
+    warn("");
+    try {
+      if (open && repo) {
+        await act({
+          type: "import",
+          ticket: repo.ticket,
+          provider,
+          model,
+          base: repo.branches[index],
+          checks: text
+            .split("\n")
+            .map((v) => v.trim())
+            .filter(Boolean),
+        });
+        close();
+      } else {
+        const r = await act({ type: "choose" });
+        if (r.repository) {
+          set(r.repository);
+          pick(0);
+        }
+      }
+    } catch (e) {
+      warn(message(e));
+    } finally {
+      wait(false);
+    }
+  }
+  return (
+    <Modal title="Review local changes" narrow close={busy ? undefined : close}>
+      <div className="t-setup i-scroll">
+        <p>
+          Choose a trusted checkout. Cheesesauce copies the working files into a
+          separate Git worktree for review. Your original folder and staging
+          area stay intact.
+        </p>
+        <button className="t-repo" disabled={busy} onClick={() => run(false)}>
+          <FolderOpen />
+          <span>{repo?.root ?? "Choose a local Git repository"}</span>
+          <ChevronDown />
+        </button>
+        {repo && (
+          <>
+            <div className="i-line t-base">
+              <GitBranch />
+              Compare with
+              <select
+                aria-label="Compare with"
+                value={index}
+                onChange={(e) => pick(Number(e.target.value))}
+              >
+                {repo.branches.map((b, i) => (
+                  <option key={b.name} value={i}>
+                    {b.name}
+                  </option>
+                ))}
+              </select>
+              <code>{repo.branches[index].sha.slice(0, 9)}</code>
+            </div>
+            <textarea
+              aria-label="Checks after feedback"
+              value={text}
+              onChange={(e) => write(e.target.value)}
+              placeholder="Checks after feedback, one command per line"
+              rows={3}
+            />
+            <p>
+              Includes staged, unstaged and new non-ignored files. Review stays
+              local until you ask the agent. Commands run only after you send
+              feedback.
+            </p>
+          </>
+        )}
+        {error && <Note>{error}</Note>}
+      </div>
+      <div className="i-line i-bottom">
+        <button disabled={busy} onClick={close}>
+          Cancel
+        </button>
+        <div className="spacer" />
+        <button
+          className="i-primary"
+          disabled={!repo || busy}
+          onClick={() => run(true)}
+        >
+          Open review
+        </button>
+      </div>
+    </Modal>
+  );
+}

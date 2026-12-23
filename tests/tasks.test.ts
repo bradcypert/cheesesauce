@@ -321,3 +321,218 @@ test("an ambiguous replacement is corrected before the single approved edit", as
   assert.match(result.revision!.patch, /42/);
   assert.ok(result.events.some((e) => e.includes("context again")));
 });
+
+import { anchor, locate, parsePatch } from "../src/review/diff";
+async function implemented(t: import("node:test").TestContext) {
+  const f = fixture(t);
+  const d = await f.start();
+  f.responses.shift();
+  await f.tasks.handle({ type: "approve", id: d.id, version: 1, plan });
+  const first = await f.settle();
+  assert.equal(first.error, undefined);
+  return { ...f, first };
+}
+const at = (t: Task) => ({
+  id: t.id,
+  tree: t.revision!.tree,
+  serial: t.review!.serial,
+});
+test("selected feedback uses current files, preserves unsent comments, reruns tests and stops for another review", async (t) => {
+  const { first, tasks, responses, prompts, settle, service, git } =
+    await implemented(t);
+  const cur = () => structuredClone(tasks.list()[0]);
+  const point = { file: 0, row: 2 };
+  await tasks.handle({
+    type: "comment",
+    ...at(first),
+    point,
+    text: "Use 43 instead.",
+  });
+  await tasks.handle({
+    type: "comment",
+    ...at(cur()),
+    point,
+    text: "Private unsent note.",
+  });
+  const th = cur().review!.threads[0];
+  assert.equal(th.anchor.quote, "module.exports = 42;");
+  assert.equal(service().list()[0].review!.threads.length, 2);
+  responses.push({
+    message: "Updated both values",
+    edits: [
+      { path: "main.js", find: "42", replace: "43" },
+      { path: "tests/value.js", find: "42", replace: "43" },
+    ],
+    replies: [{ id: th.id, text: "Changed to 43." }],
+  });
+  const send = { type: "revise" as const, ...at(cur()), threads: [th.id] };
+  await tasks.handle(send);
+  await assert.rejects(tasks.handle(send));
+  const second = await settle();
+  assert.equal(second.phase, "review");
+  assert.equal(second.error, undefined);
+  assert.doesNotMatch(prompts.at(-1)!, /Private unsent note/);
+  assert.match(prompts.at(-1)!, /Use 43/);
+  assert.match(second.revision!.delta!, /-module.exports = 42/);
+  assert.match(second.revision!.patch!, /\+module.exports = 43/);
+  assert.equal(second.review!.history[0].revision.tree, first.revision!.tree);
+  assert.equal(second.review!.threads[0].replies[0].text, "Changed to 43.");
+  assert.equal(second.review!.threads[0].resolved, false);
+  assert.deepEqual(second.review!.threads[1].sent, []);
+  assert.equal(
+    second.events.filter((e) => e === "$ node tests/value.js").length,
+    2,
+  );
+  if (process.platform === "linux")
+    assert.equal(second.checks[0].status, "passed");
+  await tasks.handle({
+    type: "resolve",
+    ...at(second),
+    thread: th.id,
+    resolved: true,
+  });
+  await tasks.handle({
+    type: "resolve",
+    ...at(cur()),
+    thread: th.id,
+    resolved: false,
+  });
+  await tasks.handle({ type: "accept", ...at(cur()) });
+  assert.equal(cur().review!.accepted, second.revision!.tree);
+  assert.equal(git(second.folder, "rev-parse", "HEAD"), second.base.sha);
+  writeFileSync(path.join(second.folder, "main.js"), "user edit");
+  await assert.rejects(
+    tasks.handle({ type: "revise", ...at(cur()), threads: [th.id] }),
+    /Files changed/,
+  );
+  assert.equal(cur().review!.accepted, undefined);
+  assert.equal(cur().changed, true);
+  assert.equal(
+    readFileSync(path.join(second.folder, "main.js"), "utf8"),
+    "user edit",
+  );
+});
+test("AI review is advisory, rejects invalid locations, and never applies model edits", async (t) => {
+  const { tasks, responses, first, settle } = await implemented(t);
+  responses.push({
+    summary: "A concern",
+    findings: [
+      { file: 0, row: 2, text: "Check the edge case" },
+      { file: 4444, row: -9, text: "bogus" },
+    ],
+    edits: [{ path: "main.js", delete: true }],
+  });
+  await tasks.handle({ type: "analyze", ...at(first) });
+  const report = await settle();
+  assert.equal(report.review!.threads.length, 1);
+  assert.equal(report.review!.threads[0].author, "reviewer");
+  assert.equal((await snapshot(report)).tree, first.revision!.tree);
+});
+test("existing changes are copied into an independent review without disturbing the original index", async (t) => {
+  const { tasks, root, git } = fixture(t);
+  git(root, "add", "main.js");
+  const staged = git(root, "diff", "--cached");
+  writeFileSync(path.join(root, "local.txt"), "untracked");
+  const repo = await tasks.choose(root);
+  const result = await tasks.handle({
+    type: "import",
+    base: repo.branches[0],
+    ticket: repo.ticket,
+    provider: "a",
+    model: "test",
+    checks: [],
+  });
+  const imported = result.tasks[0];
+  assert.notEqual(imported.folder, root);
+  assert.match(imported.revision!.patch, /Keep my edits/);
+  assert.match(imported.revision!.patch, /untracked/);
+  assert.equal(git(root, "diff", "--cached"), staged);
+  assert.equal(git(imported.folder, "diff", "--cached"), "");
+});
+test("range anchors follow unique moves and renames, never guess between repeated lines", () => {
+  const files = parsePatch(
+    "diff --git a/alpha b/alpha\n@@ -1 +1,2 @@\n-old\n+changed\n+again\n",
+  );
+  const renamed = parsePatch(
+    "diff --git a/alpha b/beta\nrename from alpha\nrename to beta\n@@ -1 +1,3 @@\n-old\n+start\n+changed\n+again\n",
+  );
+  const a = anchor(files, { file: 0, row: 2, end: 3 }, 1);
+  assert.equal(a.quote, "changed\nagain");
+  assert.equal(locate(renamed, a, 2)?.row, 3);
+  const repeated = parsePatch(
+    "diff --git a/alpha b/beta\n@@ -1 +1,6 @@\n-old\n+start\n+changed\n+again\n+start\n+changed\n+again\n",
+  );
+  assert.equal(locate(repeated, a, 2), undefined);
+  assert.equal(anchor(files, { file: 0, row: 1 }, 1).side, "old");
+  assert.throws(() => anchor(files, { file: 0, row: 1, end: 3 }, 1));
+});
+
+test("failed revision keeps unanswered feedback, the previous checks, and supports a third pass", async (t) => {
+  const { first, tasks, responses, settle, service } = await implemented(t);
+  await tasks.handle({
+    type: "comment",
+    ...at(first),
+    point: { file: 0, row: 2 },
+    text: "Adjust this value.",
+  });
+  const next = () => tasks.list()[0];
+  const id = next().review!.threads[0].id;
+  responses.push({ edits: [{ path: "main.js", find: "42", replace: "99" }] });
+  await tasks.handle({ type: "revise", ...at(next()), threads: [id] });
+  const fail = await settle();
+  assert.equal(fail.phase, "review");
+  assert.equal(fail.checks[0].status, "failed");
+  assert.equal(fail.review!.history[0].checks[0].status, "passed");
+  assert.match(fail.review!.threads[0].replies[0].text, /No reply/);
+  const old = fail.review!.threads[0].anchor;
+  const previous = locate(parsePatch(fail.revision!.delta!), old, 2, true);
+  assert.equal(previous?.row, 1);
+  const restarted = service();
+  assert.equal(restarted.list()[0].review!.history.length, 1);
+  await tasks.handle({
+    type: "reply",
+    ...at(next()),
+    thread: id,
+    text: "Revert the value to restore compatibility.",
+  });
+  responses.push({
+    edits: [{ path: "main.js", find: "99", replace: "42" }],
+    replies: [{ id, text: "Restored the earlier behavior." }],
+  });
+  await tasks.handle({ type: "revise", ...at(next()), threads: [id] });
+  const last = await settle();
+  assert.equal(last.checks[0].status, "passed");
+  assert.equal(last.review!.history.length, 2);
+  assert.equal(last.review!.history[1].checks[0].status, "failed");
+  assert.equal(last.review!.threads[0].resolved, false);
+  assert.match(last.revision!.delta!, /-module.exports = 99/);
+});
+test("a file edited during inference blocks the feedback patch and rerun", async (t) => {
+  const { tasks, first, responses, settle } = await implemented(t);
+  const r = await tasks.handle({
+    type: "comment",
+    ...at(first),
+    point: { file: 0, row: 2 },
+    text: "Adjust this value.",
+  });
+  const task = r.tasks[0];
+  responses.push((turn: Turn) => {
+    writeFileSync(path.join(task.folder, "other.txt"), "outside edit");
+    turn.onText(
+      JSON.stringify({
+        edits: [{ path: "main.js", find: "42", replace: "99" }],
+      }),
+    );
+  });
+  await tasks.handle({
+    type: "revise",
+    ...at(task),
+    threads: [task.review!.threads[0].id],
+  });
+  const last = await settle();
+  assert.equal(last.phase, "review");
+  assert.match(last.error!, /worktree changed/);
+  assert.equal(last.checks[0].status, "skipped");
+  assert.match(last.revision!.patch, /outside edit/);
+  assert.match(last.revision!.patch, /42/);
+});

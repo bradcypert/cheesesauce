@@ -9,7 +9,8 @@ import {
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import type { AgentProvider } from "../provider";
-import { blob, manifest, permitted } from "./git";
+import { selectedFeedback, recordReplies } from "../review/service";
+import { blob, manifest, permitted, snapshot } from "./git";
 import type { Plan, Task } from "./types";
 
 function strings(v: unknown, max: number) {
@@ -50,7 +51,8 @@ export async function work(
   log: Log,
   implement: boolean,
 ) {
-  const files = await manifest(t);
+  const feedback = selectedFeedback(t);
+  const files = await manifest(t, feedback ? t.revision!.tree : t.base.sha);
   const inventory = [...files.keys()];
   const context: Record<string, string> = Object.create(null);
   const load = async (names: string[], required = false) => {
@@ -79,6 +81,14 @@ export async function work(
     plan: t.plan,
     paths: inventory.join("\n").slice(0, 90000),
     system: process.platform,
+    feedback,
+    previousChecks: feedback
+      ? t.review!.history.at(-1)?.checks.map(({ command, code, status }) => ({
+          command,
+          code,
+          status,
+        }))
+      : undefined,
   };
   let continuation: string | undefined,
     correction = "",
@@ -98,7 +108,14 @@ export async function work(
     await provider.run({
       purpose: "task",
       text:
-        protocol + "\n" + (implement ? implementing : planning) + "\n" + input,
+        protocol +
+        "\n" +
+        (implement ? implementing : planning) +
+        (feedback
+          ? '\nAddress only the selected review feedback within the approved file list. Current contents already include earlier edits. For every feedback id include a replies array entry alongside edits, like {"id":"exact id","text":"how addressed or why blocked"}. An empty edits list with explanations is valid. Never claim checks passed.'
+          : "") +
+        "\n" +
+        input,
       files: [],
       signal,
       model: t.model,
@@ -116,7 +133,10 @@ export async function work(
       answer = JSON.parse(
         output
           .trim()
-          .replace(/^[\s\S]*?(?=\{\s*"(?:message|plan|read|edits)")/, "")
+          .replace(
+            /^[\s\S]*?(?=\{\s*"(?:message|plan|read|edits|replies)")/,
+            "",
+          )
           .replace(/\s*```$/, ""),
       );
     } catch {
@@ -148,11 +168,16 @@ export async function work(
     }
     if (!Array.isArray(answer?.edits) || answer.edits.length > 300)
       throw Error("The agent did not return a valid edit list.");
-    if (!answer.edits.length)
+    if (!answer.edits.length && !feedback)
       throw Error(
         message || "The agent proposed no changes. Checks were skipped.",
       );
     try {
+      if (feedback && (await snapshot(t)).tree !== t.revision!.tree)
+        throw Error(
+          "The worktree changed while the agent was working. Please review the new changes.",
+        );
+      signal.throwIfAborted();
       await apply(t, answer.edits, context, files, signal, log);
     } catch (e) {
       if (!(e instanceof UnmatchedEdit) || attempts++ >= 2) throw e;
@@ -162,6 +187,7 @@ export async function work(
       log("Checking edit context again.");
       continue;
     }
+    if (feedback) recordReplies(t, answer.replies);
     t.summary = message;
     return;
   }

@@ -77,7 +77,6 @@
 .t-work h3,
 .t-location,
 .t-checks summary,
-.t-diff summary,
 .t-toolbar {
   display: flex;
   gap: 7px;
@@ -338,8 +337,7 @@
   margin-left: auto;
   font-size: 12px;
 }
-.t-checks pre,
-.t-diff pre {
+.t-checks pre {
   font: 12px/1.65 Jet;
   background: #16171e;
   padding: 10px;
@@ -349,39 +347,6 @@
 .t-checks pre {
   max-height: 260px;
   white-space: pre-wrap;
-}
-.t-diff details {
-  margin-top: 14px;
-  border: 1px solid var(--edge);
-  border-radius: 9px;
-  overflow: hidden;
-}
-.t-diff summary {
-  background: #272832;
-  font: 500 12px Jet;
-  padding: 12px;
-}
-.t-diff pre {
-  margin: 0;
-  padding: 6px 0;
-  border-radius: 0;
-}
-.t-diff pre span {
-  display: block;
-  min-width: max-content;
-  padding: 0 11px;
-}
-.t-diff .add {
-  background: #1b382e;
-  color: #a0edc9;
-}
-.t-diff .del {
-  background: #40282e;
-  color: #ffbab7;
-}
-.t-diff .hunk {
-  background: #252a42;
-  color: #adbded;
 }
 @container (max-width:720px) {
   .t-body {
@@ -438,9 +403,6 @@
 }
 .t-edit label {
   gap: 5px;
-}
-.t-diff pre {
-  font-variant-ligatures: none;
 }
 .t-checks summary:hover {
   background: var(--slab);

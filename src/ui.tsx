@@ -36,6 +36,8 @@ import {
 import type { Action, Snapshot, Attachment } from "./shared";
 
 import { Setup, TaskView, useTasks } from "./tasks/view";
+import { ImportReview } from "./review/import";
+import { Review } from "./review/view";
 import { phaseName } from "./tasks/types";
 import { IssueWorkspace, type Intent } from "./issues/workspace";
 import { pending, type Draft, type Source } from "./issues/types";
@@ -91,6 +93,7 @@ function App() {
     provider?.models[0];
   const tasks = useTasks(active?.id);
   const task = tasks.task;
+  const [importing, showImport] = useState(false);
   function backToIssues() {
     tasks.select("");
     activate(true);
@@ -125,7 +128,13 @@ function App() {
         : undefined);
     if (selectedText && highlight) message = highlight.message;
     if (task && type === "create") {
-      request({ type, source: { issue: task.issue, excerpt: selectedText } });
+      request({
+        type,
+        source: {
+          issue: task.local ? undefined : task.issue,
+          excerpt: text ?? selectedText,
+        },
+      });
       return;
     }
     if (type !== "create") tasks.select("");
@@ -379,6 +388,13 @@ function App() {
               <Plus />
             </button>
           </div>
+          <button
+            className="i-draftlink"
+            onClick={() => (active && model ? showImport(true) : show(true))}
+          >
+            <GitPullRequest />
+            Review local diff
+          </button>
           {records.some(pending) && (
             <button className="i-draftlink" onClick={() => capture("drafts")}>
               <ClipboardList />
@@ -401,7 +417,14 @@ function App() {
                   <span>
                     {item.issue.display} {item.issue.title}
                   </span>
-                  <small>{phaseName[item.phase]}</small>
+                  <small>
+                    {item.review?.accepted
+                      ? "Accepted locally"
+                      : item.phase === "review"
+                        ? "Review · R" +
+                          ((item.review?.history.length ?? 0) + 1)
+                        : phaseName[item.phase]}
+                  </small>
                 </button>
               ))}
             </div>
@@ -812,16 +835,35 @@ function App() {
           }
         />
       )}
-      {task && (
-        <TaskView
-          key={task.id}
+      {importing && model && (
+        <ImportReview
+          act={tasks.act}
+          model={model.id}
+          provider={provider.id}
+          close={() => showImport(false)}
+        />
+      )}
+      {task?.phase === "review" && task.revision ? (
+        <Review
+          key={task.id + ":" + task.review?.history.length}
           task={task}
-          drafts={tasks.drafts}
           act={tasks.act}
           back={backToIssues}
           toggle={() => toggle(!panel)}
-          capture={() => capture("create")}
+          capture={(text) => capture("create", undefined, text)}
         />
+      ) : (
+        task && (
+          <TaskView
+            key={task.id}
+            task={task}
+            drafts={tasks.drafts}
+            act={tasks.act}
+            back={backToIssues}
+            toggle={() => toggle(!panel)}
+            capture={() => capture("create")}
+          />
+        )
       )}
       <IssueWorkspace
         plan={(scope, issue) => tasks.prepare({ scope, issue })}

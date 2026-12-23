@@ -116,8 +116,8 @@ export async function createWorkspace(t: Task) {
   await mkdir(path.dirname(t.folder), { recursive: true, mode: 0o700 });
   await git(t.root, ["worktree", "add", "-b", t.branch, t.folder, t.base.sha]);
 }
-export async function manifest(t: Task) {
-  const items = (await git(t.root, ["ls-tree", "-rz", t.base.sha])).split("\0");
+export async function manifest(t: Task, tree = t.base.sha) {
+  const items = (await git(t.root, ["ls-tree", "-rz", tree])).split("\0");
   const files = new Map<string, string>();
   for (const row of items) {
     const m = row.match(/^100(?:644|755) blob ([a-f0-9]+)\t(.+)$/);
@@ -150,8 +150,7 @@ export async function blob(t: Task, oid: string) {
     throw Error("Only UTF-8 text files can be edited.");
   return body;
 }
-export async function snapshot(t: Task): Promise<Revision> {
-  const cwd = t.folder;
+export async function snapshot(t: Task, cwd = t.folder): Promise<Revision> {
   if (
     (await realpath(cwd)) !==
     (await realpath(
@@ -159,7 +158,8 @@ export async function snapshot(t: Task): Promise<Revision> {
     ))
   )
     throw Error("The task worktree moved. Inspect its folder.");
-  const temp = await mkdtemp(path.join(path.dirname(cwd), ".capture-"));
+  await mkdir(path.dirname(t.folder), { recursive: true, mode: 0o700 });
+  const temp = await mkdtemp(path.join(path.dirname(t.folder), ".capture-"));
   const env = { GIT_INDEX_FILE: path.join(temp, "index") };
   try {
     // A private index captures staged, unstaged and new files without touching the user's staging area.
@@ -174,7 +174,7 @@ export async function snapshot(t: Task): Promise<Revision> {
     await copyFile(index, env.GIT_INDEX_FILE);
     await git(cwd, ["add", "-A", "--", "."], env);
     const tree = (await git(cwd, ["write-tree"], env)).trim();
-    const diff = (mode: string) =>
+    const diff = (mode: string, from = t.base.sha) =>
       git(
         cwd,
         [
@@ -183,8 +183,12 @@ export async function snapshot(t: Task): Promise<Revision> {
           "--no-textconv",
           "--no-color",
           "--find-renames",
+          "--src-prefix=a/",
+          "--dst-prefix=b/",
+          "--no-relative",
+          ...(mode === "--patch" ? ["--unified=3"] : []),
           mode,
-          t.base.sha,
+          from,
           tree,
           "--",
         ],
@@ -194,8 +198,55 @@ export async function snapshot(t: Task): Promise<Revision> {
       diff("--patch"),
       diff("--shortstat"),
     ]);
-    return { patch, stats: stats.trim(), tree, captured: Date.now() };
+    const previous = t.review?.history.at(-1)?.revision;
+    const delta = previous
+      ? await diff("--patch", previous.tree).catch(() => undefined)
+      : undefined;
+    return { patch, stats: stats.trim(), tree, captured: Date.now(), delta };
   } finally {
     await rm(temp, { recursive: true, force: true });
   }
+}
+
+export function compareTrees(t: Task, from: string, to: string) {
+  return git(t.folder, [
+    "diff",
+    "--no-ext-diff",
+    "--no-textconv",
+    "--no-color",
+    "--find-renames",
+    "--src-prefix=a/",
+    "--dst-prefix=b/",
+    "--no-relative",
+    "--unified=3",
+    "--patch",
+    from,
+    to,
+    "--",
+  ]);
+}
+
+export async function importWorkspace(t: Task) {
+  const original = await snapshot(t, t.root);
+  if (!original.patch)
+    throw Error(
+      "No changes from this base. Choose a different branch or checkout.",
+    );
+  // Only populate a fresh worktree. No writes to the source tree or its index.
+  await git(t.root, [
+    "worktree",
+    "add",
+    "--no-checkout",
+    "-b",
+    t.branch,
+    t.folder,
+    t.base.sha,
+  ]);
+  await git(t.folder, ["read-tree", original.tree]);
+  await git(t.folder, ["checkout-index", "--all"]);
+  await git(t.folder, ["read-tree", t.base.sha]);
+  const copy = await snapshot(t);
+  if (copy.tree !== original.tree)
+    throw Error("The isolated copy differs from the original. Review stopped.");
+  return copy;
 }

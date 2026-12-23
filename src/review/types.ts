@@ -1,0 +1,44 @@
+import type { Anchor, Point } from "./diff";
+import type { Check, Revision } from "../tasks/types";
+export type Thread = {
+  id: string;
+  anchor: Anchor;
+  text: string;
+  author: "you" | "reviewer";
+  resolved: boolean;
+  replies: { revision: number; author: "you" | "agent"; text: string }[];
+  sent: number[];
+};
+export type Round = {
+  revision: Revision;
+  checks: Check[];
+  summary?: string;
+  error?: string;
+  changed?: boolean;
+};
+export type ReviewState = {
+  history: Round[];
+  threads: Thread[];
+  pending?: string[];
+  accepted?: string;
+  analysis?: string;
+  reviewing?: boolean;
+  serial: number;
+};
+export type ReviewAction = { id: string; tree: string; serial: number } & (
+  | { type: "comment"; point: Point; text: string }
+  | { type: "reply" | "editComment"; thread: string; text: string }
+  | { type: "resolve"; thread: string; resolved: boolean }
+  | { type: "discard"; thread: string }
+  | { type: "revise"; threads: string[] }
+  | { type: "accept" | "analyze" }
+);
+export const emptyReview = (): ReviewState => ({
+  history: [],
+  threads: [],
+  serial: 0,
+});
+type Strip<T> = T extends ReviewAction
+  ? Omit<T, "tree" | "serial" | "id">
+  : never;
+export type Action = Strip<ReviewAction>;

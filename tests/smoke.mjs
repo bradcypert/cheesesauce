@@ -21,7 +21,10 @@ await writeFile(fixture, "const answer = 42;");
 const launch = () =>
   _electron.launch({
     executablePath: exe,
-    args: ["--user-data-dir=" + profile],
+    args: [
+      "--user-data-dir=" + profile,
+      ...(process.platform === "linux" ? ["--password-store=basic"] : []),
+    ],
     timeout: 20000,
   });
 let app = await launch();
