@@ -1,0 +1,160 @@
+import { app, BrowserWindow, dialog, ipcMain, shell, Menu } from "electron";
+import path from "node:path";
+import { GitHub } from "./issues/github";
+import { IssueDesk } from "./issues/desk";
+import { storage } from "./storage";
+import { readFile, stat } from "node:fs/promises";
+import { pathToFileURL } from "node:url";
+import type { Action, Attachment } from "./shared";
+import { describe, Sessions } from "./session";
+import { CodexProvider } from "./codex/provider";
+import { initial } from "./codex/auth";
+import { executable } from "./codex/runtime";
+
+async function attach(win: BrowserWindow): Promise<Attachment[]> {
+  const { filePaths } = await dialog.showOpenDialog(win, {
+    title: "Choose text files for the agent",
+    properties: ["openFile", "multiSelections"],
+  });
+  if (filePaths.length > 6) throw Error("Choose up to six files.");
+  let size = 0;
+  const files: Attachment[] = [];
+  for (const filename of filePaths) {
+    const info = await stat(filename);
+    size += info.size;
+    if (!info.isFile() || size > 128 * 1024)
+      throw Error("Select text files totaling at most 128 KB.");
+    const bytes = await readFile(filename);
+    if (bytes.includes(0)) throw Error("Choose UTF-8 text files.");
+    files.push({
+      name: path.basename(filename),
+      text: new TextDecoder("utf-8", { fatal: true }).decode(bytes),
+    });
+  }
+  return files;
+}
+let service: Sessions | undefined;
+let issueDesk: IssueDesk | undefined;
+let win: BrowserWindow | undefined;
+const index = path.join(__dirname, "index.html");
+function openWindow() {
+  win = new BrowserWindow({
+    width: 1180,
+    height: 792,
+    minWidth: 800,
+    minHeight: 600,
+    backgroundColor: "#191a20",
+    title: "Cheesesauce",
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: path.join(__dirname, "preload.cjs"),
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+      webSecurity: true,
+    },
+  });
+  win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  win.webContents.on("will-navigate", (e) => e.preventDefault());
+  win.webContents.session.setPermissionRequestHandler((_w, _p, respond) =>
+    respond(false),
+  );
+  win.webContents.session.setPermissionCheckHandler(() => false);
+  win.on("closed", () => {
+    win = undefined;
+    service?.close();
+    issueDesk?.close();
+  });
+  void win.loadFile(index);
+}
+async function start() {
+  const dir = app.getPath("userData");
+  const { journal, openVault, issues } = storage(dir);
+  const vault = openVault("codex", initial(), (data) => ({
+    ...data,
+    active: undefined,
+    accounts: data.accounts.map(({ tokens, ...a }) => a),
+  }));
+  const vendor = app.isPackaged
+    ? path.join(process.resourcesPath, "vendor")
+    : path.join(
+        app.getAppPath(),
+        "node_modules",
+        "@openai",
+        "codex-" + process.platform + "-" + process.arch,
+        "vendor",
+      );
+  const codex = new CodexProvider(
+    vault,
+    executable(vendor),
+    path.join(dir, "codex"),
+    (url) => shell.openExternal(url),
+  );
+  let scheduled = false;
+  const update = () => {
+    if (!scheduled) {
+      scheduled = true;
+      setTimeout(() => {
+        scheduled = false;
+        win?.webContents.send("update", sessions.snapshot());
+      }, 35);
+    }
+  };
+  const agents = [codex];
+  const sessions = new Sessions(agents, journal, update);
+  const desk = new IssueDesk([new GitHub()], issues, agents, (url) =>
+    shell.openExternal(url),
+  );
+  issueDesk = desk;
+  service = sessions;
+  function trust(e: Electron.IpcMainInvokeEvent) {
+    if (
+      !win ||
+      e.senderFrame !== win.webContents.mainFrame ||
+      e.senderFrame.url !== pathToFileURL(index).href
+    )
+      throw Error("Untrusted window");
+    return win;
+  }
+  ipcMain.handle("issues", async (e, name, args, scope) => {
+    trust(e);
+    try {
+      return { value: await desk.handle(name, args, scope) };
+    } catch (error) {
+      return { error: describe(error) };
+    }
+  });
+  ipcMain.handle("desktop", async (e, a: Action) => {
+    const window = trust(e);
+    try {
+      if (a.type === "attach")
+        return { state: sessions.snapshot(), files: await attach(window) };
+      await sessions.act(a);
+      if (a.type === "login") win?.focus();
+      return { state: sessions.snapshot() };
+    } catch (error) {
+      return { state: sessions.snapshot(), error: describe(error) };
+    }
+  });
+  if (process.platform !== "darwin") Menu.setApplicationMenu(null);
+  openWindow();
+  app.on("activate", () => {
+    if (!win) openWindow();
+  });
+}
+if (process.platform !== "win32") process.umask(0o077);
+if (!app.requestSingleInstanceLock()) app.quit();
+else {
+  app.on("second-instance", () => win?.focus());
+  app.on("before-quit", () => service?.close());
+  app.on("window-all-closed", () => {
+    if (process.platform !== "darwin") app.quit();
+  });
+  app
+    .whenReady()
+    .then(start)
+    .catch((e) => {
+      dialog.showErrorBox("Cheesesauce could not start", describe(e));
+      app.quit();
+    });
+}

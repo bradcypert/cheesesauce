@@ -1,0 +1,14 @@
+{
+  "compilerOptions": {
+    "strict": true,
+    "noEmit": true,
+    "target": "ES2024",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "types": ["node", "react"],
+    "allowArbitraryExtensions": true,
+    "skipLibCheck": true
+  },
+  "include": ["src", "tests"]
+}

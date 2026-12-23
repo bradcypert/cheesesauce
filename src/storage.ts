@@ -1,0 +1,81 @@
+import type { IssueStorage } from "./issues/desk";
+import { safeStorage } from "electron";
+import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import type { Journal, RecordData } from "./session";
+
+export function storage(dir: string) {
+  const db = new DatabaseSync(path.join(dir, "desktop.sqlite"));
+  db.exec(
+    "CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY, data TEXT NOT NULL)",
+  );
+  const set = db.prepare("INSERT OR REPLACE INTO state VALUES (?,?)");
+  const get = (key: string) =>
+    db.prepare("SELECT data FROM state WHERE key=?").get(key)?.data as
+      string | undefined;
+  const journal: Journal = {
+    save(s) {
+      set.run("session:" + s.id, JSON.stringify(s));
+    },
+    list() {
+      return db
+        .prepare("SELECT data FROM state WHERE key LIKE 'session:%'")
+        .all()
+        .map((r) => JSON.parse(String(r.data)) as RecordData)
+        .sort((a, b) => b.updated - a.updated);
+    },
+  };
+  const persistent =
+    safeStorage.isEncryptionAvailable() &&
+    (process.platform !== "linux" ||
+      safeStorage.getSelectedStorageBackend() !== "basic_text");
+  function openVault<T extends { host: string }>(
+    provider: string,
+    defaults: T,
+    publicState: (d: T) => unknown,
+  ) {
+    // Keep the original Codex keys for existing milestone 0 profiles.
+    const key = (name: string) =>
+      provider === "codex" ? name : provider + ":" + name;
+    const encrypted = get(key("credentials"));
+    const registrations = get(key("registrations"));
+    const host = get(key("host"));
+    if (host) defaults.host = host;
+    else set.run(key("host"), defaults.host);
+    let data = defaults;
+    if (persistent && encrypted) {
+      try {
+        data = JSON.parse(
+          safeStorage.decryptString(Buffer.from(encrypted, "base64")),
+        );
+      } catch {
+        throw Error(
+          "Unlock your OS keychain and reopen Cheesesauce. Your credentials could not be decrypted.",
+        );
+      }
+    } else if (registrations) {
+      data = JSON.parse(registrations);
+    }
+    return {
+      data,
+      persistent,
+      save() {
+        if (persistent)
+          set.run(
+            key("credentials"),
+            safeStorage.encryptString(JSON.stringify(data)).toString("base64"),
+          );
+        else set.run(key("registrations"), JSON.stringify(publicState(data)));
+      },
+    };
+  }
+  const issues: IssueStorage = {
+    read() {
+      return JSON.parse(get("issues:v1") ?? '{"drafts":[]}');
+    },
+    write(data) {
+      set.run("issues:v1", JSON.stringify(data));
+    },
+  };
+  return { journal, openVault, issues };
+}

@@ -1,0 +1,285 @@
+import { randomUUID } from "node:crypto";
+import type { AgentProvider } from "../provider";
+import { describe } from "../session";
+import type {
+  DeskState,
+  Draft,
+  Issue,
+  Reference,
+  Requests,
+  RequestName,
+  Scope,
+} from "./types";
+import { sameScope, editable } from "./types";
+import { Rejected, type Tracker } from "./tracker";
+import { suggest, validate } from "./agent";
+
+export type LocalState = { scope?: Scope; drafts: Draft[] };
+export interface IssueStorage {
+  read(): LocalState;
+  write(data: LocalState): void;
+}
+function current(a: Issue, b: Issue) {
+  return (
+    [
+      "id",
+      "key",
+      "version",
+      "title",
+      "body",
+      "state",
+      "labels",
+      "assignees",
+      "comments",
+    ] as const
+  ).every((k) => JSON.stringify(a[k]) === JSON.stringify(b[k]));
+}
+export class IssueDesk {
+  private data: LocalState;
+  private agent?: AbortController;
+  private publishing = false;
+  constructor(
+    private trackers: Tracker[],
+    private store: IssueStorage,
+    private agents: AgentProvider[],
+    private external: (url: string) => Promise<void>,
+  ) {
+    this.data = store.read();
+    for (const d of this.data.drafts)
+      if (d.status === "publishing") {
+        d.status = "uncertain";
+        d.note =
+          "The app closed before confirmation. Check the tracker before taking further action.";
+        d.revision++;
+      }
+    store.write(this.data);
+  }
+  close() {
+    this.agent?.abort();
+  }
+  private tracker(id: string) {
+    const t = this.trackers.find((t) => t.info.id === id);
+    if (!t) throw Error("Unknown issue provider.");
+    return t;
+  }
+  private state(): DeskState {
+    return {
+      providers: this.trackers.map((t) => t.info),
+      scope: this.data.scope,
+      drafts: this.data.drafts.filter((d) =>
+        sameScope(d.scope, this.data.scope),
+      ),
+    };
+  }
+  private find(ref: Reference) {
+    const d = this.data.drafts.find(
+      (d) => d.id === ref.id && sameScope(this.data.scope, d.scope),
+    );
+    if (!d || d.revision !== ref.revision)
+      throw Error("The draft changed. Review it again.");
+    return d;
+  }
+  private save(items: Requests["save"][0]["items"], scope: Scope) {
+    const drafts = items.map(({ proposal, ref }): Draft => {
+      if (
+        !this.tracker(scope.provider).info.capabilities.includes(proposal.kind)
+      )
+        throw Error("Unsupported tracker action.");
+      if (ref && !editable(this.find(ref)))
+        throw Error("This change cannot be edited.");
+      const { kind, fields, before, reason, source } = validate(proposal);
+      return {
+        kind,
+        fields,
+        before,
+        reason,
+        source,
+        id: ref?.id ?? randomUUID(),
+        revision: (ref?.revision ?? 0) + 1,
+        status: "draft",
+        scope,
+        updated: Date.now(),
+      };
+    });
+    this.data.drafts = [
+      ...drafts,
+      ...this.data.drafts.filter((d) => !drafts.some((a) => d.id === a.id)),
+    ];
+    this.store.write(this.data);
+    return drafts;
+  }
+  private async publish(t: Tracker, scope: Scope, refs: Reference[]) {
+    if (
+      !refs.length ||
+      refs.length > 30 ||
+      new Set(refs.map((r) => r.id)).size !== refs.length
+    )
+      throw Error("Select up to 30 distinct changes.");
+    const drafts = refs.map((r) => this.find(r));
+    if (drafts.some((d) => !editable(d) || d.status === "conflict"))
+      throw Error("Review the latest drafts before publishing.");
+    this.publishing = true;
+    try {
+      const [actor, project] = await Promise.all([
+        t.identity(),
+        t.project(scope.project.name),
+      ]);
+      if (
+        actor.id !== scope.user.id ||
+        project.id !== scope.project.id ||
+        project.name !== scope.project.name ||
+        project.private !== scope.project.private
+      )
+        throw Error(
+          "Account, project or visibility changed. Reconnect and review your drafts.",
+        );
+      for (const d of drafts) {
+        let sent = false;
+        try {
+          validate(d);
+          if (d.before) {
+            const fresh = await t.get(project, d.before.key);
+            if (!current(fresh, d.before)) {
+              d.status = "conflict";
+              d.note =
+                "This issue changed since your draft. Review the latest version.";
+              continue;
+            }
+          }
+          d.status = "publishing";
+          d.revision++;
+          this.store.write(this.data);
+          sent = true;
+          const { display, url, warning } = await t.publish(project, {
+            kind: d.kind,
+            fields: d.fields,
+            before: d.before,
+          });
+          d.status = "published";
+          d.result = { display, url };
+          d.note = warning;
+        } catch (error) {
+          const uncertain = sent && !(error instanceof Rejected);
+          d.status = uncertain ? "uncertain" : "failed";
+          d.note = uncertain
+            ? "Delivery uncertain. Check the tracker and link the result before creating another draft."
+            : describe(error);
+        } finally {
+          d.updated = Date.now();
+          d.revision++;
+          this.store.write(this.data);
+        }
+      }
+      return drafts;
+    } finally {
+      this.publishing = false;
+    }
+  }
+  async handle<K extends RequestName>(
+    name: K,
+    args: Requests[K][0],
+    expected?: Scope,
+  ): Promise<Requests[K][1]> {
+    if (name === "state") return this.state();
+    if (name === "stop") {
+      this.close();
+      return;
+    }
+    if (this.publishing) throw Error("Wait for publishing to finish.");
+    if (name === "projects") {
+      const req = args as Requests["projects"][0],
+        t = this.tracker(req.provider);
+      const [user, projects] = await Promise.all([
+        t.identity(),
+        t.projects(req.cursor),
+      ]);
+      return { user, projects };
+    }
+    if (name === "connect") {
+      const req = args as Requests["connect"][0],
+        t = this.tracker(req.provider);
+      const [user, project] = await Promise.all([
+        t.identity(),
+        t.project(req.project),
+      ]);
+      if (this.publishing || this.agent)
+        throw Error("Finish the current operation before switching projects.");
+      this.data.scope = { provider: t.info.id, user, project };
+      this.store.write(this.data);
+      return this.state();
+    }
+    const scope = this.data.scope;
+    if (!scope || !sameScope(expected, scope))
+      throw Error("Select the project again to continue.");
+    const t = this.tracker(scope.provider),
+      p = scope.project;
+    switch (name) {
+      case "search":
+        return t.search(p, args as Requests["search"][0]);
+      case "detail":
+        return t.get(p, (args as { key: string }).key);
+      case "catalog":
+        return t.catalog(p);
+      case "comments": {
+        const { key, cursor } = args as Requests["comments"][0];
+        return t.comments(p, key, cursor);
+      }
+      case "open":
+        if (typeof args !== "string" || !t.validUrl(args))
+          throw Error("Invalid issue link.");
+        return this.external(args);
+      case "suggest": {
+        if (this.agent) throw Error("An issue request is already running.");
+        const req = args as Requests["suggest"][0],
+          a = this.agents.find((a) => a.info().id === req.provider);
+        if (!a) throw Error("Choose an agent.");
+        this.agent = new AbortController();
+        try {
+          return await suggest(a, req, this.agent.signal);
+        } finally {
+          this.agent = undefined;
+        }
+      }
+      case "save":
+        return this.save((args as Requests["save"][0]).items, scope);
+      case "restore": {
+        const d = this.find(args as Reference);
+        if (d.status !== "uncertain")
+          throw Error("This change is already accounted for.");
+        d.status = "draft";
+        d.note = "You verified the earlier attempt did not go through.";
+        d.revision++;
+        this.store.write(this.data);
+        return;
+      }
+      case "discard": {
+        const d = this.find(args as Reference);
+        if (!editable(d)) throw Error("This entry is already final.");
+        this.data.drafts = this.data.drafts.filter((item) => item !== d);
+        this.store.write(this.data);
+        return;
+      }
+      case "link": {
+        const { ref, key } = args as Requests["link"][0];
+        const issue = await t.get(p, key);
+        if (this.publishing || !sameScope(scope, this.data.scope))
+          throw Error("Review the current destination.");
+        const d = this.find(ref);
+        if (!editable(d) && d.status !== "uncertain")
+          throw Error("Entry already confirmed.");
+        if (d.before && d.before.id !== issue.id)
+          throw Error("Choose the original issue.");
+        d.result = { display: issue.display, url: issue.url };
+        d.status = "linked";
+        d.note = "Linked locally. No changes sent.";
+        d.revision++;
+        this.store.write(this.data);
+        return d;
+      }
+      case "publish":
+        return this.publish(t, scope, args as Reference[]);
+      default:
+        throw Error("Unknown issue request.");
+    }
+  }
+}

@@ -1,0 +1,237 @@
+import assert from "node:assert/strict";
+
+// Replace only gh's transport in the temporary Electron test process.
+export async function mockGitHub(app) {
+  await app.evaluate(() => {
+    const cp = process.getBuiltinModule("node:child_process");
+    const original = cp.execFile;
+    const projects = [
+      {
+        id: 451,
+        full_name: "northstar/orbit",
+        private: false,
+        has_issues: true,
+      },
+      {
+        id: 452,
+        full_name: "northstar/studio",
+        private: true,
+        has_issues: true,
+      },
+    ];
+    const names = [
+      "Session history disappears after a restart",
+      "Keep keyboard focus in the editor after saving",
+      "Add a recovery path for expired sessions",
+      "Reduce flicker when opening a large diff",
+      "Document keyboard shortcuts",
+      "Empty states need a clear next action",
+      "Cache project metadata between sessions",
+    ];
+    const issues = names.map((title, i) => ({
+      id: i + 200,
+      number: 87 - i,
+      title,
+      html_url: "https://github.com/northstar/orbit/issues/" + (87 - i),
+      state: "open",
+      comments: i === 0 ? 1 : 0,
+      user: { login: ["alex", "sam", "morgan"][i % 3] },
+      updated_at: new Date(Date.now() - (i + 1) ** 3 * 1100000).toISOString(),
+      labels: [
+        {
+          name: [
+            "bug",
+            "accessibility",
+            "enhancement",
+            "performance",
+            "documentation",
+            "design",
+            "enhancement",
+          ][i],
+        },
+      ],
+      assignees: i ? [] : [{ login: "sam" }],
+      body: "### What happened\nAfter updating the desktop app, my previous sessions disappeared from the sidebar. The files are still on disk.\n\n### Steps to reproduce\n1. Start a conversation and close the app.\n2. Install an update and reopen it.\n3. Check the recent sessions list.",
+    }));
+    globalThis.writes = [];
+    cp.execFile = (bin, args, opts, callback) => {
+      if (!/(^|[\\/])gh(\.exe)?$/.test(bin))
+        return original(bin, args, opts, callback);
+      return {
+        stdin: {
+          on() {},
+          end(input) {
+            const path = args[5].split("?")[0],
+              method = args[4],
+              body = input ? JSON.parse(input) : null;
+            if (method !== "GET")
+              globalThis.writes.push({ path, method, body });
+            const id = Number(path.split("/")[4]);
+            const target = issues.find((i) => i.number === id);
+            let data;
+            if (path === "user") data = { id: 35, login: "avery" };
+            else if (path === "user/repos") data = projects;
+            else if (path === "repos/northstar/orbit") data = projects[0];
+            else if (path.endsWith("/labels"))
+              data = [
+                { name: "bug" },
+                { name: "enhancement" },
+                { name: "accessibility" },
+              ];
+            else if (path.endsWith("/assignees"))
+              data = [{ login: "sam" }, { login: "alex" }];
+            else if (path === "search/issues")
+              data = { items: issues.slice(0, 1), total_count: 1 };
+            else if (path.endsWith("/comments"))
+              data =
+                method === "GET"
+                  ? [
+                      {
+                        user: { login: "sam" },
+                        created_at: new Date().toISOString(),
+                        body: "I can reproduce this with a clean profile on Linux.",
+                      },
+                    ]
+                  : { html_url: target.html_url + "#issuecomment-123" };
+            else if (method === "GET") data = target ?? issues;
+            else {
+              const row = target ?? {
+                ...issues[0],
+                number: 88,
+                id: 300,
+                html_url: "https://github.com/northstar/orbit/issues/88",
+                labels: [],
+                assignees: [],
+              };
+              for (const [k, v] of Object.entries(body))
+                row[k] =
+                  k === "labels"
+                    ? v.map((name) => ({ name }))
+                    : k === "assignees"
+                      ? v.map((login) => ({ login }))
+                      : v;
+              if (!target) issues.unshift(row);
+              data = row;
+            }
+            setTimeout(() => callback(null, JSON.stringify(data), ""), 10);
+          },
+        },
+      };
+    };
+  });
+}
+export async function testIssues(app, win) {
+  await mockGitHub(app);
+  const writes = () => app.evaluate(() => globalThis.writes);
+  const click = (name) =>
+    win.getByRole("button", { name, exact: true }).click({ timeout: 5000 });
+  const dialog = win.getByRole("dialog");
+  const field = (name) => win.getByLabel(name, { exact: true });
+  await win
+    .getByRole("textbox", { name: "Message" })
+    .fill("Keep this unsent message.");
+  await click("Issues");
+  await click("northstar/orbit");
+  await win.getByText("What happened").waitFor({ timeout: 5000 });
+  await win.keyboard.press("Control+i");
+  await dialog.getByText(/From #87/).waitFor({ timeout: 4000 });
+  assert.equal(
+    await dialog.getByLabel("Ask the agent").inputValue(),
+    "Draft a focused follow-up issue.",
+  );
+  await win.keyboard.press("Escape");
+  await dialog.waitFor({ state: "hidden", timeout: 4000 });
+  await win.screenshot({ path: "release/issues.png", scale: "css" });
+  await win.setViewportSize({ width: 800, height: 620 });
+  await win.screenshot({ path: "release/compact.png", scale: "css" });
+  await win.setViewportSize({ width: 1180, height: 792 });
+  await field("Select #87").check();
+  await field("Select #86").check();
+  await field("Ask the agent").fill("Propose a better title for each issue.");
+  await click("Ask agent");
+  await win.getByText("Review selected (2)").waitFor({ timeout: 12000 });
+  await click("Review selected (2)");
+  await win.screenshot({ path: "release/approval.png", scale: "css" });
+  assert.equal((await writes()).length, 0);
+  await click("Publish 2 to GitHub");
+  await win.getByText(/2 of 2 published/).waitFor({ timeout: 6000 });
+  assert.deepEqual(
+    (await writes()).map((x) => x.method),
+    ["PATCH", "PATCH"],
+  );
+  await click("Inbox");
+  await click("Comment");
+  await field("Comment text").fill("Thanks for the detailed report.");
+  await click("Review change");
+  await click("Publish 1 to GitHub");
+  await win.getByText(/1 of 1 published/).waitFor({ timeout: 5000 });
+  assert.equal(
+    (await writes())[2].body.body,
+    "Thanks for the detailed report.",
+  );
+  await click("Edit issue");
+  await field("Issue title").fill("Revised title");
+  await field("Labels").fill("enhancement");
+  await field("Labels").press("Enter");
+  await field("Assignees").fill("alex");
+  await field("Assignees").press("Enter");
+  await field("Status").selectOption("closed");
+  await click("Review change");
+  await click("Publish 1 to GitHub");
+  await win.getByRole("button", { name: "Reopen", exact: true }).waitFor();
+  assert.deepEqual((await writes())[3].body, {
+    title: "Revised title",
+    labels: ["bug", "enhancement"],
+    assignees: ["sam", "alex"],
+    state: "closed",
+  });
+  await click("Reopen");
+  await click("Review change");
+  await click("Publish 1 to GitHub");
+  await win.getByRole("button", { name: "Close issue", exact: true }).waitFor();
+  assert.equal((await writes())[4].body.state, "open");
+  await click("Return to session");
+  assert.equal(
+    await field("Message").inputValue(),
+    "Keep this unsent message.",
+  );
+  await field("Message").selectText();
+  await win.keyboard.press("Control+i");
+  await dialog.getByText(/Selected context/).waitFor({ timeout: 4000 });
+  await click("Ask agent");
+  await win
+    .locator('input[aria-label="Issue title"]')
+    .evaluate((el) => el.focus());
+  await win.waitForFunction(
+    () =>
+      document.querySelector('input[aria-label="Issue title"]')?.value ===
+      "Persist workspace preferences",
+    undefined,
+    { timeout: 10000 },
+  );
+  await win.screenshot({ path: "release/capture.png", scale: "css" });
+  await click("Review change");
+  await win.getByRole("dialog", { name: "Review changes" }).waitFor();
+  assert.equal(await dialog.getByText("Keep this unsent message.").count(), 0);
+  await click("Publish 1 to GitHub");
+  await win.getByText(/published · #88/).waitFor({ timeout: 5000 });
+  assert.equal((await writes())[5].body.title, "Persist workspace preferences");
+  assert.ok(
+    !JSON.stringify((await writes())[5].body).includes(
+      "Keep this unsent message.",
+    ),
+  );
+  await win.getByLabel("Quick issue").click();
+  await field("Issue title").fill("Investigate missing sessions");
+  await click("Check GitHub for duplicates");
+  await click("Link instead");
+  await click("Link issue");
+  await win.getByText("Linked #88").waitFor();
+  await win.getByLabel("Quick issue").click();
+  await field("Issue title").fill("Save for tomorrow");
+  await click("Save draft");
+  assert.equal((await writes()).length, 6);
+  console.log(
+    "Issue discovery, agent triage, selection capture, batched approval, comments and local drafts passed.",
+  );
+}

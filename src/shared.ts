@@ -1,0 +1,64 @@
+export type Account = { id: string; label: string; connected: boolean };
+export type Model = { id: string; label: string };
+export type ProviderInfo = {
+  id: string;
+  name: string;
+  loginLabel: string;
+  planLabel: string;
+  loginHint: string;
+  welcomeTitle: string;
+  welcomeDetail: string;
+  accounts: Account[];
+  active?: string;
+  persistent: boolean;
+  welcome: boolean;
+  models: Model[];
+  capabilities: { resume: boolean; interrupt: boolean; readOnly: boolean };
+};
+export type Attachment = { name: string; text: string };
+export type Message = {
+  role: "user" | "assistant" | "notice";
+  text: string;
+  files?: string[];
+};
+export type Session = {
+  id: string;
+  provider: string;
+  account: string;
+  title: string;
+  model: string;
+  messages: Message[];
+  updated: number;
+};
+export type Snapshot = {
+  providers: ProviderInfo[];
+  sessions: Session[];
+  running?: string;
+};
+export type Action =
+  | { type: "get" | "stop" | "attach" | "cancelLogin" }
+  | {
+      type: "login" | "logout" | "usage" | "welcome" | "models";
+      provider: string;
+      account?: string;
+    }
+  | {
+      type: "send";
+      session?: string;
+      provider: string;
+      model: string;
+      text: string;
+      files: Attachment[];
+    };
+export type Bridge = {
+  issues: import("./issues/types").TrackerBridge;
+  invoke(
+    action: Action,
+  ): Promise<{ state: Snapshot; files?: Attachment[]; error?: string }>;
+  subscribe(callback: (state: Snapshot) => void): () => void;
+};
+declare global {
+  interface Window {
+    desktop: Bridge;
+  }
+}

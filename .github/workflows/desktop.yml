@@ -1,0 +1,35 @@
+name: Desktop
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+      - run: npm run package
+      - if: runner.os == 'Linux'
+        run: xvfb-run -a npm run smoke
+      - if: runner.os != 'Linux'
+        run: npm run smoke
+      - name: Preserve executable permissions in the artifact
+        shell: bash
+        run: tar -C release -czf desktop.tar.gz $(cd release && echo Cheesesauce-*)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Cheesesauce-${{ matrix.os }}
+          path: desktop.tar.gz
+          retention-days: 7

@@ -1,0 +1,30 @@
+node_modules/
+dist/
+release/
+.stage/
+*.log
+.DS_Store
+
+# Local configuration and credentials
+.env*
+.npmrc
+.netrc
+.aws/
+.codex/
+.agents/
+.ssh/
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa
+id_ed25519
+auth.json
+credentials.json
+secrets.json
+
+# Desktop profiles, conversations and issue drafts
+*.sqlite*
+*.db
+*.db-*
+*.jsonl
