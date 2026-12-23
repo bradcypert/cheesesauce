@@ -1,6 +1,17 @@
 import { contextBridge, ipcRenderer } from "electron";
 import type { Bridge, Snapshot } from "./shared";
 const api: Bridge = {
+  tasks: {
+    act: (action) => ipcRenderer.invoke("task", action),
+    subscribe(listener) {
+      const cb = (_: unknown, tasks: import("./tasks/types").Task[]) =>
+        listener(tasks);
+      ipcRenderer.on("tasks", cb);
+      return () => {
+        ipcRenderer.removeListener("tasks", cb);
+      };
+    },
+  },
   issues: (name, args, scope) =>
     ipcRenderer.invoke("issues", name, args, scope).then((result) => {
       if (result.error) throw Error(result.error);

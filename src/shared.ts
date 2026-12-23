@@ -51,6 +51,7 @@ export type Action =
       files: Attachment[];
     };
 export type Bridge = {
+  tasks: import("./tasks/types").TaskBridge;
   issues: import("./issues/types").TrackerBridge;
   invoke(
     action: Action,

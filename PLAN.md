@@ -126,6 +126,12 @@ The [issue tracker interface](src/issues/tracker.ts) and [GitHub adapter](src/is
 
 Live GitHub checks exercised repository discovery, issue search, details, comments and labels. Packaged Linux tests used a simulated GitHub service for publication and verified that unsent chat text survives an issue detour. Service tests cover stale changes, partial failures, uncertain delivery and recovery after restart. Live writes to a designated test repository and native Windows and macOS verification remain outstanding.
 
+## Milestone 2 status
+
+The [task workflow](README.md#take-an-issue-to-local-review) now pins a local Git commit, plans from the issue and committed text, and binds approval to a saved version, file list and test commands. An approved pass creates a separate branch and worktree, applies validated edits, runs isolated checks and stops for local review. The first implementation supports text edits and explicit offline test commands. Mid-run steering and inline review threads remain future work.
+
+The Linux packaged test exercised the full flow using simulated GitHub and model responses, the bundled Codex runtime, a real disposable Git repository and a Node check. Service tests cover failure, cancellation, recovery, stale approvals, external edits, protected credentials and preservation of the original checkout and Git index. A live subscription-backed task and native macOS and Windows tests remain unverified.
+
 ## Build order and exit tests
 
 | Milestone | Demonstration required to move on |

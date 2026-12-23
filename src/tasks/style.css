@@ -1,0 +1,455 @@
+.t-rail {
+  max-height: 29vh;
+  overflow: auto;
+  flex-shrink: 0;
+  margin: 12px 0 14px;
+}
+.t-rail button {
+  width: 100%;
+  flex-direction: column;
+  gap: 3px;
+  align-items: flex-start;
+  padding: 8px 11px;
+}
+.t-rail button.current {
+  background: #30313c;
+}
+.t-rail button span {
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 13px;
+}
+.t-rail small,
+.t-kicker,
+.t-status,
+.t-head span,
+.t-toolbar span {
+  font-size: 12px;
+  color: var(--soft, var(--muted));
+}
+.t-rail button.current small,
+.t-kicker,
+.t-work .i-top strong span {
+  color: var(--amber);
+}
+.t-work {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  container-type: inline-size;
+}
+.t-work .i-top {
+  border-bottom: 1px solid var(--edge);
+}
+.t-work .i-top strong {
+  font-size: 15px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.t-head {
+  padding: 19px 24px;
+  border-bottom: 1px solid var(--edge);
+}
+.t-work h2,
+.t-setup h2,
+.t-confirm h2 {
+  font-size: 22px;
+  letter-spacing: -0.65px;
+  line-height: 1.25;
+  margin: 0 0 12px;
+  overflow-wrap: anywhere;
+}
+.t-setup h2 {
+  margin-top: 6px;
+}
+.t-head .i-line {
+  gap: 12px;
+  min-height: 28px;
+}
+.t-head .t-status,
+.t-branch,
+.t-live,
+.t-step,
+.t-message strong,
+.t-work h3,
+.t-location,
+.t-checks summary,
+.t-diff summary,
+.t-toolbar {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+}
+.t-head .t-status {
+  color: var(--green);
+  font-weight: 600;
+}
+.t-head .t-branch {
+  border-left: 1px solid var(--edge);
+  padding-left: 13px;
+  max-width: 32%;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.t-head code,
+.t-base code {
+  font: 12px Jet;
+  color: var(--muted);
+}
+.t-body {
+  display: grid;
+  grid-template-columns: minmax(270px, 38%) 1fr;
+  min-height: 0;
+  flex: 1;
+}
+.t-talk,
+.t-document {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+.t-talk {
+  border-right: 1px solid var(--edge);
+  background: #191a21;
+}
+.t-scroll,
+.t-setup,
+.t-confirm {
+  overflow: auto;
+  min-height: 0;
+  flex: 1;
+  padding: 20px 23px;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+}
+.t-source {
+  padding-bottom: 17px;
+  border-bottom: 1px solid var(--edge);
+}
+.t-work summary {
+  cursor: pointer;
+}
+.t-source summary {
+  font-weight: 600;
+}
+.t-source summary span {
+  color: var(--muted);
+  font-size: 12px;
+  float: right;
+}
+.t-message {
+  margin: 20px 0;
+  font-size: 14px;
+}
+.t-message strong {
+  color: var(--lav);
+  font-size: 13px;
+  margin-bottom: 6px;
+}
+.t-message p,
+.t-work .rich,
+.t-result p,
+.t-setup p,
+.t-confirm p {
+  font-size: 13px;
+  line-height: 1.65;
+  color: #c8c8d4;
+}
+.t-form,
+.t-toolbar,
+.t-location {
+  flex-shrink: 0;
+}
+.t-form {
+  display: flex;
+  align-items: flex-end;
+  background: #292a35;
+  border: 1px solid #3a3b49;
+  margin: 12px 16px 18px;
+  padding: 9px 10px;
+  border-radius: 13px;
+}
+.t-form textarea,
+.t-setup textarea,
+.t-edit textarea {
+  width: 100%;
+  resize: vertical;
+  padding: 9px;
+  line-height: 1.6;
+  font-size: 14px;
+}
+.t-form textarea {
+  min-height: 62px;
+  max-height: 140px;
+  padding: 2px;
+  resize: none;
+}
+.t-form button {
+  background: var(--lav);
+  color: #201937;
+  padding: 7px;
+  border-radius: 9px;
+}
+.t-toolbar {
+  padding: 12px 22px;
+  border-bottom: 1px solid var(--edge);
+  min-height: 52px;
+}
+.t-toolbar strong {
+  font-size: 15px;
+}
+.t-toolbar > svg {
+  color: var(--amber);
+}
+.t-foot {
+  border-top: 1px solid var(--edge);
+  border-bottom: 0;
+}
+.t-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 17px;
+  padding: 16px 21px;
+}
+.t-edit > textarea {
+  flex: 1;
+  min-height: 136px;
+  resize: none;
+  padding: 3px;
+  line-height: 1.7;
+}
+.t-edit label {
+  flex-wrap: wrap;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.t-edit label svg {
+  color: var(--muted);
+  width: 15px;
+}
+.t-edit label textarea,
+.t-setup textarea,
+.t-repo {
+  background: #252631;
+  border: 1px solid #373844;
+  border-radius: 9px;
+  font: 12px/1.65 Jet;
+  padding: 10px 12px;
+}
+.t-setup textarea {
+  font: 14px/1.5 DM;
+  margin: 14px 0 7px;
+}
+.t-repo {
+  width: 100%;
+  justify-content: space-between;
+  margin: 20px 0 10px;
+}
+.t-repo span {
+  flex: 1;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.t-base {
+  margin: 12px 0;
+}
+.t-base select {
+  max-width: 62%;
+  flex: 1;
+}
+.t-setup .t-warning {
+  color: var(--amber);
+}
+.t-confirm h3,
+.t-work h3 {
+  margin: 20px 0 8px;
+  font-size: 14px;
+}
+.t-path,
+.t-location,
+.t-step,
+.t-live {
+  font: 12px/1.65 Jet;
+  overflow-wrap: anywhere;
+}
+.t-path {
+  display: block;
+  padding: 6px 10px;
+  background: var(--slab);
+  margin: 5px 0;
+  border-radius: 5px;
+  white-space: pre-wrap;
+}
+.t-path svg {
+  vertical-align: middle;
+  margin-right: 6px;
+}
+.t-confirm > p:last-child {
+  margin-top: 16px;
+}
+.t-live {
+  color: var(--lav);
+  margin: 20px 0;
+}
+.t-step {
+  margin: 7px 0;
+}
+.t-step svg,
+.passed,
+.t-checks .passed span {
+  color: var(--green);
+}
+.failed,
+.t-checks .failed span {
+  color: #ff9c93;
+}
+.t-location {
+  color: var(--muted);
+  border-top: 1px solid var(--edge);
+  padding: 12px 16px;
+  font-size: 11px;
+}
+.t-tabs {
+  gap: 7px;
+  padding: 9px 14px;
+}
+.t-tabs .current {
+  background: #333440;
+  color: var(--ink);
+}
+.t-checks summary {
+  flex-wrap: wrap;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--edge);
+}
+.t-checks code {
+  font: 12px Jet;
+  flex: 1;
+  min-width: 110px;
+  color: var(--ink);
+}
+.t-checks summary span,
+.t-work h3 span {
+  margin-left: auto;
+  font-size: 12px;
+}
+.t-checks pre,
+.t-diff pre {
+  font: 12px/1.65 Jet;
+  background: #16171e;
+  padding: 10px;
+  border-radius: 6px;
+  overflow: auto;
+}
+.t-checks pre {
+  max-height: 260px;
+  white-space: pre-wrap;
+}
+.t-diff details {
+  margin-top: 14px;
+  border: 1px solid var(--edge);
+  border-radius: 9px;
+  overflow: hidden;
+}
+.t-diff summary {
+  background: #272832;
+  font: 500 12px Jet;
+  padding: 12px;
+}
+.t-diff pre {
+  margin: 0;
+  padding: 6px 0;
+  border-radius: 0;
+}
+.t-diff pre span {
+  display: block;
+  min-width: max-content;
+  padding: 0 11px;
+}
+.t-diff .add {
+  background: #1b382e;
+  color: #a0edc9;
+}
+.t-diff .del {
+  background: #40282e;
+  color: #ffbab7;
+}
+.t-diff .hunk {
+  background: #252a42;
+  color: #adbded;
+}
+@container (max-width:720px) {
+  .t-body {
+    grid-template-columns: 40% 60%;
+  }
+  .t-head,
+  .t-scroll,
+  .t-toolbar {
+    padding: 12px;
+  }
+  .t-toolbar {
+    gap: 5px;
+  }
+  .t-form {
+    margin: 7px;
+  }
+  .t-foot > span,
+  .t-branch + code {
+    display: none;
+  }
+  .t-head h2 {
+    font-size: 18px;
+  }
+  .t-toolbar strong {
+    font-size: 13px;
+  }
+  .t-form textarea {
+    font-size: 12px;
+  }
+  .t-tabs button {
+    padding: 6px;
+  }
+  .t-work .i-top {
+    padding: 0 8px;
+  }
+}
+
+.t-model {
+  font-size: 12px;
+  color: var(--muted);
+  max-width: 28%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.t-work .i-prose p {
+  font-size: 14px;
+}
+.t-work .t-edit > textarea {
+  min-height: 175px;
+}
+.t-edit label textarea {
+  padding: 7px 10px;
+}
+.t-edit label {
+  gap: 5px;
+}
+.t-diff pre {
+  font-variant-ligatures: none;
+}
+.t-checks summary:hover {
+  background: var(--slab);
+}
+.t-confirm code {
+  unicode-bidi: plaintext;
+}
+@container (max-width:720px) {
+  .t-model {
+    display: none;
+  }
+}

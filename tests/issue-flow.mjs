@@ -1,3 +1,4 @@
+import { testTask } from "./task-flow.mjs";
 import assert from "node:assert/strict";
 
 // Replace only gh's transport in the temporary Electron test process.
@@ -145,6 +146,7 @@ export async function testIssues(app, win) {
   await win.setViewportSize({ width: 800, height: 620 });
   await win.screenshot({ path: "release/compact.png", scale: "css" });
   await win.setViewportSize({ width: 1180, height: 792 });
+  await testTask(app, win);
   await field("Select #87").check();
   await field("Select #86").check();
   await field("Ask the agent").fill("Propose a better title for each issue.");

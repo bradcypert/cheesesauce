@@ -62,6 +62,7 @@ export type Intent = {
 type Tab = "Inbox" | "Drafts" | "Activity";
 type Editing = { proposal: Proposal; draft?: Draft; seed?: string };
 type Props = {
+  plan: (scope: Scope, issue: Issue) => void;
   active: boolean;
   suspended: boolean;
   intent?: Intent;
@@ -91,6 +92,7 @@ function Destination({ scope }: { scope: Scope }) {
 }
 
 export function IssueWorkspace({
+  plan,
   active,
   suspended,
   intent,
@@ -772,6 +774,7 @@ export function IssueWorkspace({
                           external={external}
                           edit={openEditor}
                           discussion={discussion}
+                          plan={() => plan(scope, issue)}
                         />
                       ) : (
                         <div className="i-empty">

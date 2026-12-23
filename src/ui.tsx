@@ -35,6 +35,8 @@ import {
 } from "lucide-react";
 import type { Action, Snapshot, Attachment } from "./shared";
 
+import { Setup, TaskView, useTasks } from "./tasks/view";
+import { phaseName } from "./tasks/types";
 import { IssueWorkspace, type Intent } from "./issues/workspace";
 import { pending, type Draft, type Source } from "./issues/types";
 import { Logo, Mascot } from "./art";
@@ -87,6 +89,12 @@ function App() {
     provider?.models.find((m) => m.id === choice) ??
     provider?.models.find((m) => m.id === selectedSession?.model) ??
     provider?.models[0];
+  const tasks = useTasks(active?.id);
+  const task = tasks.task;
+  function backToIssues() {
+    tasks.select("");
+    activate(true);
+  }
   const running = !!state.running;
   const locked = running || !!busy;
   const visible = state.sessions.filter((s) =>
@@ -116,6 +124,11 @@ function App() {
         ? selectedSession?.messages[message]?.text
         : undefined);
     if (selectedText && highlight) message = highlight.message;
+    if (task && type === "create") {
+      request({ type, source: { issue: task.issue, excerpt: selectedText } });
+      return;
+    }
+    if (type !== "create") tasks.select("");
     request({
       type,
       source: issues
@@ -242,6 +255,7 @@ function App() {
   }, [selected, state]);
   function go(id?: string) {
     if (locked) return;
+    tasks.select("");
     activate(false);
     saved.current.set(selected ?? "", { draft, files });
     const existing = saved.current.get(id ?? "");
@@ -259,6 +273,7 @@ function App() {
       if (document.querySelector("dialog[open]")) return;
       if (e.key === "Escape") {
         if (settings) show(false);
+        else if (task) backToIssues();
         else if (issues) activate(false);
       }
       if (
@@ -349,7 +364,7 @@ function App() {
           </button>
           <div className="i-rail">
             <button
-              className={issues ? "chosen" : ""}
+              className={issues && !task ? "chosen" : ""}
               onClick={() => capture("inbox")}
             >
               <CircleDot />
@@ -369,6 +384,27 @@ function App() {
               <ClipboardList />
               Drafts<em>{records.filter(pending).length}</em>
             </button>
+          )}
+          {!!tasks.list.length && (
+            <div className="t-rail">
+              <div className="railTitle">
+                <ListChecks />
+                Tasks
+              </div>
+              {tasks.list.map((item) => (
+                <button
+                  key={item.id}
+                  className={task?.id === item.id ? "current" : ""}
+                  onClick={() => tasks.select(item.id)}
+                  title={item.issue.title}
+                >
+                  <span>
+                    {item.issue.display} {item.issue.title}
+                  </span>
+                  <small>{phaseName[item.phase]}</small>
+                </button>
+              ))}
+            </div>
           )}
           <div className="railTitle">
             <History />
@@ -390,7 +426,9 @@ function App() {
               <button
                 key={s.id}
                 disabled={locked}
-                className={!issues && selected === s.id ? "current" : ""}
+                className={
+                  !issues && !task && selected === s.id ? "current" : ""
+                }
                 title={s.title}
                 onClick={() => go(s.id)}
               >
@@ -418,7 +456,7 @@ function App() {
           </button>
         </aside>
       )}
-      <main className={issues ? "i-hidden" : ""}>
+      <main className={issues || task ? "i-hidden" : ""}>
         <header>
           <button
             className="icon"
@@ -758,10 +796,41 @@ function App() {
           </section>
         </div>
       </main>
+      {tasks.setup && (
+        <Setup
+          source={tasks.setup}
+          act={tasks.act}
+          close={() => tasks.prepare(undefined)}
+          configure={() => {
+            tasks.prepare(undefined);
+            show(true);
+          }}
+          agent={
+            active && model
+              ? { provider: provider.id, model: model.id, name: provider.name }
+              : undefined
+          }
+        />
+      )}
+      {task && (
+        <TaskView
+          key={task.id}
+          task={task}
+          drafts={tasks.drafts}
+          act={tasks.act}
+          back={backToIssues}
+          toggle={() => toggle(!panel)}
+          capture={() => capture("create")}
+        />
+      )}
       <IssueWorkspace
-        active={issues}
+        plan={(scope, issue) => tasks.prepare({ scope, issue })}
+        active={issues && !task}
         intent={intent}
-        activate={activate}
+        activate={(v) => {
+          if (v) tasks.select("");
+          activate(v);
+        }}
         toggle={() => toggle(!panel)}
         agent={
           active && model

@@ -1,0 +1,201 @@
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
+import { copyFile, mkdir, mkdtemp, rm, realpath } from "node:fs/promises";
+import path from "node:path";
+import type { Repository, Revision, Task } from "./types";
+
+const exec = promisify(execFile);
+const gitExe =
+  (process.platform === "win32"
+    ? [
+        path.join(
+          process.env.ProgramFiles ?? "C:\\Program Files",
+          "Git",
+          "cmd",
+          "git.exe",
+        ),
+      ]
+    : ["/opt/homebrew/bin/git", "/usr/local/bin/git", "/usr/bin/git"]
+  ).find(existsSync) ?? "git";
+async function git(cwd: string, args: string[], env: NodeJS.ProcessEnv = {}) {
+  const vars = { ...process.env };
+  for (const name of Object.keys(vars))
+    if (name.startsWith("GIT_") || /TOKEN|SECRET|PASSWORD|API_KEY/i.test(name))
+      delete vars[name];
+  try {
+    const { stdout } = await exec(
+      gitExe,
+      [
+        "-c",
+        "core.hooksPath=" +
+          (process.platform === "win32" ? "NUL" : "/dev/null"),
+        "-c",
+        "core.fsmonitor=false",
+        "-c",
+        "core.quotePath=false",
+        "-c",
+        "protocol.allow=never",
+        ...args,
+      ],
+      {
+        cwd,
+        windowsHide: true,
+        timeout: 60000,
+        maxBuffer: 32 * 1024 * 1024,
+        env: {
+          ...vars,
+          GIT_TERMINAL_PROMPT: "0",
+          GIT_NO_LAZY_FETCH: "1",
+          GIT_OPTIONAL_LOCKS: "0",
+          ...env,
+        },
+      },
+    );
+    return stdout;
+  } catch (err) {
+    const e = err as { stderr?: string; code?: string };
+    if (e.code === "ENOENT")
+      throw Error(
+        "Git or the selected folder is unavailable. Check your Git installation and path.",
+      );
+    if (e.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER")
+      throw Error(
+        "This snapshot exceeds the 32 MB preview limit. Inspect the worktree directly.",
+      );
+    throw Error(
+      e.stderr
+        ?.trim()
+        .replace(/https?:\/\/[^\s/]*@/g, "[redacted]@")
+        .slice(0, 600) || "Git could not complete the local operation.",
+    );
+  }
+}
+export async function inspect(folder: string): Promise<Repository> {
+  const root = await realpath(
+    (await git(folder, ["rev-parse", "--show-toplevel"])).trimEnd(),
+  );
+  const [refs, head, sha, status, origin] = await Promise.all([
+    git(root, [
+      "for-each-ref",
+      "--format=%(refname:short)%09%(objectname)",
+      "refs/heads",
+    ]),
+    git(root, ["branch", "--show-current"]),
+    git(root, ["rev-parse", "--verify", "HEAD^{commit}"]).catch(() => {
+      throw Error("Choose a repository with at least one commit.");
+    }),
+    git(root, ["status", "--porcelain", "--untracked-files=normal"]),
+    git(root, ["remote", "get-url", "origin"]).catch(() => ""),
+  ]);
+  const branches = refs
+    .trim()
+    .split("\n")
+    .filter(Boolean)
+    .map((row) => {
+      const [name, sha] = row.trim().split("\t");
+      return { name, sha };
+    });
+  const name = head.trim() || "HEAD";
+  const remote = origin
+    .trim()
+    .match(/github\.com[/:]([\w.-]+\/[\w.-]+?)(?:\.git)?$/i)?.[1];
+  return {
+    root,
+    dirty: !!status,
+    remote,
+    ticket: randomUUID(),
+    branches: [
+      { name, sha: sha.trim() },
+      ...branches.filter((b) => b.name !== name),
+    ],
+  };
+}
+export async function createWorkspace(t: Task) {
+  await mkdir(path.dirname(t.folder), { recursive: true, mode: 0o700 });
+  await git(t.root, ["worktree", "add", "-b", t.branch, t.folder, t.base.sha]);
+}
+export async function manifest(t: Task) {
+  const items = (await git(t.root, ["ls-tree", "-rz", t.base.sha])).split("\0");
+  const files = new Map<string, string>();
+  for (const row of items) {
+    const m = row.match(/^100(?:644|755) blob ([a-f0-9]+)\t(.+)$/);
+    if (m && permitted(m[2])) files.set(m[2], m[1]);
+  }
+  return files;
+}
+export function permitted(file: string) {
+  return (
+    !!file &&
+    file.length < 512 &&
+    !/[\\:\x00-\x1f<>|?*"]/u.test(file) &&
+    file
+      .split("/")
+      .every(
+        (part) =>
+          Boolean(part) &&
+          !/[. ]$/.test(part) &&
+          !/^(?:\.{1,2}|\.git.*~\d+|\.git|git~\d+|\.codex|\.agents|\.ssh|\.aws|\.env.*|\.netrc|\.npmrc|auth\.json|credentials.*|secrets?\..*|id_rsa.*|id_ed25519.*|.*\.(?:pem|pfx|key|p12)|(?:con|aux|prn|nul|com\d|lpt\d)(?:\..*)?)$/i.test(
+            part,
+          ),
+      )
+  );
+}
+export async function blob(t: Task, oid: string) {
+  const bytes = Number(await git(t.root, ["cat-file", "-s", oid]));
+  if (bytes > 256000) throw Error("File exceeds the 256 KB text limit.");
+  const body = await git(t.root, ["cat-file", "blob", oid]);
+  if (/[\0\uFFFD]/.test(body))
+    throw Error("Only UTF-8 text files can be edited.");
+  return body;
+}
+export async function snapshot(t: Task): Promise<Revision> {
+  const cwd = t.folder;
+  if (
+    (await realpath(cwd)) !==
+    (await realpath(
+      (await git(cwd, ["rev-parse", "--show-toplevel"])).trimEnd(),
+    ))
+  )
+    throw Error("The task worktree moved. Inspect its folder.");
+  const temp = await mkdtemp(path.join(path.dirname(cwd), ".capture-"));
+  const env = { GIT_INDEX_FILE: path.join(temp, "index") };
+  try {
+    // A private index captures staged, unstaged and new files without touching the user's staging area.
+    const index = (
+      await git(cwd, [
+        "rev-parse",
+        "--path-format=absolute",
+        "--git-path",
+        "index",
+      ])
+    ).trimEnd();
+    await copyFile(index, env.GIT_INDEX_FILE);
+    await git(cwd, ["add", "-A", "--", "."], env);
+    const tree = (await git(cwd, ["write-tree"], env)).trim();
+    const diff = (mode: string) =>
+      git(
+        cwd,
+        [
+          "diff",
+          "--no-ext-diff",
+          "--no-textconv",
+          "--no-color",
+          "--find-renames",
+          mode,
+          t.base.sha,
+          tree,
+          "--",
+        ],
+        env,
+      );
+    const [patch, stats] = await Promise.all([
+      diff("--patch"),
+      diff("--shortstat"),
+    ]);
+    return { patch, stats: stats.trim(), tree, captured: Date.now() };
+  } finally {
+    await rm(temp, { recursive: true, force: true });
+  }
+}

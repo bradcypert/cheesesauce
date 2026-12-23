@@ -1,5 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain, shell, Menu } from "electron";
 import path from "node:path";
+import { Tasks } from "./tasks/service";
+import { IsolatedChecks } from "./tasks/checks";
 import { GitHub } from "./issues/github";
 import { IssueDesk } from "./issues/desk";
 import { storage } from "./storage";
@@ -33,6 +35,7 @@ async function attach(win: BrowserWindow): Promise<Attachment[]> {
   }
   return files;
 }
+let taskService: Tasks | undefined;
 let service: Sessions | undefined;
 let issueDesk: IssueDesk | undefined;
 let win: BrowserWindow | undefined;
@@ -64,12 +67,13 @@ function openWindow() {
     win = undefined;
     service?.close();
     issueDesk?.close();
+    taskService?.close();
   });
   void win.loadFile(index);
 }
 async function start() {
   const dir = app.getPath("userData");
-  const { journal, openVault, issues } = storage(dir);
+  const { journal, openVault, issues, tasks: taskStore } = storage(dir);
   const vault = openVault("codex", initial(), (data) => ({
     ...data,
     active: undefined,
@@ -105,6 +109,25 @@ async function start() {
   const desk = new IssueDesk([new GitHub()], issues, agents, (url) =>
     shell.openExternal(url),
   );
+  let queued = false;
+  const tasks: Tasks = new Tasks(
+    taskStore,
+    agents,
+    path.join(dir, "worktrees"),
+    new IsolatedChecks(executable(vendor), path.join(dir, "checks")),
+    (scope, key) => desk.handle("detail", { key }, scope),
+    () => {
+      if (!queued) {
+        queued = true;
+        setTimeout(() => {
+          queued = false;
+          win?.webContents.send("tasks", tasks.list());
+        }, 60);
+      }
+    },
+  );
+  taskService = tasks;
+  void tasks.recover();
   issueDesk = desk;
   service = sessions;
   function trust(e: Electron.IpcMainInvokeEvent) {
@@ -124,11 +147,31 @@ async function start() {
       return { error: describe(error) };
     }
   });
+  ipcMain.handle("task", async (e, a) => {
+    const w = trust(e);
+    try {
+      if (a.type === "choose") {
+        const { canceled, filePaths } = await dialog.showOpenDialog(w, {
+          title: "Choose a trusted Git repository",
+          properties: ["openDirectory"],
+        });
+        return {
+          tasks: tasks.list(),
+          repository: canceled ? undefined : await tasks.choose(filePaths[0]),
+        };
+      }
+      return await tasks.handle(a, (folder) => shell.openPath(folder));
+    } catch (error) {
+      return { tasks: tasks.list(), error: describe(error) };
+    }
+  });
   ipcMain.handle("desktop", async (e, a: Action) => {
     const window = trust(e);
     try {
       if (a.type === "attach")
         return { state: sessions.snapshot(), files: await attach(window) };
+      if (tasks.busy && (a.type === "login" || a.type === "logout"))
+        throw Error("Stop running tasks before switching accounts.");
       await sessions.act(a);
       if (a.type === "login") win?.focus();
       return { state: sessions.snapshot() };

@@ -1,0 +1,145 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdir, writeFile, readFile } from "node:fs/promises";
+import path from "node:path";
+const plan = {
+  body: "Restore the saved session when the desktop app starts.\n\n1. Read the last selected session before showing the sidebar.\n2. Use the empty state when no session was saved.\n3. Add a regression test for restart.\n\nAcceptance criteria\nThe last selected session survives a restart.",
+  files: ["session.js", "session.test.js"],
+  checks: ["node session.test.js"],
+};
+export function taskResponse(input) {
+  const text = JSON.stringify(input);
+  if (!text.includes("working inside Cheesesauce")) return;
+  if (text.includes("Implement only the approved plan")) {
+    assert.match(text, /Preserve the empty state/);
+    return {
+      message:
+        "Restored the saved session and added a restart regression test.",
+      edits: [
+        {
+          path: "session.js",
+          find: "return null;",
+          replace: "return saved ?? null;",
+        },
+        {
+          path: "session.test.js",
+          create:
+            "const restore = require('./session');\nif (restore('saved') !== 'saved' || restore() !== null) process.exit(1);\n",
+        },
+      ],
+    };
+  }
+  if (!text.includes("module.exports"))
+    return {
+      read: ["session.js"],
+      message: "Checking how the app restores a session.",
+    };
+  if (text.includes("Keep the empty state"))
+    return {
+      message:
+        "I added an explicit check for a first launch without a session.",
+      plan: {
+        ...plan,
+        body: plan.body + " Preserve the empty state on first launch.",
+      },
+    };
+  return {
+    message:
+      "I found the restore function in session.js. It currently discards the saved value. The change can stay local to that function and its test.",
+    plan,
+  };
+}
+export async function testTask(app, win) {
+  const dir = await app.evaluate(({ app }) => app.getPath("userData"));
+  const repo = path.join(dir, "example repo ü");
+  await mkdir(repo);
+  const git = (...args) => execFileSync("git", args, { cwd: repo });
+  git("init", "-b", "main");
+  await writeFile(
+    path.join(repo, "session.js"),
+    "module.exports = function restore(saved) {\n  return null;\n};\n",
+  );
+  git("add", ".");
+  git(
+    "-c",
+    "user.name=Test",
+    "-c",
+    "user.email=test@example.invalid",
+    "commit",
+    "-m",
+    "base",
+  );
+  git("remote", "add", "origin", "https://github.com/northstar/orbit.git");
+  await writeFile(
+    path.join(repo, "session.js"),
+    "This unsaved edit must survive.",
+  );
+  await app.evaluate(({ dialog }, repo) => {
+    dialog.showOpenDialog = async () => ({
+      canceled: false,
+      filePaths: [repo],
+    });
+  }, repo);
+  const click = (name) =>
+    win.getByRole("button", { name, exact: true }).click({ timeout: 5000 });
+  await click("Plan issue");
+  await click("Choose a local Git repository");
+  await win.getByText(/Uncommitted changes stay/).waitFor();
+  await click("Draft plan");
+  await win.getByText("v1", { exact: true }).waitFor({ timeout: 15000 });
+  await win
+    .getByLabel("Discuss plan")
+    .fill("Keep the empty state on first launch.");
+  await click("Send feedback");
+  await win.getByText("v2", { exact: true }).waitFor({ timeout: 15000 });
+  await win.screenshot({ path: "release/task-plan.png", scale: "css" });
+  await win.setViewportSize({ width: 800, height: 600 });
+  await win.screenshot({ path: "release/task-small.png", scale: "css" });
+  await win.setViewportSize({ width: 1180, height: 792 });
+  const body = win.getByLabel("Plan", { exact: true });
+  const revised = (await body.inputValue()) + " Keep changes minimal.";
+  await body.fill(revised);
+  await click("Back to issues");
+  await win.locator(".t-rail button").first().click();
+  assert.equal(await body.inputValue(), revised);
+  await click("Save plan");
+  await win.getByText("v3", { exact: true }).waitFor();
+  await click("Review & run");
+  await win
+    .getByRole("dialog")
+    .getByText(/Preserve the empty state/)
+    .waitFor();
+  assert.equal(
+    git("worktree", "list", "--porcelain")
+      .toString()
+      .match(/^worktree /gm).length,
+    1,
+  );
+  await win.screenshot({ path: "release/task-approval.png", scale: "css" });
+  await click("Approve & implement");
+  await win
+    .getByRole("button", { name: "Open folder" })
+    .waitFor({ timeout: 20000 });
+  await win
+    .getByText(/\+  return saved/)
+    .first()
+    .waitFor({ timeout: 20000 });
+  if (process.platform === "linux") await win.getByText("1/1 passed").waitFor();
+  await win.screenshot({ path: "release/task-review.png", scale: "css" });
+  assert.equal(
+    await readFile(path.join(repo, "session.js"), "utf8"),
+    "This unsaved edit must survive.",
+  );
+  assert.equal((await app.evaluate(() => globalThis.writes)).length, 0);
+  await click("New issue");
+  await win
+    .getByRole("dialog")
+    .getByText(/From #87/)
+    .waitFor();
+  await win.keyboard.press("Escape");
+  await click("Back to issues");
+  await win.getByText("What happened").waitFor();
+  console.log(
+    "Task planning, refinement, approval, real Git worktree, checks and review passed.",
+  );
+}

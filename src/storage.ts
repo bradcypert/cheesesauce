@@ -77,5 +77,13 @@ export function storage(dir: string) {
       set.run("issues:v1", JSON.stringify(data));
     },
   };
-  return { journal, openVault, issues };
+  const tasks: import("./tasks/service").TaskStore = {
+    list: () =>
+      db
+        .prepare("SELECT data FROM state WHERE key LIKE 'task:%'")
+        .all()
+        .map((r) => JSON.parse(String(r.data))),
+    save: (t) => set.run("task:" + t.id, JSON.stringify(t)),
+  };
+  return { journal, openVault, issues, tasks };
 }

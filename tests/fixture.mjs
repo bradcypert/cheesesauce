@@ -1,4 +1,5 @@
 // All mocks run in a temporary test profile, never in the shipped bundle.
+import { taskResponse } from "./task-flow.mjs";
 import { testIssues } from "./issue-flow.mjs";
 import { createServer } from "node:http";
 import { SignJWT, generateKeyPair, exportJWK } from "jose";
@@ -17,6 +18,7 @@ export async function testInference(app, win, authorization) {
     .setExpirationTime("5m")
     .sign(privateKey);
   const requests = [];
+  let regular = 0;
   const api = createServer(async (req, res) => {
     if (!req.url.endsWith("/responses")) return res.writeHead(404).end();
     let data = "";
@@ -35,9 +37,12 @@ export async function testInference(app, win, authorization) {
     event("response.created", {
       response: { id: "resp_test", status: "in_progress" },
     });
-    if (requests.length === 2) return;
-    const answer =
-      requests.length === 3
+    const task = taskResponse(requests.at(-1).input);
+    if (!task) regular++;
+    if (!task && regular === 2) return;
+    const answer = task
+      ? JSON.stringify(task)
+      : regular === 3
         ? JSON.stringify({
             summary: "Both titles now describe the affected action.",
             actions: [
@@ -55,7 +60,7 @@ export async function testInference(app, win, authorization) {
               },
             ],
           })
-        : requests.length === 4
+        : regular === 4
           ? JSON.stringify({
               summary: "Ready for review.",
               actions: [

@@ -1,6 +1,7 @@
 import type { Attachment, ProviderInfo } from "./shared";
 
 export type Turn = {
+  purpose?: "task";
   text: string;
   files: Attachment[];
   model: string;

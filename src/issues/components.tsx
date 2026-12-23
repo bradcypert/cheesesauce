@@ -271,7 +271,9 @@ export function IssueDetail({
   edit,
   external,
   discussion,
+  plan,
 }: {
+  plan: () => void;
   issue: Issue;
   scope: Scope;
   edit: (p: Proposal) => void;
@@ -333,6 +335,10 @@ export function IssueDetail({
         ))}
       </div>
       <div className="i-actions">
+        <button className="i-primary" onClick={plan}>
+          <GitBranch />
+          Plan issue
+        </button>
         <button
           onClick={() => edit({ kind: "update", fields: {}, before: issue })}
         >

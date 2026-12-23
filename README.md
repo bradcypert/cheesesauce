@@ -1,12 +1,12 @@
 # Cheesesauce
 
-Cheesesauce is a desktop workspace for software development. You can discuss code, capture follow-ups, and manage GitHub issues with a bundled Codex agent and an eligible ChatGPT plan. It runs without a separate API key or global Codex installation.
+Cheesesauce is a desktop workspace for software development. You can discuss code, manage GitHub issues, and take an issue through planning, local implementation and testing with a bundled Codex agent and an eligible ChatGPT plan. It runs without a separate API key or global Codex installation.
 
 ## Try it
 
 Open Cheesesauce, choose **Continue with ChatGPT**, and allow plan usage in your system browser. Pick a model from your account, attach a small source file, and ask about it. Enter submits a message. Shift+Enter adds a line. Use the square stop button to interrupt a response. Reopen a session from the sidebar to continue it.
 
-The app sends prompts and selected text files to OpenAI. It accepts up to six UTF-8 files totaling 128 KB per turn. Attach only content you intend to share. A file is sent as text, so questions about later edits require attaching the updated file. The agent runs in an empty directory with read-only permissions and shell execution disabled. It cannot inspect a whole checkout, edit files, or run your tests.
+Ordinary chat sends prompts and selected text files to OpenAI. It accepts up to six UTF-8 files totaling 128 KB per turn. Attach only content you intend to share. A file is sent as text, so questions about later edits require attaching the updated file. Chat runs in an empty directory with read-only permissions and shell execution disabled. Start a task from an issue to work with a repository.
 
 Manage accounts and plan usage from **Connection settings**. OpenAI determines eligibility, limits, and model access. There is no fallback to API-key billing. The subscription connection follows OpenAI’s [local application sign-in flow](https://developers.openai.com/siwc/token-sharing-open-source) and [Codex integration](https://developers.openai.com/siwc/token-sharing-open-source/codex-app-server). Check [preview limitations](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations) before changing distribution or enabling additional tools.
 
@@ -27,6 +27,18 @@ You can create issues, revise titles and descriptions, change labels and assigne
 When you ask the issue assistant for help, it receives the instruction, relevant draft, selected issues, loaded discussion for a focused issue, any attached excerpt, available labels and assignees, and any previous issue summary. Review private details before asking and again before publishing. GitHub CLI handles GitHub authentication. The agent only produces local proposals.
 
 **Save draft** keeps work across restarts. A paused editor is temporary. Before publishing, the app checks the account, destination, visibility and existing issue version. A stale edit needs fresh review. Each change has its own result. If delivery is uncertain, inspect GitHub and link the result or confirm the earlier attempt failed before retrying. A remote change between the preflight check and the write is still possible.
+
+## Take an issue to local review
+
+1. Open **Issues**, choose an issue and click **Plan issue**. Select a trusted local Git checkout and a local base branch. Verify the destination, especially when the origin differs from the issue repository. Planning uses the displayed commit. Uncommitted edits in your original checkout stay separate.
+2. Add guidance and choose **Draft plan**. The agent receives the issue snapshot, file names, relevant committed text and plan discussion. It can request more files or ask a question. Only use repositories you can share with the selected provider. File-name filters exclude common credential paths but cannot identify every embedded secret.
+3. Discuss the plan or edit the plan text, file paths and commands directly. Use **Save plan** to keep edits across restarts. **Review & run** shows the version, starting commit, check commands, scope and file list. Check every command before choosing **Approve & implement**.
+4. Cheesesauce creates a branch and a separate Git worktree under its application data directory. The agent proposes text edits. The desktop validates the paths and applies edits to approved files, then runs the approved checks in order. Checks run project code and may write throughout the worktree. Each command uses a fresh temporary home, disabled network access and a five-minute timeout. If the sandbox probe fails, the app skips that implementation and reports the problem.
+5. Open **Tasks** in the sidebar to return to a run. **Stop** preserves partial work. A completed, failed or stopped implementation goes to **Awaiting review**. Inspect **Changes**, **Plan** and **Activity**. Expand a check to see output. **Open folder** opens the task worktree. Refresh the diff after external edits to check for stale results. Nothing is committed, pushed or posted to the issue by this workflow.
+
+Install Git and the project’s test tools on the desktop. A fresh worktree excludes ignored files such as `node_modules` and local environment files. Choose checks that can run offline with the available tooling. Missing dependencies may cause checks to fail. Commands use the system shell on Linux and macOS and `cmd.exe` on Windows. The task service supports small UTF-8 text changes, up to 60 paths, 12 checks, 256 KB per input file and 450 KB of serialized context per agent request. The diff preview has a 32 MB limit.
+
+Use **Ctrl+I** or **⌘I** on a selection in the plan or diff to draft a follow-up without expanding the approved scope. Inline review threads and sending review feedback for another implementation pass are planned for milestone 3.
 
 ## Run from source
 
@@ -59,6 +71,10 @@ The Electron main process owns account credentials, the SQLite journal, file sel
 Electron’s per-user application data directory contains `desktop.sqlite` and a private `codex` directory. Credentials are encrypted through the OS keychain when available. Without secure storage, tokens remain in memory and you will need to sign in again after quitting. Conversation history, account labels, and the Codex record of submitted text are local data and are not encrypted by Cheesesauce. Signing out disconnects the account and keeps local history.
 
 The local SQLite database also retains the chosen issue destination, saved drafts, issue snapshots, source excerpts and publication results without encryption. Drafts and activity are grouped by tracker, account and project.
+
+Task records include the issue, local paths, discussion, plan, check output and diff. These records are local and unencrypted. Git worktrees remain on disk after sign-out and share Git metadata with the original checkout. Preserve any desired changes before removing a worktree. Restart recovery checks the worktree and never automatically reruns interrupted commands.
+
+The [task service](src/tasks/service.ts) owns the approval boundary. [Agent requests](src/tasks/agent.ts) use the existing provider interface, while [Git operations](src/tasks/git.ts) and the [isolated check runner](src/tasks/checks.ts) are separate from model inference. The current check runner uses the sandbox executable bundled with Codex. [Task tests](tests/tasks.test.ts) use disposable repositories and a simulated agent. [The desktop test](tests/task-flow.mjs) exercises the packaged UI and native runtime against a loopback model fixture.
 
 ## Adding an issue tracker
 

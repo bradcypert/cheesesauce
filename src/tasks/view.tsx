@@ -1,0 +1,747 @@
+import { useEffect, useState, useRef } from "react";
+import {
+  ArrowLeft,
+  ArrowUp,
+  Check,
+  ChevronDown,
+  CircleCheck,
+  CircleDashed,
+  FileCode2,
+  FolderOpen,
+  GitBranch,
+  GitCommitHorizontal,
+  ListChecks,
+  LoaderCircle,
+  PanelLeft,
+  Play,
+  Plus,
+  RefreshCw,
+  ShieldCheck,
+  Sparkles,
+  Square,
+  Terminal,
+  TriangleAlert,
+} from "lucide-react";
+import { Modal, Note, Rich, message } from "../issues/components";
+import type { Scope, Issue } from "../issues/types";
+import {
+  runningTask,
+  phaseName,
+  type Plan,
+  type Task,
+  type Repository,
+  type TaskAction,
+  type Result,
+} from "./types";
+type Start = { scope: Scope; issue: Issue };
+type Act = (a: TaskAction) => Promise<Result>;
+type LocalDraft = { version: number; edit?: Plan; text: string };
+export function useTasks(account?: string) {
+  const drafts = useRef(new Map<string, LocalDraft>());
+  const [list, set] = useState<Task[]>([]);
+  const [id, select] = useState("");
+  const [setup, prepare] = useState<Start>();
+  useEffect(() => {
+    let current = true;
+    void window.desktop.tasks.act({ type: "list" }).then((r) => {
+      if (current) set(r.tasks);
+    });
+    const off = window.desktop.tasks.subscribe((tasks) => {
+      current = false;
+      set(tasks);
+    });
+    return () => {
+      current = false;
+      off();
+    };
+  }, [account]);
+  async function act(action: TaskAction) {
+    const result = await window.desktop.tasks.act(action);
+    set(result.tasks);
+    if (result.error) throw Error(result.error);
+    if (result.id) {
+      select(result.id);
+      prepare(undefined);
+    }
+    return result;
+  }
+  const visible = list.filter((t) => t.account === account);
+  return {
+    drafts: drafts.current,
+    list: visible,
+    task: visible.find((t) => t.id === id),
+    select,
+    setup,
+    prepare,
+    act,
+  };
+}
+export function Setup({
+  source,
+  close,
+  act,
+  agent,
+  configure,
+}: {
+  source: Start;
+  close: () => void;
+  act: Act;
+  agent?: { provider: string; model: string; name: string };
+  configure: () => void;
+}) {
+  const [repo, set] = useState<Repository>(),
+    [index, pick] = useState(0),
+    [text, write] = useState(""),
+    [busy, wait] = useState(false),
+    [error, warn] = useState("");
+  const base = repo?.branches[index];
+  const mismatch =
+    source.scope.provider === "github" &&
+    repo &&
+    repo.remote?.toLowerCase() !== source.scope.project.name.toLowerCase();
+  async function run(start: boolean) {
+    wait(true);
+    warn("");
+    try {
+      if (start && repo && base && agent)
+        await act({
+          type: "start",
+          ticket: repo.ticket,
+          base,
+          scope: source.scope,
+          key: source.issue.key,
+          provider: agent.provider,
+          model: agent.model,
+          instruction: text,
+        });
+      else {
+        const r = await act({ type: "choose" });
+        if (r.repository) {
+          set(r.repository);
+          pick(0);
+        }
+      }
+    } catch (e) {
+      warn(message(e));
+    } finally {
+      wait(false);
+    }
+  }
+  return (
+    <Modal title="Plan this issue" close={busy ? undefined : close} narrow>
+      <div className="t-setup i-scroll">
+        <div className="t-kicker">
+          {source.scope.project.name} {source.issue.display}
+        </div>
+        <h2>{source.issue.title}</h2>
+        <button className="t-repo" disabled={busy} onClick={() => run(false)}>
+          <FolderOpen />
+          <span>{repo?.root ?? "Choose a local Git repository"}</span>
+          <ChevronDown />
+        </button>
+        {repo && base && (
+          <>
+            <div className="i-line t-base">
+              <GitBranch />
+              <select
+                aria-label="Base branch"
+                value={index}
+                onChange={(e) => pick(Number(e.target.value))}
+              >
+                {repo.branches.map((b, i) => (
+                  <option key={b.name} value={i}>
+                    {b.name}
+                  </option>
+                ))}
+              </select>
+              <code title={base.sha}>{base.sha.slice(0, 12)}</code>
+            </div>
+            {mismatch && (
+              <Note>
+                {repo.remote
+                  ? "Origin points to " + repo.remote + "."
+                  : "Could not match this folder to the GitHub repository."}{" "}
+                Check the destination.
+              </Note>
+            )}
+            {repo.dirty && (
+              <p className="t-warning">
+                Uncommitted changes stay in your original folder and are
+                excluded from this task.
+              </p>
+            )}
+          </>
+        )}
+        <textarea
+          aria-label="Planning guidance"
+          placeholder="Anything the agent should keep in mind?"
+          value={text}
+          rows={3}
+          onChange={(e) => write(e.target.value)}
+        />
+        <p>
+          Choose a trusted repository. {agent?.name ?? "The agent"} will receive
+          the issue, tracked file names and relevant committed text. Edits and
+          test commands require your approval.
+        </p>
+        {error && <Note>{error}</Note>}
+      </div>
+      <div className="i-line i-bottom">
+        <button onClick={close} disabled={busy}>
+          Cancel
+        </button>
+        <div className="spacer" />
+        {agent ? (
+          <button
+            className="i-primary"
+            disabled={!base || busy}
+            onClick={() => run(true)}
+          >
+            <Sparkles />
+            Draft plan
+          </button>
+        ) : (
+          <button className="i-primary" onClick={configure}>
+            Connect agent
+          </button>
+        )}
+      </div>
+    </Modal>
+  );
+}
+const lines = (s: string) =>
+  s
+    .split("\n")
+    .map((v) => v.trim())
+    .filter(Boolean);
+function Checks({ task: t }: { task: Task }) {
+  return (
+    <div className="t-checks">
+      {!t.checks.length && <p>No checks planned</p>}
+      {t.checks.map((c) => (
+        <details
+          key={c.command}
+          open={c.status === "failed" || c.status === "running"}
+        >
+          <summary className={c.status}>
+            {c.status === "passed" ? (
+              <CircleCheck />
+            ) : c.status === "failed" ? (
+              <TriangleAlert />
+            ) : (
+              <CircleDashed />
+            )}
+            <code>{c.command}</code>
+            <span>
+              {c.status}
+              {c.code !== undefined ? " · " + c.code : ""}
+            </span>
+          </summary>
+          <pre>{c.output || "No output recorded"}</pre>
+        </details>
+      ))}
+    </div>
+  );
+}
+function Diff({ patch, available }: { patch?: string; available: boolean }) {
+  if (!patch)
+    return (
+      <p>
+        {available
+          ? "No file changes in this revision."
+          : "No diff available. Check the task folder."}
+      </p>
+    );
+  return (
+    <div className="t-diff">
+      {patch
+        .split(/^diff --git /m)
+        .slice(1)
+        .map((part, i) => {
+          const [header, ...rows] = part.replace(/\n$/, "").split("\n");
+          return (
+            <details key={header + i} open>
+              <summary>
+                <FileCode2 />
+                {header.replace(/^a\/.*? b\//, "")}
+              </summary>
+              <pre>
+                {rows.map((line, n) => (
+                  <span
+                    key={n}
+                    className={
+                      line.startsWith("+")
+                        ? "add"
+                        : line.startsWith("-")
+                          ? "del"
+                          : line.startsWith("@@")
+                            ? "hunk"
+                            : ""
+                    }
+                  >
+                    {line || " "}
+                    {"\n"}
+                  </span>
+                ))}
+              </pre>
+            </details>
+          );
+        })}
+    </div>
+  );
+}
+type Props = {
+  task: Task;
+  drafts: Map<string, LocalDraft>;
+  act: Act;
+  back: () => void;
+  toggle: () => void;
+  capture: () => void;
+};
+export function TaskView({
+  task: t,
+  drafts,
+  act,
+  back,
+  toggle,
+  capture,
+}: Props) {
+  const saved = drafts.get(t.id);
+  const [edit, set] = useState<Plan | undefined>(
+      saved?.version === t.version ? saved.edit : undefined,
+    ),
+    [text, write] = useState(saved?.text ?? ""),
+    [error, warn] = useState(""),
+    [busy, wait] = useState(false),
+    [confirm, review] = useState(false);
+  useEffect(() => {
+    if (!t.approved && (edit || text))
+      drafts.set(t.id, { version: t.version, edit, text });
+    else drafts.delete(t.id);
+  }, [drafts, t.id, t.version, t.approved, edit, text]);
+  const [original, selectOriginal] = useState(false);
+  const revision = original ? t.reviewedSnapshot : t.revision;
+  const [page, tab] = useState<"changes" | "plan" | "activity">("changes");
+  const log = useRef<HTMLDivElement>(null);
+  const running = runningTask(t.phase),
+    approved = !!t.approved,
+    done = t.phase === "review";
+  const value = edit ?? t.plan;
+  const plan = {
+    ...value,
+    files: lines(value.files.join("\n")),
+    checks: lines(value.checks.join("\n")),
+  };
+  const dirty = JSON.stringify(plan) !== JSON.stringify(t.plan);
+  const success = t.checks.filter((c) => c.status === "passed").length;
+  const failed = t.checks.some((c) => c.status === "failed");
+  useEffect(() => {
+    if (log.current) log.current.scrollTop = log.current.scrollHeight;
+  }, [t.events.length, t.messages.length, t.phase]);
+  async function run(
+    type: "discuss" | "save" | "approve" | "open" | "stop" | "refresh",
+  ) {
+    wait(true);
+    warn("");
+    try {
+      if (type === "approve" || type === "save" || type === "discuss") {
+        await act({
+          type,
+          id: t.id,
+          version: t.version,
+          plan,
+          instruction: text,
+        });
+        set(undefined);
+        review(false);
+        if (type === "discuss") write("");
+      } else await act({ type, id: t.id });
+    } catch (e) {
+      warn(message(e));
+      review(false);
+    } finally {
+      wait(false);
+    }
+  }
+  const details = (
+    <>
+      <h3>Local checks</h3>
+      {t.plan.checks.map((c) => (
+        <code className="t-path" key={c}>
+          $ {c}
+        </code>
+      ))}
+      {t.plan.checks.length ? (
+        <p>
+          Commands can run project code and write throughout the new worktree.
+          Network access is disabled.
+        </p>
+      ) : (
+        <Note>No tests will run.</Note>
+      )}
+      <h3>Implementation plan</h3>
+      <Rich text={t.plan.body} />
+      <h3>Files in scope</h3>
+      {t.plan.files.map((f) => (
+        <code className="t-path" key={f}>
+          {f}
+        </code>
+      ))}
+    </>
+  );
+  return (
+    <section className="issues t-work">
+      <div className="i-top">
+        <button onClick={toggle} aria-label="Toggle sidebar">
+          <PanelLeft />
+        </button>
+        <button onClick={back} aria-label="Back to issues">
+          <ArrowLeft />
+        </button>
+        <strong>
+          {t.scope.project.name} <span>{t.issue.display}</span>
+        </strong>
+        <div className="spacer" />
+        <span className="t-model" title={t.provider}>
+          {t.model}
+        </span>
+        <button onMouseDown={(e) => e.preventDefault()} onClick={capture}>
+          <Plus />
+          New issue
+        </button>
+      </div>
+      <div className="t-head">
+        <h2>{t.issue.title}</h2>
+        <div className="i-line">
+          <span className="t-status">
+            {running ? (
+              <LoaderCircle className="spin" />
+            ) : done ? (
+              <CircleCheck />
+            ) : (
+              <ListChecks />
+            )}
+            {phaseName[t.phase]}
+          </span>
+          <span title={t.root} className="t-branch">
+            <GitBranch />
+            {t.base.name}
+          </span>
+          <code title={t.base.sha}>{t.base.sha.slice(0, 10)}</code>
+          <div className="spacer" />
+          {running && (
+            <button disabled={busy} onClick={() => run("stop")}>
+              <Square />
+              Stop
+            </button>
+          )}
+          {approved && (
+            <button onClick={() => run("open")} title={t.folder}>
+              <FolderOpen />
+              Open folder
+            </button>
+          )}
+        </div>
+      </div>
+      {(error || t.error) && (
+        <Note clear={error ? () => warn("") : undefined}>
+          {error || t.error}
+        </Note>
+      )}
+      <div className={"t-body" + (approved ? " executed" : "")}>
+        <div className="t-talk">
+          <div className="t-scroll" ref={log}>
+            <details className="t-source">
+              <summary>
+                Original issue <span>{t.issue.display}</span>
+              </summary>
+              <Rich text={t.issue.body || "No description."} />
+            </details>
+            {!approved &&
+              t.messages.map((m, i) => (
+                <div className="t-message" key={i}>
+                  <strong>{m.role === "user" ? "You" : "Agent"}</strong>
+                  <Rich text={m.text} />
+                </div>
+              ))}
+            {approved && (
+              <>
+                <div className="t-message">
+                  <strong>
+                    <ShieldCheck />
+                    Plan v{t.approved} approved
+                  </strong>
+                  <p title={t.folder}>{t.branch}</p>
+                </div>
+                {t.summary && (
+                  <div className="t-message">
+                    <strong>Agent</strong>
+                    <Rich text={t.summary} />
+                  </div>
+                )}
+                <h3>
+                  <Terminal />
+                  Checks{" "}
+                  {t.checks.length > 0 && (
+                    <span
+                      className={
+                        failed
+                          ? "failed"
+                          : success === t.checks.length
+                            ? "passed"
+                            : ""
+                      }
+                    >
+                      {success}/{t.checks.length} passed
+                    </span>
+                  )}
+                </h3>
+                {t.changed && (
+                  <Note>
+                    Files changed after testing or the snapshot is unavailable.
+                    Results may be outdated.
+                  </Note>
+                )}
+                <Checks task={t} />
+              </>
+            )}
+            {running && (
+              <div className="t-live">
+                <LoaderCircle className="spin" />
+                {t.events.at(-1) || "Reading the issue…"}
+              </div>
+            )}
+          </div>
+          {!approved && (
+            <form
+              className="t-form"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!running && text.trim()) void run("discuss");
+              }}
+            >
+              <textarea
+                aria-label="Discuss plan"
+                placeholder="Ask a question or refine the plan…"
+                value={text}
+                onChange={(e) => write(e.target.value)}
+                onKeyDown={(e) => {
+                  if (
+                    e.key === "Enter" &&
+                    !e.shiftKey &&
+                    !e.nativeEvent.isComposing
+                  ) {
+                    e.preventDefault();
+                    e.currentTarget.form?.requestSubmit();
+                  }
+                }}
+              />
+              <button
+                aria-label="Send feedback"
+                disabled={busy || running || !text.trim()}
+              >
+                <ArrowUp />
+              </button>
+            </form>
+          )}
+          {approved && (
+            <div className="t-location">
+              <FolderOpen />
+              <span>{t.folder}</span>
+            </div>
+          )}
+        </div>
+        <div className="t-document">
+          {!approved ? (
+            <>
+              <div className="t-toolbar">
+                <ListChecks />
+                <strong>Implementation plan</strong>
+                <span>
+                  {dirty
+                    ? "Unsaved"
+                    : t.version
+                      ? "v" + t.version
+                      : "Read-only"}
+                </span>
+              </div>
+              <div className="t-scroll t-edit">
+                <textarea
+                  aria-label="Plan"
+                  placeholder={
+                    running
+                      ? "Inspecting the starting commit…"
+                      : "Describe the change and how you’ll know it works."
+                  }
+                  value={value.body}
+                  onChange={(e) => set({ ...value, body: e.target.value })}
+                  disabled={running || busy}
+                />
+                <label>
+                  <FileCode2 />
+                  Files in scope
+                  <textarea
+                    aria-label="Files in scope"
+                    disabled={running || busy}
+                    rows={Math.min(6, Math.max(2, value.files.length))}
+                    placeholder="One relative file path per line"
+                    value={value.files.join("\n")}
+                    onChange={(e) =>
+                      set({ ...value, files: e.target.value.split("\n") })
+                    }
+                  />
+                </label>
+                <label>
+                  <Terminal />
+                  Local checks
+                  <textarea
+                    aria-label="Local checks"
+                    disabled={running || busy}
+                    rows={Math.min(5, Math.max(2, value.checks.length))}
+                    placeholder="One shell command per line"
+                    value={value.checks.join("\n")}
+                    onChange={(e) =>
+                      set({ ...value, checks: e.target.value.split("\n") })
+                    }
+                  />
+                </label>
+              </div>
+              <div className="t-toolbar t-foot">
+                {dirty ? (
+                  <>
+                    <button onClick={() => set(undefined)}>
+                      Discard edits
+                    </button>
+                    <div className="spacer" />
+                    <button
+                      className="i-primary"
+                      disabled={busy || running}
+                      onClick={() => run("save")}
+                    >
+                      Save plan
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <span>Local changes only</span>
+                    <div className="spacer" />
+                    <button
+                      className="i-primary"
+                      disabled={
+                        running ||
+                        busy ||
+                        !t.version ||
+                        !plan.body.trim() ||
+                        !plan.files.length
+                      }
+                      onClick={() => review(true)}
+                    >
+                      <Play />
+                      Review & run
+                    </button>
+                  </>
+                )}
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="t-toolbar t-tabs">
+                {(["changes", "plan", "activity"] as const).map((name) => (
+                  <button
+                    key={name}
+                    className={page === name ? "current" : ""}
+                    onClick={() => tab(name)}
+                  >
+                    {name === "changes"
+                      ? "Changes"
+                      : name === "plan"
+                        ? "Plan"
+                        : "Activity"}
+                  </button>
+                ))}
+                <div className="spacer" />
+                {done && (
+                  <button
+                    title="Refresh diff"
+                    aria-label="Refresh diff"
+                    onClick={() => run("refresh")}
+                    disabled={busy}
+                  >
+                    <RefreshCw />
+                  </button>
+                )}
+              </div>
+              <div className="t-scroll t-result">
+                {page === "plan" ? (
+                  details
+                ) : page === "activity" || !done ? (
+                  <>
+                    {t.events.map((line, i) => (
+                      <div className="t-step" key={i}>
+                        <Check />
+                        {line}
+                      </div>
+                    ))}
+                    {running && <LoaderCircle className="spin" />}
+                  </>
+                ) : (
+                  <>
+                    {t.reviewedSnapshot && (
+                      <button
+                        className="t-history"
+                        onClick={() => selectOriginal(!original)}
+                      >
+                        {original
+                          ? "Show current files"
+                          : "Show snapshot before changes"}
+                      </button>
+                    )}
+                    <p>{revision?.stats}</p>
+                    <Diff patch={revision?.patch} available={!!revision} />
+                  </>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+      {confirm && (
+        <Modal
+          title={"Approve plan v" + t.version}
+          narrow
+          close={busy ? undefined : () => review(false)}
+        >
+          <div className="i-scroll t-confirm">
+            <h2>
+              {t.issue.display} {t.issue.title}
+            </h2>
+            <p>{t.root}</p>
+            <code className="t-path">
+              <GitCommitHorizontal />
+              {t.base.name} · {t.base.sha}
+            </code>
+            {details}
+            <p>
+              Approval covers one local pass. Changes stay uncommitted for your
+              review.
+            </p>
+          </div>
+          <div className="i-line i-bottom">
+            <button onClick={() => review(false)} disabled={busy}>
+              Back
+            </button>
+            <div className="spacer" />
+            <button
+              className="i-primary"
+              disabled={busy}
+              onClick={() => run("approve")}
+            >
+              <ShieldCheck />
+              Approve & implement
+            </button>
+          </div>
+        </Modal>
+      )}
+    </section>
+  );
+}
