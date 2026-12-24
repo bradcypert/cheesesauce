@@ -324,7 +324,14 @@ test("the runner withholds host credentials, the original checkout and external 
       `const fs=require('node:fs');
        if(process.env.CHEESESAUCE_CHECK_PROBE)process.exit(2);
        for(const [name,mode] of [['../main.js','r'],['../outside','wx'],['.git','r+']]){
-         try{fs.closeSync(fs.openSync(name,mode));process.exit(3)}catch(e){if(!['EPERM','EACCES','ENOENT','EROFS'].includes(e.code))throw e}
+         try {
+           fs.closeSync(fs.openSync(name, mode));
+         } catch (e) {
+           if (['EPERM','EACCES','ENOENT','EROFS'].includes(e.code)) continue;
+           if (process.platform === 'win32' && name === '.git' && e.code === 'EBUSY') continue;
+           throw e;
+         }
+         throw Error("Unexpected access to " + name + " (" + mode + ")");
        }
        fs.writeFileSync("inside","ok");console.log("restricted")`,
     );
@@ -336,6 +343,13 @@ test("the runner withholds host credentials, the original checkout and external 
     );
     assert.equal(result.code, 0, output);
     assert.match(output, /restricted/);
+    assert.equal(
+      readFileSync(path.join(work, ".git"), "utf8"),
+      "mock metadata",
+    );
+    assert.equal(existsSync(path.join(root, "outside")), false);
+    // The desktop must regain write access when the job ends.
+    writeFileSync(path.join(work, ".git"), "updated");
   } finally {
     delete process.env[probe];
   }

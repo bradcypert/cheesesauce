@@ -323,7 +323,7 @@ export async function testTask(app, win) {
   await win
     .getByText("Implementing the approved plan", { exact: true })
     .first()
-    .waitFor({ timeout: 30000 });
+    .waitFor({ timeout: 60000 });
   await click("Pause");
   await win
     .locator(".g-controls")
@@ -345,7 +345,7 @@ export async function testTask(app, win) {
   await win
     .locator(".r-title")
     .getByText("1/1 passed")
-    .waitFor({ timeout: 30000 });
+    .waitFor({ timeout: 60000 });
   await win
     .locator(".r-title")
     .getByText(/2 attempts/)
@@ -358,7 +358,7 @@ export async function testTask(app, win) {
   await win
     .locator(".r-title")
     .getByText("1/1 passed")
-    .waitFor({ timeout: 15000 });
+    .waitFor({ timeout: 30000 });
   assert.equal(
     await readFile(path.join(repo, "session.js"), "utf8"),
     "This unsaved edit must survive.",

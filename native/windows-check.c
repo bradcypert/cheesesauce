@@ -26,8 +26,13 @@ typedef struct {
 // Hold the original object open through cleanup. Never follow a link in place
 // of the checkout, scratch directory or worktree metadata.
 static DWORD grant(Grant *item, WCHAR *path, PSID sid, BOOL metadata) {
-    item->file = CreateFileW(path, READ_CONTROL | WRITE_DAC | FILE_READ_ATTRIBUTES,
-        FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING,
+    // A metadata-only handle does not participate in Windows share checks.
+    // Hold a data handle that excludes writers and delete/rename for the
+    // entire job, independently of inherited ACLs on the task folder.
+    DWORD rights = READ_CONTROL | WRITE_DAC | FILE_READ_ATTRIBUTES;
+    if (metadata) rights |= FILE_READ_DATA;
+    item->file = CreateFileW(path, rights,
+        metadata ? FILE_SHARE_READ : FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING,
         FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, NULL);
     if (item->file == INVALID_HANDLE_VALUE) {
         DWORD err = GetLastError();
