@@ -3,6 +3,7 @@
 @import "./tasks/style.css";
 @import "./issues/issues.css";
 @import "./review/style.css";
+@import "./explore/style.css";
 @font-face {
   font-family: DM;
   src: url("@fontsource-variable/dm-sans/files/dm-sans-latin-wght-normal.woff2");

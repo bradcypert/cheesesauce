@@ -106,7 +106,47 @@ export class IssueDesk {
       throw Error("The draft changed. Review it again.");
     return d;
   }
-  private save(items: Requests["save"][0]["items"], scope: Scope) {
+  private async destination(provider: string, name: string): Promise<Scope> {
+    const tracker = this.tracker(provider);
+    const [user, project] = await Promise.all([
+      tracker.identity(),
+      tracker.project(name),
+    ]);
+    return { provider, user, project };
+  }
+  async saveFromSession(
+    id: string,
+    scope: Scope,
+    fields: { title: string; body: string },
+    source: { session: string; message: number },
+  ) {
+    const generation = this.generation;
+    const live = await this.destination(scope.provider, scope.project.name);
+    if (
+      this.configuring ||
+      this.publishing ||
+      generation !== this.generation ||
+      !sameScope(scope, live) ||
+      live.project.private !== scope.project.private ||
+      live.project.visibility !== scope.project.visibility
+    )
+      throw Error("Check the current tracker account and destination again.");
+    const prior = this.data.drafts.find((d) => d.id === id);
+    if (prior) {
+      if (
+        !sameScope(prior.scope, live) ||
+        prior.source?.session !== source.session
+      )
+        throw Error("Already saved in a different destination.");
+      return;
+    }
+    this.save([{ proposal: { kind: "create", fields, source } }], live, id);
+  }
+  private save(
+    items: Requests["save"][0]["items"],
+    scope: Scope,
+    sourceId?: string,
+  ) {
     const updates = new Set<string>();
     const drafts = items.map(({ proposal, ref }): Draft => {
       if (
@@ -145,18 +185,19 @@ export class IssueDesk {
         before,
         reason,
         source,
-        id: ref?.id ?? randomUUID(),
+        id: ref?.id ?? sourceId ?? randomUUID(),
         revision: (ref?.revision ?? 0) + 1,
         status: "draft",
         scope,
         updated: Date.now(),
       };
     });
-    this.data.drafts = [
+    const next = [
       ...drafts,
       ...this.data.drafts.filter((d) => !drafts.some((a) => d.id === a.id)),
     ];
-    this.store.write(this.data);
+    this.store.write({ ...this.data, drafts: next });
+    this.data.drafts = next;
     return drafts;
   }
   private async publish(t: Tracker, scope: Scope, refs: Reference[]) {
@@ -244,6 +285,23 @@ export class IssueDesk {
         this.configuring = false;
       }
     }
+    if (name === "locate") {
+      const { id, session } = args as Requests["locate"][0];
+      const draft = this.data.drafts.find(
+        (d) => d.id === id && d.source?.session === session,
+      );
+      if (!draft) throw Error("This draft is no longer available.");
+      const { scope } = draft;
+      return this.handle(
+        "connect",
+        { provider: scope.provider, project: scope.project.name },
+        scope,
+      );
+    }
+    if (name === "destination") {
+      const { provider, project } = args as Requests["destination"][0];
+      return this.destination(provider, project);
+    }
     if (name === "projects") {
       const req = args as Requests["projects"][0],
         t = this.tracker(req.provider);
@@ -275,7 +333,9 @@ export class IssueDesk {
         throw Error("Finish the current operation before switching projects.");
       if (
         expected &&
-        !sameScope(expected, { provider: t.info.id, user, project })
+        (!sameScope(expected, { provider: t.info.id, user, project }) ||
+          project.private !== expected.project.private ||
+          project.visibility !== expected.project.visibility)
       )
         throw Error("The tracker account or project changed.");
       this.data.scope = { provider: t.info.id, user, project };

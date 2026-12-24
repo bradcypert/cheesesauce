@@ -11,6 +11,42 @@ const plan = {
 };
 export function taskResponse(input) {
   const text = JSON.stringify(input);
+  if (text.includes("Repository investigation.")) {
+    const prompt = input.findLast((item) => item.role === "user").content[0]
+      .text;
+    const data = JSON.parse(prompt.split("\n").at(-1));
+    if (!data.excerpts.length) return { read: ["calc.js", "config.js"] };
+    return {
+      answer: "The counter uses a local increment and a committed limit.",
+      references: [
+        { path: "calc.js", start: 1, end: 1 },
+        { path: "config.js", start: 1, end: 1 },
+      ],
+    };
+  }
+  if (text.includes("Turn discussion into work."))
+    return {
+      items: [
+        {
+          kind: "local",
+          title: "Test the counter",
+          goal: "Check how the counter behaves at its limit.",
+          criteria: "The counter stops at the configured maximum.",
+        },
+        {
+          kind: "github",
+          title: "Document counter",
+          goal: "Explain how the limit works.",
+          criteria: "Include an example using the default limit.",
+        },
+        {
+          kind: "linear",
+          title: "Deferred idea",
+          goal: "Explore alternatives.",
+          criteria: "Compare two options.",
+        },
+      ],
+    };
   if (text.includes("Independently review this diff"))
     return {
       summary: "One input case needs coverage.",
@@ -126,6 +162,13 @@ export function taskResponse(input) {
             "const restore = require('./session');\nif (restore('saved') !== 'saved' || restore() !== null) process.exit(1);\n",
         },
       ],
+    };
+  }
+  if (text.includes("Test the counter")) {
+    if (!text.includes("step = ")) return { read: ["calc.js"] };
+    return {
+      message: "I checked the original counter.",
+      plan: { body: "Add a boundary check", files: ["calc.js"], checks: [] },
     };
   }
   if (!text.includes("module.exports"))

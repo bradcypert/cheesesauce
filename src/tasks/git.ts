@@ -23,6 +23,7 @@ export async function git(
   cwd: string,
   args: string[],
   env: NodeJS.ProcessEnv = {},
+  signal?: AbortSignal,
 ) {
   const vars = { ...process.env };
   for (const name of Object.keys(vars))
@@ -45,6 +46,7 @@ export async function git(
       ],
       {
         cwd,
+        signal,
         windowsHide: true,
         timeout: 60000,
         maxBuffer: 32 * 1024 * 1024,
@@ -52,6 +54,7 @@ export async function git(
           ...vars,
           GIT_TERMINAL_PROMPT: "0",
           GIT_NO_LAZY_FETCH: "1",
+          GIT_NO_REPLACE_OBJECTS: "1",
           GIT_OPTIONAL_LOCKS: "0",
           ...env,
         },
@@ -59,7 +62,9 @@ export async function git(
     );
     return stdout;
   } catch (err) {
-    const e = err as { stderr?: string; code?: string };
+    signal?.throwIfAborted();
+    const e = err as { stderr?: string; code?: string | number };
+    if (args[0] === "grep" && e.code === 1 && !e.stderr) return "";
     if (e.code === "ENOENT")
       throw Error(
         "Git or the selected folder is unavailable. Check your Git installation and path.",
@@ -120,7 +125,10 @@ export async function createWorkspace(t: Task) {
   await mkdir(path.dirname(t.folder), { recursive: true, mode: 0o700 });
   await git(t.root, ["worktree", "add", "-b", t.branch, t.folder, t.base.sha]);
 }
-export async function manifest(t: Task, tree = t.base.sha) {
+export async function manifest(
+  t: Pick<Task, "root" | "base">,
+  tree = t.base.sha,
+) {
   const items = (await git(t.root, ["ls-tree", "-rz", tree])).split("\0");
   const files = new Map<string, string>();
   for (const row of items) {
@@ -146,12 +154,12 @@ export function permitted(file: string) {
       )
   );
 }
-export async function blob(t: Task, oid: string) {
+export async function blob(t: Pick<Task, "root">, oid: string) {
   const bytes = Number(await git(t.root, ["cat-file", "-s", oid]));
   if (bytes > 256000) throw Error("File exceeds the 256 KB text limit.");
   const body = await git(t.root, ["cat-file", "blob", oid]);
   if (/[\0\uFFFD]/.test(body))
-    throw Error("Only UTF-8 text files can be edited.");
+    throw Error("Only UTF-8 text files are supported.");
   return body;
 }
 export async function snapshot(t: Task, cwd = t.folder): Promise<Revision> {

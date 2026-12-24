@@ -4,7 +4,15 @@ import { randomUUID } from "node:crypto";
 import type { AgentProvider } from "./provider";
 import type { Action, Session, Snapshot } from "./shared";
 
-export type RecordData = Session & { continuation?: string; pending?: boolean };
+import { investigate, proposals, validateWork } from "./explore/agent";
+import { reader, type RepositoryContext } from "./explore/repository";
+import type { Owner, Work } from "./explore/types";
+
+export type RecordData = Session & {
+  continuation?: string;
+  pending?: boolean;
+  repository?: RepositoryContext;
+};
 export interface Journal {
   list(): RecordData[];
   save(record: RecordData): void;
@@ -15,6 +23,7 @@ export function describe(error: unknown) {
 export class Sessions {
   private running?: { id: string; control: AbortController };
   private login?: AbortController;
+  private saving = false;
   private records: RecordData[];
   constructor(
     private providers: AgentProvider[],
@@ -41,7 +50,7 @@ export class Sessions {
         .filter((s) =>
           providers.some((p) => p.id === s.provider && p.active === s.account),
         )
-        .map(({ continuation, pending, ...s }) => s),
+        .map(({ continuation, pending, repository, ...s }) => s),
     };
   }
   remoteStatus(): RemoteTask[] {
@@ -65,6 +74,159 @@ export class Sessions {
     this.login?.abort();
     this.running?.control.abort();
   }
+  private access(owner: Owner) {
+    const provider = this.providers.find((p) => p.info().id === owner.provider);
+    const info = provider?.info();
+    if (
+      !provider ||
+      !info?.active ||
+      info.active !== owner.account ||
+      !info.capabilities.readOnly
+    )
+      throw Error("Connect the original agent account.");
+    if (this.running || this.login || this.saving)
+      throw Error("Finish the current operation first.");
+    const record = this.records.find(
+      (s) =>
+        s.id === owner.session &&
+        s.provider === owner.provider &&
+        s.account === owner.account,
+    );
+    if (owner.session && !record)
+      throw Error("Session unavailable for this account.");
+    return { provider, record };
+  }
+  context(owner: Owner) {
+    return this.access(owner).record?.repository;
+  }
+  bind(owner: Owner, repository: RepositoryContext) {
+    const { record } = this.access(owner);
+    if (
+      record?.repository &&
+      record.repository.identity !== repository.identity
+    )
+      throw Error("Use a new session for another repository.");
+    // Attaching a repository to ordinary chat keeps that discussion available.
+    // Later selection changes must never carry over text from an earlier snapshot.
+    const boundMessages =
+      record && !record.repository
+        ? record.messages.map((m) => ({
+            ...m,
+            version: repository.info.version,
+          }))
+        : record?.messages;
+    const next: RecordData = {
+      ...(record ?? {
+        id: randomUUID(),
+        provider: owner.provider,
+        account: owner.account,
+        model: owner.model,
+        title: repository.info.name,
+      }),
+      messages: boundMessages ?? [],
+      updated: Date.now(),
+      context: repository.info,
+      repository,
+      continuation: undefined,
+    };
+    // Old answers keep their own evidence. Never resume a model thread with a different selection.
+    this.db.save(next);
+    this.records = [next, ...this.records.filter((s) => s.id !== next.id)];
+    this.notify();
+    return next.id;
+  }
+  async propose(owner: Owner, indices: number[], instruction: string) {
+    const { provider, record } = this.access(owner);
+    if (
+      !record?.context ||
+      !provider.info().models.some((m) => m.id === owner.model)
+    )
+      throw Error("Select a repository and model.");
+    if (
+      !Array.isArray(indices) ||
+      !indices.length ||
+      indices.length > 12 ||
+      new Set(indices).size !== indices.length ||
+      typeof instruction !== "string" ||
+      instruction.length > 2000
+    )
+      throw Error("Choose up to 12 messages and a short instruction.");
+    const messages = indices.map((i) => {
+      const m = record.messages[i];
+      if (!Number.isInteger(i) || !m || m.role === "notice")
+        throw Error("Choose messages from this conversation.");
+      return m;
+    });
+    const control = new AbortController();
+    this.running = { id: record.id, control };
+    this.notify();
+    try {
+      const items = await proposals(
+        { ...owner, provider, signal: control.signal },
+        messages,
+        instruction,
+      );
+      const batch = {
+        items,
+        messages: indices,
+        version: record.context.version,
+      };
+      this.db.save({ ...record, batch });
+      record.batch = batch;
+    } finally {
+      this.running = undefined;
+      this.notify();
+    }
+  }
+  async keep(
+    owner: Owner,
+    item: Work,
+    save: (s: RecordData, item: Work) => Promise<void>,
+  ) {
+    const { record } = this.access(owner);
+    const batch = record?.batch;
+    const original = batch?.items.find((w) => w.id === item.id);
+    if (
+      !record?.repository ||
+      !original ||
+      !batch ||
+      batch.version !== record.context?.version
+    )
+      throw Error(
+        "The repository or proposals changed. Generate a fresh preview.",
+      );
+    if (original.saved) return;
+    const edited = validateWork(item, original.id);
+    this.saving = true;
+    try {
+      await save(record, edited);
+      // Keep tracker content behind the issue desk's access checks.
+      const saved =
+        edited.kind === "local"
+          ? edited
+          : {
+              id: edited.id,
+              kind: edited.kind,
+              title:
+                edited.kind === "github"
+                  ? "GitHub issue draft"
+                  : "Linear issue draft",
+              goal: "",
+              criteria: "",
+            };
+      const updated = {
+        ...batch,
+        items: batch.items.map((w) =>
+          w === original ? { ...saved, saved: true } : w,
+        ),
+      };
+      this.db.save({ ...record, batch: updated });
+      record.batch = updated;
+      this.notify();
+    } finally {
+      this.saving = false;
+    }
+  }
   async act(a: Action) {
     if (a.type === "get" || a.type === "attach") return;
     if (a.type === "stop") {
@@ -80,7 +242,7 @@ export class Sessions {
     if (!p) throw Error("Unknown provider");
     if (a.type === "usage") return p.manageUsage();
     if (a.type === "welcome") return p.dismissWelcome();
-    if (this.running || this.login)
+    if (this.running || this.login || this.saving)
       throw Error("Finish the current operation first.");
     if (a.type === "login") {
       this.login = new AbortController();
@@ -118,15 +280,19 @@ export class Sessions {
       throw Error("Session unavailable for this account.");
     if (previous?.continuation && !capabilities.resume)
       throw Error("This provider cannot resume sessions.");
-    const s: RecordData = previous ?? {
-      id: randomUUID(),
-      account: active,
-      provider: a.provider,
-      title: a.text.trim().replace(/\s+/g, " ").slice(0, 72),
-      messages: [],
-      updated: 0,
-      model: a.model,
-    };
+    const s: RecordData = previous
+      ? { ...previous, messages: [...previous.messages] }
+      : {
+          id: randomUUID(),
+          account: active,
+          provider: a.provider,
+          title: a.text.trim().replace(/\s+/g, " ").slice(0, 72),
+          messages: [],
+          updated: 0,
+          model: a.model,
+        };
+    if (!s.messages.length)
+      s.title = a.text.trim().replace(/\s+/g, " ").slice(0, 72);
     s.model = a.model;
     s.updated = Date.now();
     s.pending = true;
@@ -134,9 +300,10 @@ export class Sessions {
       role: "user",
       text: a.text,
       files: a.files.map((f) => f.name),
+      version: s.context?.version,
     });
-    this.records = [s, ...this.records.filter((r) => r !== s)];
     this.db.save(s);
+    this.records = [s, ...this.records.filter((r) => r.id !== s.id)];
     const control = new AbortController();
     this.running = { id: s.id, control };
     void this.execute(p, s, a, control.signal);
@@ -149,6 +316,22 @@ export class Sessions {
   ) {
     const reply = { role: "assistant" as const, text: "" };
     try {
+      if (s.repository) {
+        const repo = await reader(s.repository);
+        const message = await investigate(
+          { provider: p, model: s.model, account: s.account, signal },
+          repo,
+          s.repository.info,
+          s.messages.filter((m) => m.version === s.context?.version),
+          a.files,
+          (progress) => {
+            s.progress = progress;
+            this.notify();
+          },
+        );
+        s.messages.push({ ...message, version: s.context?.version });
+        return;
+      }
       await p.run({
         text: a.text,
         files: a.files,
@@ -173,6 +356,7 @@ export class Sessions {
         text: signal.aborted ? "Response stopped." : describe(e),
       });
     } finally {
+      delete s.progress;
       s.pending = false;
       this.running = undefined;
       this.db.save(s);

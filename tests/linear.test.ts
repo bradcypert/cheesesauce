@@ -387,3 +387,42 @@ test("workspace discovery uses viewer assignments and explicit Linear review not
   assert.equal(requests.items[0].url, "https://linear.app/sample/inbox");
   assert.ok(calls.every((c) => c.query.startsWith("query ")));
 });
+
+test("discussion drafts verify Linear team access, stay local and reopen without changing the destination during save", async () => {
+  const { desk, state, calls, replies } = fixture();
+  const scope = await desk.handle("destination", {
+    provider: "linear",
+    project: "ENG",
+  });
+  const id = randomUUID(),
+    source = { session: randomUUID(), message: 3 };
+  const save = () =>
+    desk.saveFromSession(
+      id,
+      scope,
+      { title: "Exercise startup", body: "Check a restart" },
+      source,
+    );
+  await save();
+  await save();
+  assert.equal(state().drafts.length, 1);
+  assert.equal(state().scope, undefined);
+  assert.equal(
+    (await desk.handle("locate", { id, session: source.session })).drafts[0]
+      .fields.title,
+    "Exercise startup",
+  );
+  replies[operations.teams] = {
+    teams: conn([{ ...team, visibility: "private" }]),
+  };
+  await assert.rejects(save(), /destination/);
+  await assert.rejects(
+    desk.handle("locate", { id, session: source.session }),
+    /project/,
+  );
+  assert.ok(
+    calls.every((c) =>
+      [operations.viewer, operations.teams].some((query) => query === c.query),
+    ),
+  );
+});

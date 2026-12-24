@@ -1,3 +1,4 @@
+import { RepositoryBar, Sources } from "./explore/view";
 import { reviewKey } from "./workspace/model";
 import { PhoneControl } from "./phone/view";
 import { Home, Switcher, WorkspaceNav } from "./workspace/view";
@@ -71,6 +72,7 @@ function App() {
   const [issues, activate] = useState(false);
   const [intent, request] = useState<Intent>();
   const [highlight, mark] = useState<Source>();
+  const [draftRefresh, refreshDrafts] = useState(0);
   const [records, track] = useState<Draft[]>([]);
   const saved = useRef(
     new Map<string, { draft: string; files: Attachment[] }>(),
@@ -722,7 +724,11 @@ function App() {
           </span>
           <span
             className="secure"
-            title="Only text and files you send are provided as context."
+            title={
+              selectedSession?.context
+                ? "The agent can request eligible text from your selected snapshot."
+                : "Only text and files you send are provided as context."
+            }
           >
             <LockKeyhole />
             Read-only files
@@ -800,6 +806,7 @@ function App() {
                       >
                         {m.text}
                       </Markdown>
+                      {m.evidence && <Sources evidence={m.evidence} />}
                     </>
                   ) : (
                     <>
@@ -812,6 +819,23 @@ function App() {
                       {m.text}
                     </>
                   )}
+                  {tasks.list
+                    .filter(
+                      (t) =>
+                        t.sourceSession?.session === selectedSession.id &&
+                        t.sourceSession.message === i,
+                    )
+                    .map((t) => (
+                      <button
+                        className="x-task"
+                        key={t.id}
+                        onClick={() => openTask(t.id)}
+                      >
+                        <ListChecks />
+                        {t.issue.title}
+                        <ArrowUpRight />
+                      </button>
+                    ))}
                   <div className="i-links">
                     {m.role === "user" && (
                       <button
@@ -849,7 +873,8 @@ function App() {
               ))}
               {state.running === selectedSession.id && (
                 <div className="thinking">
-                  <LoaderCircle className="spin" /> {provider.name} is working…
+                  <LoaderCircle className="spin" />{" "}
+                  {selectedSession.progress ?? provider.name + " is working…"}
                 </div>
               )}
             </section>
@@ -883,6 +908,45 @@ function App() {
               </div>
             )}
             <div className="composer">
+              {active && model && (
+                <RepositoryBar
+                  key={JSON.stringify([owner, selected])}
+                  owner={{
+                    ...owner,
+                    session: selectedSession?.id,
+                    model: model.id,
+                  }}
+                  session={selectedSession}
+                  locked={locked}
+                  bound={async (id) => {
+                    const result = await window.desktop.invoke({ type: "get" });
+                    if (!result.state.sessions.some((s) => s.id === id))
+                      throw Error("The session is unavailable.");
+                    set(result.state);
+                    if (!selected) {
+                      book.removeItem("compose:");
+                      saved.current.delete("");
+                    }
+                    select(id);
+                    ws.worked("session:" + id);
+                    requestAnimationFrame(() => box.current?.focus());
+                  }}
+                  refresh={async (drafts) => {
+                    if (drafts) refreshDrafts((n) => n + 1);
+                    set((await window.desktop.invoke({ type: "get" })).state);
+                    await tasks.act({ type: "list" });
+                    ws.invalidate();
+                  }}
+                  openTask={openTask}
+                  openDraft={async (id) => {
+                    const dest = await window.desktop.issues("locate", {
+                      session: selectedSession!.id,
+                      id,
+                    });
+                    request({ type: "drafts", draftId: id, destination: dest });
+                  }}
+                />
+              )}
               {!!files.length && (
                 <div className="files">
                   {files.map((f, i) => (
@@ -919,9 +983,11 @@ function App() {
                   }
                 }}
                 placeholder={
-                  selectedSession
-                    ? "Ask a follow-up…"
-                    : "Ask a question, paste code, or attach a file…"
+                  selectedSession?.context && !selectedSession.messages.length
+                    ? "Ask how this repository works…"
+                    : selectedSession
+                      ? "Ask a follow-up…"
+                      : "Ask a question, paste code, or attach a file…"
                 }
                 rows={selectedSession ? 2 : 3}
               />
@@ -1118,7 +1184,17 @@ function App() {
       )}
       {task?.phase === "review" && task.revision ? (
         <Review
-          related={<Related tasks={tasks} />}
+          related={
+            <>
+              {task.sourceSession && (
+                <button onClick={() => origin(task.sourceSession!)}>
+                  <MessageSquare />
+                  Source session
+                </button>
+              )}
+              <Related tasks={tasks} />
+            </>
+          }
           book={book}
           report={report}
           key={reviewKey(task)}
@@ -1171,7 +1247,17 @@ function App() {
       ) : (
         task && (
           <TaskView
-            related={<Related tasks={tasks} />}
+            related={
+              <>
+                {task.sourceSession && (
+                  <button onClick={() => origin(task.sourceSession!)}>
+                    <MessageSquare />
+                    Source session
+                  </button>
+                )}
+                <Related tasks={tasks} />
+              </>
+            }
             key={task.id}
             task={task}
             book={book}
@@ -1184,6 +1270,7 @@ function App() {
         )
       )}
       <IssueWorkspace
+        draftRefresh={draftRefresh}
         fromHome={returnHome.current}
         unavailable={() => {
           showHome();

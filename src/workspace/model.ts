@@ -181,6 +181,18 @@ export function taskItem(t: Task): Item {
       "Inspect result",
       t.phase === "review",
     );
+  if (
+    t.sourceSession &&
+    t.phase === "draft" &&
+    !t.version &&
+    !t.messages.length
+  )
+    return {
+      ...item,
+      group: "Recent",
+      reason: "Saved from a conversation",
+      action: "Draft plan",
+    };
   if (t.phase === "draft")
     return decision(
       3,
@@ -227,8 +239,8 @@ export function localItems(
     ...sessions.map((s): Item => ({
       id: "session:" + s.id,
       title: s.title,
-      project: "Sessions",
-      projectId: "sessions",
+      project: s.context?.name ?? "Sessions",
+      projectId: s.context ? "repository:" + s.context.name : "sessions",
       updated: s.updated,
       reason: s.id === running ? "Agent responding" : "Conversation",
       group: s.id === running ? "Running" : "Recent",

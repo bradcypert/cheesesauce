@@ -23,6 +23,7 @@ export function matchesPull(t: Task) {
   );
 }
 export function taskStatus(t: Task) {
+  if (t.sourceSession && t.phase === "draft" && !t.version) return "Unplanned";
   if (t.phase !== "review") return phaseName[t.phase];
   const d = t.delivery;
   if (d?.lifecycle)

@@ -6,9 +6,19 @@ Cheesesauce is a desktop workspace for software development. You can discuss cod
 
 Open Cheesesauce, choose **Continue with ChatGPT**, and allow plan usage in your system browser. Pick a model from your account, attach a small source file, and ask about it. Enter submits a message. Shift+Enter adds a line. Use the square stop button to interrupt a response. Reopen a session from the sidebar to continue it.
 
-Ordinary chat sends prompts and selected text files to OpenAI. It accepts up to six UTF-8 files totaling 128 KB per turn. Attach only content you intend to share. A file is sent as text, so questions about later edits require attaching the updated file. Chat runs in an empty directory with read-only permissions and shell execution disabled. Choose **New local task** or **Plan issue** to work with a repository.
+Ordinary chat sends prompts and selected text files to OpenAI. It accepts up to six UTF-8 files totaling 128 KB per turn. Attach only content you intend to share. A file is sent as text, so questions about later edits require attaching the updated file. Chat runs in an empty directory with read-only permissions and shell execution disabled. Choose **Add repository** for code questions, **New local task** or **Plan issue** for implementation.
 
 Manage accounts and plan usage from **Connection settings**. OpenAI determines eligibility, limits, and model access. There is no fallback to API-key billing. The subscription connection follows OpenAI’s [local application sign-in flow](https://developers.openai.com/siwc/token-sharing-open-source) and [Codex integration](https://developers.openai.com/siwc/token-sharing-open-source/codex-app-server). Check [preview limitations](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations) before changing distribution or enabling additional tools.
+
+## Ask a repository
+
+1. Choose **Add repository** in chat and select a trusted local Git checkout. Pick a branch or enter a commit ID. **Use commit only** keeps all working changes out. At the checked-out commit you can expand changed files, check individual files and choose **Use selected edits**. This includes the previewed working copy of each whole file, including staged and unstaged changes together.
+2. Ask a question. The desktop sends your question, recent messages for this snapshot, eligible file names, search matches and requested text excerpts to the selected agent. A single investigation can use several model requests. The agent can search and read, with no commands, tests or code changes. Expand **files read** to see which files supplied text. Click a reference to inspect the cited lines. A verified location tells you what the agent saw. You still need to assess its interpretation.
+3. Follow-ups use the same snapshot even if the branch or working files change. Open the repository name above the message box to review a new selection. Applying it starts fresh code context and leaves earlier messages and citations intact. Start a new session to switch repositories.
+4. Choose **Turn into work** and select up to 12 messages. Preview, edit and check the local tasks, GitHub drafts or Linear drafts you want. Choose the repository or team for each issue. **Save selected** keeps the items on this device. You can retry failed items individually. **Source session** returns to the discussion.
+5. Open a saved task from the preview or Home and choose **Draft plan** when ready. Planning uses the saved commit and excludes local edits. Confirm the starting point if the checkout changed or edits were selected. Review each issue draft in Issues before publishing. Check the text for private information.
+
+The picker previews up to 100 changed files totaling 2 MB. Selected edits must fit within 512 KB. Text reads are limited to 256 KB per file. Common credential paths, symlinks and binary content are excluded. File restrictions cannot detect secrets embedded in ordinary source files. Choose only repositories and edits you can share with your agent.
 
 ## Pick up work across projects
 
@@ -169,6 +179,8 @@ The packaged issue workflow uses simulated GitHub and Linear services. The [phon
 The Electron main process owns account credentials, the SQLite journal, file selection, and child processes. The sandboxed UI uses the narrow bridge in [preload](src/preload.ts). OAuth uses the system browser, a loopback callback with state and PKCE, and signed identity verification. The app requests the account’s model list and starts a fresh Codex process for each turn. It resumes the saved thread and refreshes expiring tokens in the main process.
 
 Electron’s per-user application data directory contains `desktop.sqlite` and a private `codex` directory. Credentials are encrypted through the OS keychain when available. Without secure storage, tokens remain in memory and you will need to sign in again after quitting. Conversation history, account labels, and the Codex record of submitted text are local data and are not encrypted by Cheesesauce. Signing out disconnects the account and keeps local history.
+
+Repository sessions retain the checkout path, commit, selected file contents, cited excerpts and work proposals locally without encryption. A missing checkout blocks new code questions but saved excerpts remain readable. The source link on a task or issue draft stays on this desktop.
 
 Workspace navigation, local acknowledgements, search filters and unfinished text are stored in the same unencrypted database, separated by agent provider and account. Avoid pasting secrets into drafts.
 

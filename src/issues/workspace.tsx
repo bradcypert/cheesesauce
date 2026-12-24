@@ -71,6 +71,7 @@ export type Intent = {
 type Tab = "Inbox" | "Drafts" | "Activity";
 type Editing = { proposal: Proposal; draft?: Draft; seed?: string };
 type Props = {
+  draftRefresh: number;
   fromHome: boolean;
   unavailable: () => void;
   invalidate: () => void;
@@ -108,6 +109,7 @@ function Destination({ scope }: { scope: Scope }) {
 }
 
 export function IssueWorkspace({
+  draftRefresh,
   book,
   fromHome,
   unavailable,
@@ -321,6 +323,7 @@ export function IssueWorkspace({
     return () => clearTimeout(id);
   }, [toast]);
   const scopeKey = JSON.stringify(scope);
+  const syncedDrafts = useRef(0);
   // The active CLI account can change while the desktop is in the background.
   useLayoutEffect(() => {
     if (!scope) return;
@@ -330,7 +333,13 @@ export function IssueWorkspace({
       const next = await call("state", undefined).catch(() => undefined);
       if (!current) return;
       setCheckingAccess(false);
-      if (sameScope(scope, next?.scope)) return;
+      if (next && sameScope(scope, next.scope)) {
+        if (draftRefresh !== syncedDrafts.current) {
+          syncedDrafts.current = draftRefresh;
+          trigger(next);
+        }
+        return;
+      }
       invalidate();
       trigger({ providers: state.providers, drafts: [] });
       warn(
@@ -339,13 +348,14 @@ export function IssueWorkspace({
     };
     const focusWindow = () => void verify();
     window.addEventListener("focus", focusWindow);
-    if (active && tab !== "Inbox") void verify();
+    if (draftRefresh !== syncedDrafts.current || (active && tab !== "Inbox"))
+      void verify();
     return () => {
       current = false;
       setCheckingAccess(false);
       window.removeEventListener("focus", focusWindow);
     };
-  }, [scopeKey, active, tab]);
+  }, [scopeKey, active, tab, draftRefresh]);
   useEffect(() => {
     if (active && scope) {
       book.put("issueScope", scope);

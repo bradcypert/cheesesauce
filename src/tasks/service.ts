@@ -6,6 +6,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import type { AgentProvider } from "../provider";
 import { sameScope, type Issue, type Scope } from "../issues/types";
+import { verifyRepository } from "../explore/repository";
 import { describe } from "../session";
 import { beginRun, executeRun, options, steer } from "./run";
 import { NpmToolchain, type Toolchain } from "./toolchains";
@@ -254,133 +255,206 @@ export class Tasks {
       t.error = [t.error, describe(e)].filter(Boolean).join("\n").slice(-2000);
     }
   }
+  async defer(
+    id: string,
+    root: string,
+    base: Task["base"],
+    owner: { account: string; provider: string; model: string },
+    title: string,
+    body: string,
+    link: NonNullable<Task["sourceSession"]>,
+  ) {
+    if (
+      !this.agents.some(
+        (p) =>
+          p.info().id === owner.provider && p.info().active === owner.account,
+      )
+    )
+      throw Error("Reconnect the original agent account.");
+    if (
+      this.list().some(
+        (t) => t.id === id && t.sourceSession?.session === link.session,
+      )
+    )
+      return;
+    const ticket = randomUUID();
+    await this.create(
+      {
+        type: "local",
+        provider: owner.provider,
+        model: owner.model,
+        base,
+        ticket,
+        title,
+        body,
+        instruction: "",
+      },
+      { root, branches: [base], ticket, dirty: false },
+      { id, link },
+    );
+  }
+  private async create(
+    a: Extract<TaskAction, { type: "start" | "local" | "import" }>,
+    repo?: Repository,
+    source?: { id: string; link: NonNullable<Task["sourceSession"]> },
+  ): Promise<Result> {
+    const base = repo?.branches.find(
+      (b) => b.name === a.base.name && b.sha === a.base.sha,
+    );
+    if (!repo || repo.ticket !== a.ticket || !base)
+      throw Error("Choose the starting repository and branch again.");
+    const account = this.agents
+      .find((p) => p.info().id === a.provider)
+      ?.info().active;
+    if (!account) throw Error("Connect an agent first.");
+    if (
+      a.type === "local" &&
+      (typeof a.title !== "string" ||
+        !a.title.trim() ||
+        a.title.length > 256 ||
+        typeof a.body !== "string" ||
+        a.body.length > 65536)
+    )
+      throw Error("Enter a task title and keep the description under 64 KB.");
+    const parentId = a.type === "local" ? a.parentId : undefined;
+    if (
+      parentId !== undefined &&
+      !this.list().some(
+        (p) =>
+          p.id === parentId &&
+          p.provider === a.provider &&
+          p.account === account &&
+          p.root === repo.root,
+      )
+    )
+      throw Error(
+        "Select the original task account and repository for a follow-up.",
+      );
+    const id = source?.id ?? randomUUID();
+    const issue: Issue =
+      a.type === "start"
+        ? await this.issue(a.scope, a.key)
+        : {
+            id,
+            key: id,
+            display: "Local",
+            title:
+              a.type === "local"
+                ? a.title.trim()
+                : "Review changes in " + path.basename(repo.root),
+            body:
+              a.type === "local"
+                ? a.body.trim()
+                : "Isolated copy of the local diff against " + base.name + ".",
+            state: "open",
+            labels: [],
+            assignees: [],
+            author: "you",
+            comments: 0,
+            updated: new Date().toISOString(),
+            version: base.sha,
+            url: "",
+          };
+    const t: Task = {
+      id,
+      issue,
+      parentId,
+      local: a.type !== "start",
+      scope:
+        a.type === "start"
+          ? a.scope
+          : {
+              provider: "local",
+              user: { id: account, name: "you" },
+              project: {
+                id: repo.root,
+                name: path.basename(repo.root),
+                private: true,
+              },
+            },
+      root: repo.root,
+      base,
+      provider: a.provider,
+      model: a.model,
+      account,
+      branch: "cheesesauce/" + id.slice(0, 12),
+      folder: path.join(this.root, id),
+      phase: "draft",
+      version: 0,
+      plan: { body: "", files: [], checks: [] },
+      events: [],
+      messages: [],
+      checks: [],
+      updated: Date.now(),
+    };
+    if (source) {
+      t.sourceSession = source.link;
+      this.store.save(t);
+      this.tasks.unshift(t);
+      this.notify();
+      return { tasks: this.list(), id };
+    }
+    this.agent(t);
+    if (a.type === "import") {
+      const config = validate({
+        body: "Address selected feedback in the imported files. Preserve unrelated changes.",
+        files: [],
+        checks: a.checks,
+      });
+      t.revision = await importWorkspace(t);
+      const files = parsePatch(t.revision.patch)
+        .map((f) => f.path)
+        .filter(permitted);
+      t.plan = { ...config, files: [...new Set(files)] };
+      t.phase = "review";
+      t.version = 1;
+      t.approved = 1;
+      t.review = emptyReview();
+      this.tasks.unshift(t);
+      this.persist(t);
+      return { tasks: this.list(), id };
+    }
+    this.begin(t, false, {
+      instruction:
+        a.instruction ||
+        "Inspect the repository and propose a plan for this task.",
+    });
+    return { tasks: this.list(), id };
+  }
   async handle(
     a: TaskAction,
     open?: (folder: string) => Promise<string>,
   ): Promise<Result> {
     if (a.type === "start" || a.type === "import" || a.type === "local") {
-      const repo = this.chosen;
-      const base = repo?.branches.find(
-        (b) => b.name === a.base.name && b.sha === a.base.sha,
-      );
-      if (!repo || repo.ticket !== a.ticket || !base)
-        throw Error("Choose the starting repository and branch again.");
-      const account = this.agents
-        .find((p) => p.info().id === a.provider)
-        ?.info().active;
-      if (!account) throw Error("Connect an agent first.");
-      if (
-        a.type === "local" &&
-        (typeof a.title !== "string" ||
-          !a.title.trim() ||
-          a.title.length > 256 ||
-          typeof a.body !== "string" ||
-          a.body.length > 65536)
-      )
-        throw Error("Enter a task title and keep the description under 64 KB.");
-      const parentId = a.type === "local" ? a.parentId : undefined;
-      if (
-        parentId !== undefined &&
-        !this.list().some(
-          (p) =>
-            p.id === parentId &&
-            p.provider === a.provider &&
-            p.account === account &&
-            p.root === repo.root,
-        )
-      )
-        throw Error(
-          "Select the original task account and repository for a follow-up.",
-        );
-      const id = randomUUID();
-      const issue: Issue =
-        a.type === "start"
-          ? await this.issue(a.scope, a.key)
-          : {
-              id,
-              key: id,
-              display: "Local",
-              title:
-                a.type === "local"
-                  ? a.title.trim()
-                  : "Review changes in " + path.basename(repo.root),
-              body:
-                a.type === "local"
-                  ? a.body.trim()
-                  : "Isolated copy of the local diff against " +
-                    base.name +
-                    ".",
-              state: "open",
-              labels: [],
-              assignees: [],
-              author: "you",
-              comments: 0,
-              updated: new Date().toISOString(),
-              version: base.sha,
-              url: "",
-            };
-      const t: Task = {
-        id,
-        issue,
-        parentId,
-        local: a.type !== "start",
-        scope:
-          a.type === "start"
-            ? a.scope
-            : {
-                provider: "local",
-                user: { id: account, name: "you" },
-                project: {
-                  id: repo.root,
-                  name: path.basename(repo.root),
-                  private: true,
-                },
-              },
-        root: repo.root,
-        base,
-        provider: a.provider,
-        model: a.model,
-        account,
-        branch: "cheesesauce/" + id.slice(0, 12),
-        folder: path.join(this.root, id),
-        phase: "draft",
-        version: 0,
-        plan: { body: "", files: [], checks: [] },
-        events: [],
-        messages: [],
-        checks: [],
-        updated: Date.now(),
-      };
-      this.agent(t);
-      if (a.type === "import") {
-        const config = validate({
-          body: "Address selected feedback in the imported files. Preserve unrelated changes.",
-          files: [],
-          checks: a.checks,
-        });
-        t.revision = await importWorkspace(t);
-        const files = parsePatch(t.revision.patch)
-          .map((f) => f.path)
-          .filter(permitted);
-        t.plan = { ...config, files: [...new Set(files)] };
-        t.phase = "review";
-        t.version = 1;
-        t.approved = 1;
-        t.review = emptyReview();
-        this.tasks.unshift(t);
-        this.persist(t);
-        return { tasks: this.list(), id };
-      }
-      this.begin(t, false, {
-        instruction:
-          a.instruction ||
-          "Inspect the repository and propose a plan for this task.",
-      });
-      return { tasks: this.list(), id };
+      return this.create(a, this.chosen);
     }
     if (!("id" in a)) return { tasks: this.list() };
     const t = this.list().find((t) => t.id === a.id);
     if (!t) throw Error("This task is unavailable for the current account.");
+    if (
+      t.sourceSession &&
+      (a.type === "checkBase" || a.type === "discuss" || a.type === "approve")
+    ) {
+      await verifyRepository({
+        root: t.root,
+        info: t,
+        identity: t.sourceSession.identity,
+      });
+      if (!t.version || a.type === "checkBase") {
+        const tip = (
+          await git(t.root, ["rev-parse", "--verify", "HEAD"])
+        ).trim();
+        if (a.type === "checkBase") return { tasks: this.list(), tip };
+        if (
+          (tip !== t.base.sha || t.sourceSession.edits) &&
+          a.confirmedBase !== tip
+        )
+          throw Error(
+            "Check the current commit and confirm the starting point again.",
+          );
+      }
+      if (!this.list().includes(t)) throw Error("The task changed. Reopen it.");
+    }
     if (
       a.type === "pause" ||
       a.type === "resume" ||

@@ -20,6 +20,8 @@ export type Message = {
   role: "user" | "assistant" | "notice";
   text: string;
   files?: string[];
+  evidence?: import("./explore/types").Evidence;
+  version?: string;
 };
 export type Session = {
   id: string;
@@ -28,6 +30,9 @@ export type Session = {
   title: string;
   model: string;
   messages: Message[];
+  context?: import("./explore/types").Context;
+  batch?: import("./explore/types").Batch;
+  progress?: string;
   updated: number;
 };
 export type Snapshot = {
@@ -51,6 +56,7 @@ export type Action =
       files: Attachment[];
     };
 export type Bridge = {
+  explore: import("./explore/types").ExploreBridge;
   workspace: import("./workspace/model").WorkspaceBridge;
   phone: (
     a: import("./phone/types").PhoneAction,

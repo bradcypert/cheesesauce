@@ -103,6 +103,12 @@ export type Task = {
   delivery?: import("../delivery/types").Delivery;
   local?: boolean;
   parentId?: string;
+  sourceSession?: {
+    session: string;
+    message: number;
+    edits: number;
+    identity: string;
+  };
   links?: TaskLink[];
   changed?: boolean;
   summary?: string;
@@ -123,6 +129,7 @@ export type TaskAction =
       checks: string[];
       base: Branch;
     }
+  | { type: "checkBase"; id: string }
   | { type: "followUpBase"; id: string }
   | { type: "list" | "choose" }
   | {
@@ -144,6 +151,7 @@ export type TaskAction =
     })
   | {
       type: "discuss" | "save" | "approve";
+      confirmedBase?: string;
       options?: RunOptions;
       id: string;
       version: number;
@@ -166,6 +174,7 @@ export type TaskAction =
     }
   | { type: "stop" | "refresh" | "open"; id: string };
 export type Result = {
+  tip?: string;
   preview?: import("../delivery/types").Preview;
   tasks: Task[];
   repository?: Repository;

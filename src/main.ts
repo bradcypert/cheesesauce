@@ -1,4 +1,10 @@
 import { app, BrowserWindow, dialog, ipcMain, shell, Menu } from "electron";
+import { RepositoryPicker, verifyRepository } from "./explore/repository";
+import type {
+  Owner,
+  Request as ExploreRequest,
+  Result as ExploreResult,
+} from "./explore/types";
 import { PlanOffers } from "./phone/offers";
 import { PhoneServer } from "./phone/server";
 import path from "node:path";
@@ -216,6 +222,95 @@ async function start() {
       return { error: describe(error) };
     }
   });
+  const picker = new RepositoryPicker();
+  ipcMain.handle(
+    "explore",
+    async (e, owner: Owner, request: ExploreRequest) => {
+      const w = trust(e);
+      try {
+        const prior = sessions.context(owner);
+        const value: ExploreResult = {};
+        switch (request.type) {
+          case "choose": {
+            let root = prior?.root;
+            if (!root) {
+              const result = await dialog.showOpenDialog(w, {
+                title: "Choose a trusted Git repository to explore",
+                properties: ["openDirectory"],
+              });
+              if (result.canceled) return { value };
+              root = result.filePaths[0];
+            }
+            value.preview = await picker.choose(owner, root, prior);
+            break;
+          }
+          case "preview":
+            value.preview = await picker.preview(
+              owner,
+              request.ticket,
+              request.ref,
+            );
+            break;
+          case "bind": {
+            const context = picker.take(owner, request.ticket, request.paths);
+            await verifyRepository(context);
+            value.session = sessions.bind(owner, context);
+            break;
+          }
+          case "propose":
+            await sessions.propose(
+              owner,
+              request.messages,
+              request.instruction,
+            );
+            break;
+          case "keep":
+            await sessions.keep(owner, request.item, async (record, item) => {
+              const source = {
+                session: record.id,
+                message: record.batch!.messages.at(-1)!,
+              };
+              const body =
+                item.goal + "\n\n## Acceptance criteria\n\n" + item.criteria;
+              if (item.kind === "local") {
+                const context = record.repository!;
+                await verifyRepository(context);
+                await tasks.defer(
+                  item.id,
+                  context.root,
+                  context.info.base,
+                  owner,
+                  item.title,
+                  body,
+                  {
+                    ...source,
+                    edits: context.files.length,
+                    identity: context.identity,
+                  },
+                );
+              } else {
+                if (request.scope?.provider !== item.kind)
+                  throw Error("Choose the issue destination.");
+                await desk.saveFromSession(
+                  item.id,
+                  request.scope,
+                  { title: item.title, body },
+                  source,
+                );
+                discovery.invalidate();
+              }
+            });
+            break;
+          default:
+            throw Error("Unknown repository action.");
+        }
+        if (!authorized(owner)) throw Error("Account changed.");
+        return { value };
+      } catch (e) {
+        return { error: describe(e) };
+      }
+    },
+  );
   ipcMain.handle("task", async (e, a) => {
     const w = trust(e);
     try {

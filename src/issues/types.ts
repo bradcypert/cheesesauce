@@ -96,6 +96,8 @@ export type DeskState = {
 };
 export type Requests = {
   state: [undefined, DeskState];
+  locate: [{ session: string; id: string }, DeskState];
+  destination: [{ provider: string; project: string }, Scope];
   configure: [{ provider: string; key: string | null }, DeskState];
   projects: [
     { provider: string; cursor?: string },

@@ -358,6 +358,7 @@ export function TaskView({
   toggle,
   capture,
 }: Props) {
+  const [tip, confirmTip] = useState<string>();
   const [policy, configure] = useState<RunOptions>({ repairs: 0 });
   const key = "plan:" + t.id + ":" + t.version;
   const saved = book.get<LocalDraft | undefined>(key, undefined);
@@ -395,17 +396,36 @@ export function TaskView({
   }, [t.events.length, t.messages.length, t.phase]);
   async function run(
     type: "discuss" | "save" | "approve" | "open" | "stop" | "refresh",
+    confirmedBase?: string,
   ) {
     wait(true);
     warn("");
     try {
       if (type === "approve" || type === "save" || type === "discuss") {
+        if (
+          type === "discuss" &&
+          t.sourceSession &&
+          !t.version &&
+          !confirmedBase
+        ) {
+          const { tip } = await act({ type: "checkBase", id: t.id });
+          if (tip && (tip !== t.base.sha || t.sourceSession.edits)) {
+            confirmTip(tip);
+            return;
+          }
+        }
+        confirmTip(undefined);
         await act({
           type,
+          confirmedBase,
           id: t.id,
           version: t.version,
           plan,
-          instruction: text,
+          instruction:
+            text ||
+            (type === "discuss" && t.sourceSession && !t.version
+              ? "Inspect the pinned commit and draft an implementation plan for this task."
+              : ""),
           options: type === "approve" ? policy : undefined,
         });
         set(undefined);
@@ -497,7 +517,9 @@ export function TaskView({
             ) : (
               <ListChecks />
             )}
-            {phaseName[t.phase]}
+            {t.sourceSession && !t.version && !running
+              ? "Unplanned"
+              : phaseName[t.phase]}
           </span>
           <span title={t.root} className="t-branch">
             <GitBranch />
@@ -527,7 +549,10 @@ export function TaskView({
       <div className={"t-body" + (approved ? " executed" : "")}>
         <div className="t-talk">
           <div className="t-scroll" ref={log}>
-            <details className="t-source">
+            <details
+              className="t-source"
+              open={!!t.sourceSession && !t.version && !running}
+            >
               <summary>
                 {t.local ? (
                   "Task description"
@@ -706,25 +731,42 @@ export function TaskView({
                   </>
                 ) : (
                   <>
-                    <span>Local changes only</span>
+                    {t.sourceSession && !t.version ? (
+                      <span>
+                        Planning uses {t.base.sha.slice(0, 8)} only
+                        {t.sourceSession.edits ? " · local edits excluded" : ""}
+                      </span>
+                    ) : (
+                      <span>Local changes only</span>
+                    )}
                     <div className="spacer" />
-                    <button
-                      className="i-primary"
-                      disabled={
-                        running ||
-                        busy ||
-                        !t.version ||
-                        !plan.body.trim() ||
-                        !plan.files.length
-                      }
-                      onClick={() => {
-                        configure({ repairs: 0 });
-                        review(true);
-                      }}
-                    >
-                      <Play />
-                      Review & run
-                    </button>
+                    {t.sourceSession && !t.version ? (
+                      <button
+                        className="i-primary"
+                        disabled={busy || running}
+                        onClick={() => run("discuss")}
+                      >
+                        Draft plan
+                      </button>
+                    ) : (
+                      <button
+                        className="i-primary"
+                        disabled={
+                          running ||
+                          busy ||
+                          !t.version ||
+                          !plan.body.trim() ||
+                          !plan.files.length
+                        }
+                        onClick={() => {
+                          configure({ repairs: 0 });
+                          review(true);
+                        }}
+                      >
+                        <Play />
+                        Review & run
+                      </button>
+                    )}
                   </>
                 )}
               </div>
@@ -773,6 +815,34 @@ export function TaskView({
           )}
         </div>
       </div>
+      {tip && (
+        <Modal
+          narrow
+          title="Plan from the saved commit?"
+          close={() => confirmTip(undefined)}
+        >
+          <div className="i-pad">
+            {tip !== t.base.sha && (
+              <p>
+                The checkout is now at <code>{tip.slice(0, 10)}</code>. This
+                task still uses <code>{t.base.sha.slice(0, 10)}</code> from the
+                discussion.
+              </p>
+            )}
+            <p>
+              Planning and implementation start from committed code only. Local
+              edits from the discussion stay in your original checkout.
+            </p>
+            <div className="i-line">
+              <button onClick={() => confirmTip(undefined)}>Cancel</button>
+              <div className="spacer" />
+              <button className="i-primary" onClick={() => run("discuss", tip)}>
+                Plan from {t.base.sha.slice(0, 8)}
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
       {confirm && !approved && (
         <Modal
           title={"Approve plan v" + t.version}

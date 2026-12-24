@@ -1,0 +1,106 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdir, writeFile } from "node:fs/promises";
+import path from "node:path";
+
+export async function testExplore(app, win, requests) {
+  const root = await app.evaluate(({ app }) => app.getPath("userData"));
+  const dir = path.join(root, "sample-repo");
+  await mkdir(dir);
+  const git = (...args) =>
+    execFileSync(
+      "git",
+      [
+        "-c",
+        "core.autocrlf=false",
+        "-c",
+        "user.name=Example",
+        "-c",
+        "user.email=test@example.invalid",
+        ...args,
+      ],
+      { cwd: dir },
+    );
+  git("init", "-b", "main");
+  const write = (name, text) => writeFile(path.join(dir, name), text + "\n");
+  await write("calc.js", "export const step = 1;");
+  await write("config.js", "export const limit = 23;");
+  git("add", ".");
+  git("commit", "-m", "Base");
+  await write("calc.js", "export const step = 7;");
+  await write("config.js", "export const limit = 431;");
+  await app.evaluate(({ dialog }, dir) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [dir] });
+  }, dir);
+  const button = (name) =>
+    win.getByRole("button", { name, exact: typeof name === "string" });
+  await win.getByText("New session", { exact: false }).first().click();
+  await button("Add repository").click();
+  await button("Preview calc.js").click();
+  await win.getByRole("checkbox", { name: "calc.js" }).check();
+  await win.screenshot({
+    path: "release/repository-selection.png",
+    scale: "css",
+  });
+  await button("Use selected edits").click();
+  await button(/sample-repo main/).waitFor();
+  await write("calc.js", "export const step = 19;");
+  await win
+    .getByRole("textbox", { name: "Message", exact: true })
+    .fill("How does the counter work?");
+  await win.getByLabel("Send message").click();
+  await button(/calc.js · L1/).click({ timeout: 18000 });
+  const content = JSON.stringify(requests.at(-1).input);
+  assert.match(content, /step = 7/);
+  assert.match(content, /limit = 23/);
+  assert.doesNotMatch(content, /step = 19|limit = 431/);
+  await win.getByText(/step = 7/).waitFor();
+  await win.screenshot({ path: "release/repository.png", scale: "css" });
+  await button("Close panel").click();
+  await button(/config.js · L1/).click();
+  await win.getByText(/limit = 23/).waitFor();
+  await button("Close panel").click();
+  await button("Turn into work").click();
+  await button("Preview work").click();
+  await win.getByLabel("Keep Test the counter").check({ timeout: 15000 });
+  await win.getByLabel("Keep Document counter").check();
+  await win
+    .getByLabel("Title", { exact: true })
+    .nth(1)
+    .fill("Explain the default limit");
+  await button("Choose repository").click();
+  await win.getByText("northstar/orbit", { exact: true }).last().click();
+  const count = requests.length;
+  const writes = () => app.evaluate(() => globalThis.writes.length);
+  const baseline = await writes();
+  await win.screenshot({ path: "release/work-preview.png", scale: "css" });
+  await button("Save selected (2)").click();
+  await button("Open task").click();
+  await button("Draft plan").waitFor();
+  assert.equal(requests.length, count);
+  git("add", "calc.js");
+  git("commit", "-m", "Later revision");
+  await button("Draft plan").click();
+  await win.getByText(/checkout is now at/).waitFor();
+  assert.equal(requests.length, count);
+  await button(/Plan from [0-9a-f]/).click();
+  await win
+    .getByText("I checked the original counter.")
+    .waitFor({ timeout: 15000 });
+  assert.match(JSON.stringify(requests.at(-1).input), /step = 1;/);
+  assert.doesNotMatch(JSON.stringify(requests.at(-1).input), /step = (7|19);/);
+  await button("Source session").click();
+  await button("Turn into work").click();
+  await button("Open draft").click();
+  await win
+    .getByText("Explain the default limit", { exact: true })
+    .last()
+    .waitFor();
+  await win.getByText(/Include an example using the default limit/).waitFor();
+  assert.equal(await writes(), baseline);
+  await button("Source session").click();
+  await button("Turn into work").waitFor();
+  console.log(
+    "Repository snapshots, linked excerpts, mixed previews and local-only saves passed.",
+  );
+}

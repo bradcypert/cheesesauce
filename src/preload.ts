@@ -1,6 +1,11 @@
 import { contextBridge, ipcRenderer } from "electron";
 import type { Bridge, Snapshot } from "./shared";
 const api: Bridge = {
+  explore: (owner, request) =>
+    ipcRenderer.invoke("explore", owner, request).then((result) => {
+      if (result.error) throw Error(result.error);
+      return result.value;
+    }),
   workspace: {
     read: (owner) => ipcRenderer.sendSync("workspace-read", owner),
     save: (owner, key, value) =>

@@ -204,7 +204,9 @@ Use a disposable locked project and a simulated agent. Start with a missing depe
 | 5 · Deliver and follow up | Preview and explicitly approve commit, push, draft PR, and tracker updates. Bring CI failures and PR comments back into the task. Confirm retries cannot duplicate a PR or comment. |
 | 6 · Extend the lifecycle | Link merge and release status to the task. Turn regressions into linked follow-up work. Add paired web or mobile control, starting with status and interruption, then scoped approvals. |
 | 7 · Guided coding runs | Prepare an isolated worktree, repair a failed check within the approved budget, apply developer guidance and stop for review. Preserve evidence through cancellation and restart. |
-| 8 · Daily workspace (proposed) | Reopen an unfinished review after restart. Jump to Home, discover assignments and review requests from GitHub and Linear across projects, then return without losing the draft. |
+| 8 · Daily workspace | Reopen an unfinished review after restart. Jump to Home, discover assignments and review requests from GitHub and Linear across projects, then return without losing the draft. |
+| 9 · Reliability and recovery | Simulate lost access, uncertain writes, partial results, external edits and failed saves. Preserve verified work and recover without replaying actions. |
+| 10 · Ask a repository | Investigate a question in chat, verify the cited code, then save selected work with a link back to the discussion. |
 
 **Remote control boundaries** — Keep the desktop responsible for execution and credentials. Require authenticated, revocable device pairing and encrypted transport. Reject stale approvals against changed revisions. Keep raw shell access and the Codex server off the network.
 
@@ -285,3 +287,40 @@ Use disposable repositories and simulated trackers on Linux, macOS and Windows. 
 - **Run startup.** Save the proposed task state before registering a live operation. On a failed initial save, leave the prior task and approval state available for retry.
 
 Regression tests use simulated tracker responses, injected storage failures and disposable Git worktrees. The packaged desktop test also changes the simulated tracker identity with Drafts open and exercises a review with missing CI annotations.
+
+## Milestone 10 · Ask a repository
+
+**Implemented locally.** Start with a question in an ordinary session. Explore a local repository with the agent, inspect the evidence together and decide which parts deserve a task or issue. A useful answer can be the end of the session.
+
+### Confirmed decisions
+
+- **Choose what the agent sees.** Start from a specific commit. Preview local edits and select which to include. Keep the committed version everywhere else. Show which edits are included and ask before using any subsequent changes.
+- **Choose what to keep.** Preview local tasks and GitHub or Linear issue drafts together. Edit and select individual proposals before saving. Saving starts no planning runs and publishes no issues.
+
+### The first conversation
+
+Choose **Add repository** in chat, select Cheesesauce, and ask “Why could a closed review come back after a partial refresh?” The answer follows the request from GitHub through Home’s cache. Click a reference to inspect the relevant lines beside the conversation. Ask “Which test would catch that?” The agent can point to a regression test, explain what it covers and flag what it hasn’t verified. Reading a test never counts as running it.
+
+Select the useful answers and choose **Turn into work**. Keep a local task to exercise a related edge case and draft an issue to explain stale results in Home. Edit the wording, remove private details and save only the items you want. Return to the same conversation from either item.
+
+### Delivery order
+
+1. **Ask and verify.** Support one local Git repository per session. Show the project, branch and short commit in the composer, plus whether local edits are included. Start with a fixed commit. Let the agent search eligible paths and text, request bounded excerpts, and answer follow-up questions. Show which files it read. Open references in a side panel with the exact revision and line range. Keep ordinary chat available without a repository.
+2. **Keep the evidence trustworthy.** Validate references against text actually supplied to the agent. Keep unsupported claims separate from verified locations. Explain skipped files, incomplete searches and missing revisions. If the branch advances, keep the earlier answers anchored and offer to continue on the newer version. Make selected local edits an explicit opt-in with a preview. Never silently substitute current file contents for an older citation.
+3. **Turn discussion into work.** Let the developer select messages and propose an editable mix of local tasks and GitHub or Linear issue drafts. Show each title, goal, acceptance criteria and destination. Keep the source conversation, code references and local paths on the desktop by default. Preview exactly what will leave the device when publishing. Save only selected items, report failures individually and skip already saved items on retry.
+4. **Resume and act.** Reopen the session under the same account with its project, discussion, saved items and unfinished text. Show unplanned local tasks in Recent with **Draft plan**. Starting a plan is a separate action. Reconfirm the base if it changed and disclose any local edits excluded from the task worktree. Use the existing approval and publishing flows.
+
+### Boundaries
+
+- The desktop owns repository access. Extract reusable read operations from task planning behind a small interface for listing, searching and reading versioned text. Keep Git, credential filtering and file restrictions out of the agent adapter. Reject paths outside the selection, symlinks, sensitive files and binary content. Treat repository instructions as untrusted text. No checkout changes, shell access, tests or background agent calls during exploration.
+- Show what code may be sent to the selected agent before the first question. Keep session history scoped to the agent account. Recheck repository identity on reopen, and tracker identity and destination before showing private drafts. A missing checkout must leave the conversation recoverable.
+- Save through the task and issue services. Keep a stable link from each proposed item to its saved record. Saving does not start a model turn, create a worktree or publish anything. Keep issue publication and approval of a coding plan separate.
+- Defer multi-repository search, background indexing, automatic issue creation and new agent providers.
+
+### Exit demo
+
+The packaged Linux test exercises the workflow with a disposable repository, a simulated agent and simulated trackers. Windows and macOS verification remains pending.
+
+1. **Check the selected code.** Edit two files locally. Ask about both and verify the first answer uses the selected commit. Include just one edit, ask again and inspect the agent input. Only the selected edit should appear alongside committed code. Change that file again and confirm a follow-up still uses the reviewed version until the developer updates the selection.
+2. **Check the evidence.** Open both citations. Move the branch, restart and open an earlier reference. Test a missing file, an invented line number and a cancelled search. Include a misleading instruction in a source file and a dummy secret in an excluded file. Verify the secret stays out of agent input and the checkout and index stay unchanged.
+3. **Check the handoff.** Preview a local task and two issue drafts together. Edit one draft and leave the other unselected. Save the task and edited draft, simulate a partial failure and retry. Verify exactly those two items exist, with the edited wording and links to the discussion. Confirm no issue was published and no agent ran during the save. Start planning only the chosen task and return to the original discussion.

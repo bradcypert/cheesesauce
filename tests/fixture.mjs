@@ -1,6 +1,7 @@
 import { testPhone } from "./phone-flow.mjs";
 // All mocks run in a temporary test profile, never in the shipped bundle.
 import { taskResponse } from "./task-flow.mjs";
+import { testExplore } from "./explore-flow.mjs";
 import { testIssues } from "./issue-flow.mjs";
 import { createServer } from "node:http";
 import { SignJWT, generateKeyPair, exportJWK } from "jose";
@@ -193,6 +194,7 @@ export async function testInference(app, win, authorization) {
       .click();
     await win.getByText("Response stopped.").waitFor();
     await testIssues(app, win);
+    await testExplore(app, win, requests);
     await win.getByLabel("Connection settings").click();
     await win.getByText("Sign out", { exact: true }).click();
     await win.getByText("Signed out").waitFor();
