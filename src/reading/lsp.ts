@@ -139,6 +139,7 @@ export class Index {
     private lang: string,
     private server: Server,
     private files: Map<string, string>,
+    private diagnostic?: (message: string) => void,
   ) {}
   close() {
     clearTimeout(this.idle);
@@ -178,6 +179,18 @@ export class Index {
             prepare: (scratch, env) =>
               prepare(this.lang, this.server, scratch, env),
             connect: async (proc) => {
+              if (this.diagnostic) {
+                let detail = "";
+                proc.stderr.on("data", (chunk) => {
+                  detail = (detail + chunk.toString()).slice(-2400);
+                });
+                proc.once("close", (code, signal) => {
+                  if (!this.stopped)
+                    this.diagnostic?.(
+                      "Server exit " + code + " " + signal + " " + detail,
+                    );
+                });
+              }
               const rpc = new Client(proc, folder);
               const init = await rpc.request<{ capabilities: Capabilities }>(
                 "initialize",
@@ -389,13 +402,24 @@ export class Index {
             const verified = (Array.isArray(result) ? result : [result]).some(
               (loc) => {
                 const target = (loc?.targetSelectionRange ?? loc?.range)?.start;
+                let file: string;
+                try {
+                  file = path
+                    .relative(
+                      root,
+                      fileURLToPath(loc?.targetUri ?? loc?.uri ?? ""),
+                    )
+                    .split(path.sep)
+                    .join("/");
+                } catch {
+                  return false;
+                }
                 return (
                   target &&
                   hits.some(
                     (h) =>
                       h.kind === "Definition" &&
-                      uri(path.join(root, h.path)) ===
-                        (loc?.targetUri ?? loc?.uri) &&
+                      h.path === file &&
                       h.line === target.line + 1 &&
                       h.column === target.character,
                   )

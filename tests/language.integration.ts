@@ -73,7 +73,9 @@ for (const [name, example] of Object.entries(examples))
             (side === "old" && p === source ? "\n" : "") + code + "\n",
           ]),
         );
-        const index = new Index(runner, dir, lang, server, files);
+        const index = new Index(runner, dir, lang, server, files, (reason) =>
+          t.diagnostic(reason),
+        );
         t.after(async () => {
           index.close();
           await rm(dir, { recursive: true, force: true, maxRetries: 8 });

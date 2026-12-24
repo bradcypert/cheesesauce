@@ -108,7 +108,7 @@ export async function prepare(
   ].join(path.delimiter);
   // Do not let interpreter discovery execute a reviewed sitecustomize.py.
   if (lang === "python") {
-    env.PATH = path.dirname(node);
+    if (win) env.PATH = path.dirname(node);
     env.PYTHONSAFEPATH = "1";
     env.PYTHONNOUSERSITE = "1";
   }
@@ -154,6 +154,10 @@ export async function prepare(
     return { exe: dst, args: [] };
   }
   env.NODE_OPTIONS = "--preserve-symlinks --preserve-symlinks-main";
+  // Stop Node's package scope walk before it reaches inaccessible ancestors.
+  await writeFile(path.join(scratch, "package.json"), '{"private":true}', {
+    flag: "wx",
+  });
   const packages =
     lang === "typescript"
       ? ["typescript", "typescript-language-server"]
@@ -172,7 +176,14 @@ export async function prepare(
   if (!win)
     return {
       exe: "/bin/sh",
-      args: ["-c", '/bin/cat | "$@" | /bin/cat', "lsp", node, ...args],
+      args: [
+        "-c",
+        '/bin/cat | PATH="$1" "$2" "$3" --stdio | /bin/cat',
+        "lsp",
+        path.dirname(node),
+        node,
+        args[0],
+      ],
     };
   return { exe: node, args };
 }
