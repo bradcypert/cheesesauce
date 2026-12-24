@@ -1,3 +1,4 @@
+import { PhoneControl } from "./phone/view";
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import Markdown from "react-markdown";
@@ -39,8 +40,8 @@ import { TaskLinks } from "./tasks/links";
 import { Setup, TaskView, useTasks } from "./tasks/view";
 import { ImportReview } from "./review/import";
 import { Review } from "./review/view";
-import { nextStep } from "./delivery/types";
-import { phaseName } from "./tasks/types";
+import { taskStatus } from "./delivery/status";
+import { Related } from "./delivery/lifecycle";
 import { IssueWorkspace, type Intent } from "./issues/workspace";
 import { sameScope, pending, type Draft, type Source } from "./issues/types";
 import { Logo, Mascot } from "./art";
@@ -430,17 +431,7 @@ function App() {
                   </span>
                   <small>
                     {item.local && "Local · "}
-                    {item.review?.accepted
-                      ? {
-                          commit: "Accepted locally",
-                          push: "Committed",
-                          draft: "Pushed",
-                          feedback: "PR #" + item.delivery?.pull?.number,
-                        }[nextStep(item.review.accepted, item.delivery)]
-                      : item.phase === "review"
-                        ? "Review · R" +
-                          ((item.review?.history.length ?? 0) + 1)
-                        : phaseName[item.phase]}
+                    {taskStatus(item)}
                   </small>
                 </button>
               ))}
@@ -484,6 +475,7 @@ function App() {
               </p>
             )}
           </div>
+          <PhoneControl />
           <button className="profile" onClick={() => show(true)}>
             <span className="avatar">
               <UserRound />
@@ -862,6 +854,7 @@ function App() {
       )}
       {task?.phase === "review" && task.revision ? (
         <Review
+          related={<Related tasks={tasks} />}
           key={task.id + ":" + task.review?.history.length}
           task={task}
           act={tasks.act}
@@ -911,6 +904,7 @@ function App() {
       ) : (
         task && (
           <TaskView
+            related={<Related tasks={tasks} />}
             key={task.id}
             task={task}
             drafts={tasks.drafts}

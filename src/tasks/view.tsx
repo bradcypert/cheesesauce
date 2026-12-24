@@ -33,7 +33,9 @@ import {
   type TaskAction,
   type Result,
 } from "./types";
-type Start = { scope: Scope; issue: Issue } | "local";
+import { SharePlan } from "../phone/share";
+import { regressionContext } from "../delivery/status";
+type Start = { parent: Task } | { scope: Scope; issue: Issue } | "local";
 type Act = (a: TaskAction) => Promise<Result>;
 type LocalDraft = { version: number; edit?: Plan; text: string };
 export function useTasks(account?: string) {
@@ -77,7 +79,7 @@ export function useTasks(account?: string) {
   };
 }
 export function Setup({
-  source,
+  source: initial,
   close,
   act,
   agent,
@@ -89,12 +91,23 @@ export function Setup({
   agent?: { provider: string; model: string; name: string };
   configure: () => void;
 }) {
+  const parent =
+    typeof initial === "object" && "parent" in initial
+      ? initial.parent
+      : undefined;
+  const source =
+    typeof initial === "object" && "parent" in initial ? "local" : initial;
   const [repo, set] = useState<Repository>(),
     [index, pick] = useState(0),
-    [title, setTitle] = useState(""),
-    [text, write] = useState(""),
+    [title, setTitle] = useState(
+      parent ? ("Regression · " + parent.issue.title).slice(0, 256) : "",
+    ),
+    [text, write] = useState(parent ? regressionContext(parent) : ""),
     [busy, wait] = useState(false),
     [error, warn] = useState("");
+  useEffect(() => {
+    if (parent) void run(false);
+  }, [parent]);
   const base = repo?.branches[index];
   const mismatch =
     source !== "local" &&
@@ -108,7 +121,12 @@ export function Setup({
       if (start && repo && base && agent)
         await act({
           ...(source === "local"
-            ? { type: "local" as const, title, body: text }
+            ? {
+                type: "local" as const,
+                parentId: parent?.id,
+                title,
+                body: text,
+              }
             : {
                 type: "start" as const,
                 scope: source.scope,
@@ -121,10 +139,19 @@ export function Setup({
           instruction: source === "local" ? "" : text,
         });
       else {
-        const r = await act({ type: "choose" });
+        const r = await act(
+          parent ? { type: "followUpBase", id: parent.id } : { type: "choose" },
+        );
         if (r.repository) {
           set(r.repository);
-          pick(0);
+          pick(
+            Math.max(
+              0,
+              r.repository.branches.findIndex(
+                (b) => b.name === parent?.base.name,
+              ),
+            ),
+          );
         }
       }
     } catch (e) {
@@ -135,11 +162,23 @@ export function Setup({
   }
   return (
     <Modal
-      title={source === "local" ? "New local task" : "Plan this issue"}
+      title={
+        parent
+          ? "Report regression"
+          : source === "local"
+            ? "New local task"
+            : "Plan this issue"
+      }
       close={busy ? undefined : close}
       narrow
     >
       <div className="t-setup i-scroll">
+        {parent && (
+          <p>
+            Linked to <b>{parent.issue.title}</b>. Describe what broke. This
+            creates a local task and leaves the original work untouched.
+          </p>
+        )}
         {source === "local" ? (
           <>
             <input
@@ -152,7 +191,7 @@ export function Setup({
               onChange={(e) => setTitle(e.target.value)}
             />
             <textarea
-              rows={4}
+              rows={parent ? 9 : 4}
               aria-label="Task description"
               placeholder="Add context, constraints or acceptance criteria (optional)"
               maxLength={65536}
@@ -190,6 +229,13 @@ export function Setup({
               </select>
               <code title={base.sha}>{base.sha.slice(0, 12)}</code>
             </div>
+            {repo.includesMerge && !repo.includesMerge.includes(base.name) && (
+              <Note>
+                Could not verify the merge on this local branch. Update it
+                separately and refresh the repository before planning against
+                the fix.
+              </Note>
+            )}
             {mismatch && (
               <Note>
                 {repo.remote
@@ -281,6 +327,7 @@ function Checks({ task: t }: { task: Task }) {
   );
 }
 type Props = {
+  related: React.ReactNode;
   task: Task;
   drafts: Map<string, LocalDraft>;
   act: Act;
@@ -290,6 +337,7 @@ type Props = {
 };
 export function TaskView({
   task: t,
+  related,
   drafts,
   act,
   back,
@@ -403,6 +451,7 @@ export function TaskView({
           ))}
         </strong>
         <div className="spacer" />
+        {related}
         <span className="t-model" title={t.provider}>
           {t.model}
         </span>
@@ -693,7 +742,7 @@ export function TaskView({
           )}
         </div>
       </div>
-      {confirm && (
+      {confirm && !approved && (
         <Modal
           title={"Approve plan v" + t.version}
           narrow
@@ -709,6 +758,7 @@ export function TaskView({
               {t.base.name} · {t.base.sha}
             </code>
             {details}
+            <SharePlan task={t} />
             <p>
               Approval covers one local pass. Changes stay uncommitted for your
               review.

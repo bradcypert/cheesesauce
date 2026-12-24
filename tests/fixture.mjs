@@ -1,3 +1,4 @@
+import { testPhone } from "./phone-flow.mjs";
 // All mocks run in a temporary test profile, never in the shipped bundle.
 import { taskResponse } from "./task-flow.mjs";
 import { testIssues } from "./issue-flow.mjs";
@@ -181,7 +182,7 @@ export async function testInference(app, win, authorization) {
       }, 25);
     });
     assert.match(JSON.stringify(requests[1].input), /The answer is/);
-    await win.getByLabel("Stop response").click();
+    await testPhone(app, win);
     await win.getByText("Response stopped.").waitFor({ timeout: 6000 });
     await win.getByText("New session", { exact: false }).first().click();
     await win

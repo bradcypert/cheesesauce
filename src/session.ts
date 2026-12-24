@@ -1,3 +1,5 @@
+import { runId, interrupt } from "./phone/runs";
+import type { RemoteTask } from "./phone/types";
 import { randomUUID } from "node:crypto";
 import type { AgentProvider } from "./provider";
 import type { Action, Session, Snapshot } from "./shared";
@@ -41,6 +43,23 @@ export class Sessions {
         )
         .map(({ continuation, pending, ...s }) => s),
     };
+  }
+  remoteStatus(): RemoteTask[] {
+    return this.running
+      ? [
+          {
+            title: "Agent conversation",
+            status: this.running.control.signal.aborted
+              ? "Stopping"
+              : "Responding",
+            active: true,
+            run: runId(this.running.control),
+          },
+        ]
+      : [];
+  }
+  stopRemote(id: string) {
+    return interrupt(this.running?.control, id);
   }
   close() {
     this.login?.abort();

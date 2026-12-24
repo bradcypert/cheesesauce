@@ -6,6 +6,7 @@ export type Repository = {
   branches: Branch[];
   dirty: boolean;
   remote?: string;
+  includesMerge?: string[];
   ticket: string;
 };
 export type Plan = { body: string; files: string[]; checks: string[] };
@@ -50,6 +51,7 @@ export type Task = {
   review?: import("../review/types").ReviewState;
   delivery?: import("../delivery/types").Delivery;
   local?: boolean;
+  parentId?: string;
   links?: TaskLink[];
   changed?: boolean;
   summary?: string;
@@ -67,6 +69,7 @@ export type TaskAction =
       checks: string[];
       base: Branch;
     }
+  | { type: "followUpBase"; id: string }
   | { type: "list" | "choose" }
   | {
       type: "linkIssue" | "unlinkIssue";
@@ -77,7 +80,7 @@ export type TaskAction =
     }
   | ((
       | { type: "start"; scope: Scope; key: string }
-      | { type: "local"; title: string; body: string }
+      | { type: "local"; parentId?: string; title: string; body: string }
     ) & {
       ticket: string;
       base: Branch;

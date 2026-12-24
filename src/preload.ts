@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer } from "electron";
 import type { Bridge, Snapshot } from "./shared";
 const api: Bridge = {
+  phone: (a) => ipcRenderer.invoke("phone", a),
   tasks: {
     act: (action) => ipcRenderer.invoke("task", action),
     subscribe(listener) {

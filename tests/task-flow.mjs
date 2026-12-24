@@ -1,3 +1,4 @@
+import { approveOnPhone } from "./phone-flow.mjs";
 import { testDelivery } from "./delivery-flow.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -182,7 +183,7 @@ export async function testTask(app, win) {
     1,
   );
   await win.screenshot({ path: "release/task-approval.png", scale: "css" });
-  await click("Approve & implement");
+  await approveOnPhone(app, win);
   await win
     .getByRole("button", { name: "Open folder" })
     .waitFor({ timeout: 20000 });

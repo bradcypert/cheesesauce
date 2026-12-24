@@ -648,6 +648,7 @@ async function deliveryFixture(t: import("node:test").TestContext) {
     visibility: string;
     lost?: boolean;
     lostPush?: boolean;
+    missingTag?: boolean;
   } = { pushes: 0, drafts: 0, visibility: "public" };
   const items: Signal[] = [
     { id: "ci", title: "Node tests", kind: "check", text: "Expected 43" },
@@ -694,6 +695,19 @@ async function deliveryFixture(t: import("node:test").TestContext) {
       if (state.lost) throw Error("Disconnected");
       return state.pull;
     },
+    async lifecycle() {
+      return {
+        stage: "merged",
+        head: state.head!,
+        mergeSha: state.head,
+        checked: Date.now(),
+        incomplete: state.missingTag,
+        release: state.missingTag
+          ? undefined
+          : { tag: "v1.0", publishedAt: "2026-01-01", prerelease: false },
+      };
+    },
+    async openRelease() {},
     async feedback(target) {
       return {
         passed: 2,
@@ -859,4 +873,75 @@ test("lost push and draft responses reconcile across restart without duplicate w
   assert.equal((await refresh()).preview?.step, "feedback");
   assert.equal(state.drafts, 1);
   assert.equal(state.pushes, 1);
+});
+
+test("a regression stays linked across restarts and uses a new local plan without changing the original", async (t) => {
+  const { tasks, start, service, root, git, responses, settle } = fixture(t);
+  const parent = await start();
+  const repo = (await tasks.handle({ type: "followUpBase", id: parent.id }))
+    .repository!;
+  const action = {
+    type: "local",
+    parentId: parent.id,
+    title: "Regression",
+    body: "Original behavior returned",
+    instruction: "",
+    model: "test",
+    provider: "a",
+    ticket: repo.ticket,
+    base: repo.branches[0],
+  } as const;
+  await assert.rejects(
+    tasks.handle({ ...action, parentId: "unknown" }),
+    /original task/,
+  );
+  responses.unshift({ message: "Follow up", plan });
+  const { id } = await tasks.handle(action);
+  await settle();
+  const restored = service().list();
+  assert.equal(restored.length, 2);
+  const child = restored.find((t) => t.id === id)!;
+  assert.equal(child.parentId, parent.id);
+  assert.equal(child.local, true);
+  assert.equal(child.phase, "draft");
+  assert.equal(child.approved, undefined);
+  assert.deepEqual(
+    restored.find((t) => t.id === parent.id),
+    parent,
+  );
+  assert.equal(git(root, "branch", "--show-current"), "main");
+  assert.equal(
+    readFileSync(path.join(root, "main.js"), "utf8"),
+    "Keep my edits",
+  );
+  assert.doesNotMatch(
+    JSON.stringify(tasks.remoteStatus()),
+    /Original behavior returned|module.exports|main.js|test.js/,
+  );
+});
+
+test("a verified release survives restart and a later partial lookup preserves its date without claiming current verification", async (t) => {
+  const { accept, prepare, approve, cur, tasks, service, state } =
+    await deliveryFixture(t);
+  await accept();
+  for (const step of ["commit", "push", "draft"]) {
+    const preview = await prepare();
+    assert.equal(preview.step, step);
+    await approve(preview.token);
+  }
+  await tasks.handle({ type: "trackPull", ...at(cur()) });
+  const saved = service().list()[0].delivery!.lifecycle!;
+  assert.equal(saved.release?.tag, "v1.0");
+  assert.equal(tasks.remoteStatus()[0].status, "Released v1.0");
+  await assert.rejects(prepare(), /finished/);
+  state.missingTag = true;
+  await tasks.handle({ type: "trackPull", ...at(cur()) });
+  const partial = service().list()[0].delivery!.lifecycle!;
+  assert.equal(partial.release, undefined);
+  assert.deepEqual(partial.lastVerified, {
+    tag: "v1.0",
+    checked: saved.checked,
+  });
+  assert.equal(state.pushes, 1);
+  assert.equal(state.drafts, 1);
 });

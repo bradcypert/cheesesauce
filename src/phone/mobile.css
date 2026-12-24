@@ -1,0 +1,144 @@
+:root {
+  color-scheme: dark;
+  background: #16171d;
+  color: #f2f2f6;
+  font:
+    16px/1.5 system-ui,
+    sans-serif;
+}
+body,
+h1,
+h2,
+p {
+  margin: 0;
+}
+main {
+  max-width: 520px;
+  margin: auto;
+  padding: 0 20px 36px;
+  overflow-wrap: anywhere;
+}
+header,
+.checks,
+.status,
+.actions,
+button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+header {
+  height: 74px;
+  font-weight: 700;
+  letter-spacing: -0.4px;
+  border-bottom: 1px solid #30313b;
+}
+header svg,
+section svg,
+.status,
+strong {
+  color: #ffcf67;
+}
+header span {
+  margin-left: auto;
+  color: #c7bbe7;
+  font-size: 13px;
+  font-weight: 500;
+}
+h1 {
+  font-size: 26px;
+  letter-spacing: -0.8px;
+  margin-top: 24px;
+}
+h2 {
+  font-size: 18px;
+  margin: 6px 0;
+  line-height: 1.35;
+}
+p,
+footer,
+.checks {
+  font-size: 14px;
+  color: #afb1c0;
+}
+section,
+article {
+  padding: 19px;
+  margin: 18px 0;
+  background: #21222a;
+  border: 1px solid #353641;
+  border-radius: 16px;
+}
+section {
+  margin-top: 36px;
+  text-align: center;
+  padding: 32px 22px;
+}
+section h1 {
+  margin-top: 8px;
+}
+strong {
+  font: 600 34px monospace;
+  display: block;
+  margin: 24px 0;
+  letter-spacing: 6px;
+}
+.status {
+  font-size: 14px;
+  font-weight: 600;
+}
+i {
+  width: 7px;
+  height: 7px;
+  border-radius: 100%;
+  background: currentColor;
+}
+article svg {
+  width: 16px;
+  height: 16px;
+}
+article p {
+  margin: 16px 0 0;
+}
+button {
+  border: 1px solid #454653;
+  color: #f6f6fa;
+  background: #2e303b;
+  border-radius: 10px;
+  justify-content: center;
+  width: 100%;
+  min-height: 46px;
+  font: 600 15px system-ui;
+  margin-top: 16px;
+}
+.stop {
+  color: #ffc5bb;
+  border-color: #814846;
+  background: #462c30;
+}
+footer {
+  padding: 8px 2px;
+}
+.approval {
+  border-color: #847242;
+}
+pre,
+.body {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 15px;
+}
+pre {
+  color: #d3bff6;
+  font: 13px/1.65 monospace;
+}
+.accept {
+  background: #ffcf67;
+  color: #19191f;
+}
+.base {
+  font-size: clamp(10px, 3.05vw, 13px);
+}
+.body + h2 {
+  margin-top: 20px;
+}

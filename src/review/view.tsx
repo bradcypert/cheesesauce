@@ -34,6 +34,7 @@ import { Editor, ThreadCard } from "./thread";
 type Act = (a: TaskAction) => Promise<Result>;
 type Draft = { point: Point; text: string };
 type Props = {
+  related: React.ReactNode;
   task: Task;
   act: Act;
   toggle: () => void;
@@ -42,7 +43,15 @@ type Props = {
   update: () => Promise<void>;
 };
 
-export function Review({ task: t, act, back, toggle, capture, update }: Props) {
+export function Review({
+  related,
+  task: t,
+  act,
+  back,
+  toggle,
+  capture,
+  update,
+}: Props) {
   const r = t.review ?? emptyReview(),
     number = r.history.length + 1;
   const key = "review:" + t.id + ":" + number;
@@ -258,6 +267,7 @@ export function Review({ task: t, act, back, toggle, capture, update }: Props) {
           ))}
         </strong>
         <div className="spacer" />
+        {related}
         <button onClick={() => perform({ type: "open", id: t.id })}>
           <FolderOpen />
           Open folder
@@ -580,13 +590,16 @@ export function Review({ task: t, act, back, toggle, capture, update }: Props) {
           </button>
         ) : (
           <>
-            {approval && (
-              <DeliveryButton
-                task={t}
-                disabled={locked || !!draft}
-                open={() => show("delivery")}
-              />
-            )}
+            {approval &&
+              !["merged", "closed"].includes(
+                t.delivery?.lifecycle?.stage ?? "",
+              ) && (
+                <DeliveryButton
+                  task={t}
+                  disabled={locked || !!draft}
+                  open={() => show("delivery")}
+                />
+              )}
             {!approval && (
               <button
                 disabled={locked || !!draft || approval}

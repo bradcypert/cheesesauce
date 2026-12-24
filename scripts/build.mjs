@@ -13,7 +13,13 @@ await Promise.all([
     external: ["electron"],
   }),
   build({
-    entryPoints: ["src/ui.tsx", "src/style.css"],
+    entryPoints: [
+      "src/ui.tsx",
+      "src/style.css",
+      "src/phone/mobile.tsx",
+      "src/phone/mobile.css",
+    ],
+    entryNames: "[name]",
     outdir: "dist",
     bundle: true,
     minify: true,

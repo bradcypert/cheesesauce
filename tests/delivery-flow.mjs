@@ -58,6 +58,24 @@ export async function testDelivery(app, win, git) {
           ["git/matching-refs/heads/" + branch]: globalThis.remotePublished
             ? [{ ref: "refs/heads/" + branch, object: { sha } }]
             : [],
+          "pulls/91": {
+            ...pull,
+            base: { ref: "main", repo: { id: 451 } },
+            state: "closed",
+            merged: true,
+            merged_at: "2026-08-10T09:00:00Z",
+            merge_commit_sha: sha,
+            merged_by: { login: "sam" },
+          },
+          releases: [
+            {
+              tag_name: "v2.1.0",
+              published_at: "2026-08-11T08:00:00Z",
+              draft: false,
+              prerelease: false,
+            },
+          ],
+          "git/ref/tags/v2.1.0": { object: { type: "commit", sha } },
           pulls: globalThis.prWrites.length ? [pull] : [],
           ["commits/" + sha + "/check-runs"]: {
             check_runs: [
@@ -150,6 +168,25 @@ export async function testDelivery(app, win, git) {
   assert.equal(writes.length, 1);
   assert.equal(writes[0].draft, true);
   assert.equal(writes[0].head, branch);
+  await click("Track PR");
+  await dialog.getByText(/Contains the merge/).waitFor();
+  await win.screenshot({ path: "release/lifecycle.png", scale: "css" });
+  await click("Report regression");
+  await dialog.getByText(/Could not verify the merge/).waitFor();
+  assert.match(
+    await dialog.getByLabel("Task description").inputValue(),
+    /v2\.1\.0/,
+  );
+  await dialog.getByLabel("Task title").fill("Regression after the release");
+  await dialog.getByLabel("Base branch").selectOption({ label: branch });
+  await win.screenshot({ path: "release/regression.png", scale: "css" });
+  await click("Draft plan");
+  await win.getByText("v1", { exact: true }).waitFor({ timeout: 15000 });
+  await click("Related tasks · 1");
+  await dialog.getByText(/Original task ·/).click();
+  await click("Released v2.1.0 · 1");
+  await dialog.getByText(/Follow-up · Regression after the release/).waitFor();
+  await dialog.getByText("Done").click();
   await app.evaluate(() => globalThis.restoreGitHub());
   await click("Draft issue update");
   assert.match(

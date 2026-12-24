@@ -435,3 +435,11 @@
 .t-setup .t-warning {
   margin-bottom: 10px;
 }
+.t-share {
+  border-block: 1px solid var(--line);
+  padding: 10px 0;
+  margin: 16px 0;
+}
+.t-share button {
+  color: var(--amber);
+}

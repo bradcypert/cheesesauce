@@ -1,4 +1,4 @@
-import type { Destination, Inbox, Pull } from "./types";
+import type { Destination, Inbox, Pull, Lifecycle } from "./types";
 export type Target = {
   repository: string;
   branch: string;
@@ -17,5 +17,11 @@ export interface CodeHost {
   push(target: Target, folder: string): Promise<void>;
   draft(target: Target, title: string, body: string): Promise<Pull>;
   feedback(target: Target, pull: Pull): Promise<Inbox>;
+  lifecycle(
+    destination: Destination,
+    pull: Pull,
+    branch: string,
+  ): Promise<Lifecycle>;
+  openRelease(destination: Destination, tag: string): Promise<void>;
   open(pull: Pull): Promise<void>;
 }

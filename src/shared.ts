@@ -51,6 +51,9 @@ export type Action =
       files: Attachment[];
     };
 export type Bridge = {
+  phone: (
+    a: import("./phone/types").PhoneAction,
+  ) => Promise<import("./phone/types").PhoneState>;
   tasks: import("./tasks/types").TaskBridge;
   issues: import("./issues/types").TrackerBridge;
   invoke(

@@ -63,6 +63,39 @@ export class Deliveries {
       await this.host.open(t.delivery.pull);
       return;
     }
+    if (a.type === "trackPull" || a.type === "openRelease") {
+      const d = t.delivery;
+      if (!d?.pull || !d.destination) throw Error("No linked pull request.");
+      if (a.type === "openRelease") {
+        if (!d.lifecycle?.release) throw Error("No linked release.");
+        await this.host.openRelease(d.destination, d.lifecycle.release.tag);
+      } else {
+        const status = await this.host.lifecycle(
+          d.destination,
+          d.pull,
+          t.branch,
+        );
+        const prior = d.lifecycle;
+        if (
+          status.incomplete &&
+          !status.release &&
+          status.mergeSha &&
+          prior?.mergeSha === status.mergeSha
+        ) {
+          status.lastVerified = prior.release
+            ? { tag: prior.release.tag, checked: prior.checked }
+            : prior.lastVerified;
+        }
+        d.lifecycle = status;
+        save();
+      }
+      return;
+    }
+    if (a.type !== "prepareDelivery" && a.type !== "confirmDelivery")
+      throw Error("Unknown delivery action.");
+    const stage = t.delivery?.lifecycle?.stage;
+    if (stage === "merged" || stage === "closed")
+      throw Error("This pull request is finished. Start a follow-up task.");
     const prior = this.previews.get(t.id);
     this.previews.delete(t.id);
     await reconcile(t, save);

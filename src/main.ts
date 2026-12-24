@@ -1,4 +1,6 @@
 import { app, BrowserWindow, dialog, ipcMain, shell, Menu } from "electron";
+import { PlanOffers } from "./phone/offers";
+import { PhoneServer } from "./phone/server";
 import path from "node:path";
 import { Deliveries } from "./delivery/service";
 import { GitHubHost } from "./delivery/github";
@@ -38,6 +40,7 @@ async function attach(win: BrowserWindow): Promise<Attachment[]> {
   }
   return files;
 }
+let phone: PhoneServer | undefined;
 let taskService: Tasks | undefined;
 let service: Sessions | undefined;
 let issueDesk: IssueDesk | undefined;
@@ -66,7 +69,9 @@ function openWindow() {
     respond(false),
   );
   win.webContents.session.setPermissionCheckHandler(() => false);
+  win.webContents.on("render-process-gone", () => phone?.close());
   win.on("closed", () => {
+    phone?.close();
     win = undefined;
     service?.close();
     issueDesk?.close();
@@ -146,6 +151,19 @@ async function start() {
       throw Error("Untrusted window");
     return win;
   }
+  phone = new PhoneServer(
+    () => [...sessions.remoteStatus(), ...tasks.remoteStatus()],
+    (run) => sessions.stopRemote(run) || tasks.stopRemote(run),
+    {
+      js: await readFile(path.join(__dirname, "mobile.js"), "utf8"),
+      css: await readFile(path.join(__dirname, "mobile.css"), "utf8"),
+    },
+    new PlanOffers(tasks),
+  );
+  ipcMain.handle("phone", (e, a) => {
+    trust(e);
+    return phone!.handle(a);
+  });
   ipcMain.handle("issues", async (e, name, args, scope) => {
     trust(e);
     try {
@@ -179,7 +197,13 @@ async function start() {
         return { state: sessions.snapshot(), files: await attach(window) };
       if (tasks.busy && (a.type === "login" || a.type === "logout"))
         throw Error("Stop running tasks before switching accounts.");
-      await sessions.act(a);
+      const changing = a.type === "login" || a.type === "logout";
+      if (changing) phone?.close();
+      try {
+        await sessions.act(a);
+      } finally {
+        if (changing) phone?.close();
+      }
       if (a.type === "login") win?.focus();
       return { state: sessions.snapshot() };
     } catch (error) {

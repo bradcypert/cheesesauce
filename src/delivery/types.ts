@@ -24,7 +24,19 @@ export type Inbox = {
   skipped?: number;
   fetched: number;
 };
+export type Lifecycle = {
+  stage: "open" | "draft" | "merged" | "closed";
+  checked: number;
+  head: string;
+  mergedAt?: string;
+  mergeSha?: string;
+  mergedBy?: string;
+  release?: { tag: string; publishedAt: string; prerelease: boolean };
+  incomplete?: boolean;
+  lastVerified?: { tag: string; checked: number };
+};
 export type Delivery = {
+  lifecycle?: Lifecycle;
   commits: Commit[];
   destination?: Destination;
   pushed?: string;
@@ -57,6 +69,8 @@ export type DeliveryAction = { id: string; tree: string; serial: number } & (
       selection: string[];
     }
   | { type: "openPull" }
+  | { type: "trackPull" }
+  | { type: "openRelease" }
 );
 export function nextStep(tree: string, d?: Delivery): Step {
   const last = d?.commits.at(-1);

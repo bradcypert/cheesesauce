@@ -150,6 +150,12 @@ The GraphQL operations were validated offline against [Linear’s schema](https:
 
 CI and PR feedback refresh on demand. Selected items return to the same task for a local revision, checks and another review. New commits and pushes require fresh approval. Tests exercise real local bare repositories, simulated GitHub delivery, lost responses, conflicting remote state and selected feedback. Live GitHub writes from the app, subscription-backed feedback and native macOS and Windows execution remain unverified.
 
+## Milestone 6 status
+
+[Merge and release tracking](README.md#track-a-merge-or-report-a-regression) uses the code host interface. A checked PR keeps a timestamped status on the task. The GitHub adapter verifies tag ancestry and distinguishes prereleases, incomplete lookups and closed PRs. Regression reports start linked local plans against a selected commit in the original repository.
+
+[Phone control](README.md#control-the-desktop-from-a-phone) serves a paired browser on a selected private address. A phone can monitor work, interrupt one run and approve or decline one explicitly shared version of a plan. The desktop performs all execution and publishing. Tests use loopback HTTPS, a phone-sized browser, simulated host responses and disposable Git repositories. Physical phones, live release data and native Windows and macOS execution still need verification.
+
 ## Build order and exit tests
 
 | Milestone | Demonstration required to move on |
@@ -162,4 +168,4 @@ CI and PR feedback refresh on demand. Selected items return to the same task for
 | 5 · Deliver and follow up | Preview and explicitly approve commit, push, draft PR, and tracker updates. Bring CI failures and PR comments back into the task. Confirm retries cannot duplicate a PR or comment. |
 | 6 · Extend the lifecycle | Link merge and release status to the task. Turn regressions into linked follow-up work. Add paired web or mobile control, starting with status and interruption, then scoped approvals. |
 
-**Remote control later** — Keep the desktop responsible for execution and credentials. Add authenticated, revocable device pairing and encrypted transport. Reject stale approvals against changed revisions. Keep raw shell access and the Codex server off the network.
+**Remote control boundaries** — Keep the desktop responsible for execution and credentials. Require authenticated, revocable device pairing and encrypted transport. Reject stale approvals against changed revisions. Keep raw shell access and the Codex server off the network.

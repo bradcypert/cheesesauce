@@ -634,3 +634,29 @@ pre {
     transition: none !important;
   }
 }
+.phone-panel h2 {
+  font-size: 21px;
+  letter-spacing: -0.5px;
+}
+.phone-panel select {
+  padding: 10px;
+  border: 1px solid #40404d;
+  border-radius: 8px;
+  background: var(--bg);
+}
+.phone-qr {
+  display: block;
+  margin: 0 auto 16px;
+  border-radius: 12px;
+}
+.phone-code {
+  font: 500 32px Jet;
+  color: var(--amber);
+  letter-spacing: 8px;
+}
+.phone-panel .phone-shield {
+  height: 34px;
+  width: 34px;
+  margin-bottom: 10px;
+  color: var(--amber);
+}

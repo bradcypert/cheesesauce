@@ -97,3 +97,51 @@
 .d-item:has(:checked) label {
   color: var(--amber);
 }
+.d-timeline {
+  display: grid;
+  grid-template-columns: 26px auto;
+  gap: 16px 8px;
+  margin: 24px 0;
+  align-items: baseline;
+}
+.d-timeline > svg {
+  color: var(--amber);
+  align-self: start;
+  margin-top: 4px;
+}
+.d-timeline button {
+  padding: 0;
+  color: var(--amber);
+}
+.d-timeline p {
+  margin: 4px 0;
+}
+.d-link {
+  width: 100%;
+  height: auto;
+  justify-content: flex-start;
+  text-align: left;
+  margin-top: 14px;
+}
+.d-link span {
+  white-space: normal;
+}
+.i-top .d-related {
+  color: var(--amber);
+  max-width: 225px;
+  overflow: hidden;
+}
+.r-work .i-top > strong {
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  overflow: hidden;
+}
+.d-timeline > div {
+  min-width: 0;
+}
+.d-timeline button {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}

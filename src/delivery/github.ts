@@ -6,7 +6,7 @@ import {
   type Api,
 } from "../issues/github";
 import type { CodeHost, Target } from "./host";
-import type { Pull, Signal } from "./types";
+import type { Pull, Signal, Destination, Lifecycle } from "./types";
 import { pushCommit } from "./git";
 
 type RawPull = {
@@ -307,6 +307,123 @@ export class GitHubHost implements CodeHost {
       skipped,
       fetched: Date.now(),
     };
+  }
+  async lifecycle(
+    d: Destination,
+    pr: Pull,
+    branch: string,
+  ): Promise<Lifecycle> {
+    const path = "repos/" + d.repository;
+    const p = (await this.api(path + "/pulls/" + pr.number)) as RawPull & {
+      base: { repo: { id: number } };
+      merged: boolean;
+      merged_at: string | null;
+      merge_commit_sha: string | null;
+      merged_by?: { login: string };
+    };
+    if (
+      p.number !== pr.number ||
+      String(p.base.repo.id) !== d.repositoryId ||
+      p.base.ref !== d.base ||
+      p.head.ref !== branch ||
+      !["open", "closed"].includes(p.state) ||
+      typeof p.merged !== "boolean"
+    )
+      throw Error("GitHub could not verify the linked pull request.");
+    const result: Lifecycle = {
+      checked: Date.now(),
+      stage: p.merged
+        ? "merged"
+        : p.state === "closed"
+          ? "closed"
+          : p.draft
+            ? "draft"
+            : "open",
+      head: p.head.sha,
+    };
+    if (!p.merged) return result;
+    result.mergedAt = p.merged_at ?? undefined;
+    result.mergedBy = p.merged_by?.login;
+    const sha = p.merge_commit_sha;
+    if (!sha || !/^[a-f0-9]{40}$/.test(sha))
+      return { ...result, incomplete: true };
+    result.mergeSha = sha;
+    // Prefer a stable release. A publication date or a shared base branch alone
+    // does not prove that a release contains the merge.
+    type Release = {
+      tag_name: string;
+      published_at: string;
+      draft: boolean;
+      prerelease: boolean;
+    };
+    let releases: Release[];
+    try {
+      releases = (await this.pages<Release>(path + "/releases"))
+        .filter(
+          (r) =>
+            !r.draft &&
+            r.published_at &&
+            (!p.merged_at ||
+              Date.parse(r.published_at) >= Date.parse(p.merged_at)),
+        )
+        .sort(
+          (a, b) =>
+            Number(a.prerelease) - Number(b.prerelease) ||
+            Date.parse(b.published_at) - Date.parse(a.published_at),
+        );
+    } catch {
+      return { ...result, incomplete: true };
+    }
+    type ObjectRef = { sha: string; type: string };
+    for (const r of releases.slice(0, 12)) {
+      try {
+        const tag = encodeURIComponent(r.tag_name);
+        let { object } = (await this.api(path + "/git/ref/tags/" + tag)) as {
+          object: ObjectRef;
+        };
+        for (let n = 0; n < 4 && object.type === "tag"; n++)
+          object = (
+            (await this.api(path + "/git/tags/" + object.sha)) as {
+              object: ObjectRef;
+            }
+          ).object;
+        if (object.type !== "commit" || !/^[a-f0-9]{40}$/.test(object.sha))
+          throw Error("Unverified tag");
+        if (object.sha !== sha) {
+          const comparison = (await this.api(
+            path + "/compare/" + sha + "..." + object.sha + "?per_page=1",
+          )) as { merge_base_commit: { sha: string } };
+          if (comparison.merge_base_commit.sha !== sha) continue;
+        }
+        return {
+          ...result,
+          release: {
+            tag: r.tag_name,
+            publishedAt: r.published_at,
+            prerelease: r.prerelease,
+          },
+        };
+      } catch {
+        result.incomplete = true;
+      }
+    }
+    if (releases.length > 12) result.incomplete = true;
+    return result;
+  }
+  async openRelease(d: Destination, tag: string) {
+    if (
+      !/^[\w-]+\/[\w.-]+$/.test(d.repository) ||
+      !tag ||
+      tag === "." ||
+      tag === ".."
+    )
+      throw Error("Invalid release link.");
+    await this.external(
+      "https://github.com/" +
+        d.repository +
+        "/releases/tag/" +
+        encodeURIComponent(tag),
+    );
   }
   async open(pr: Pull) {
     if (

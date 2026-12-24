@@ -83,6 +83,24 @@ Local commits work without a code host. Publishing supports a single GitHub.com 
 
 Inspect the entire patch before approval. Checks for restricted filenames, binary files and common credential patterns are incomplete safeguards. Only use trusted repositories. Commits and pushes can expose author information, private source and embedded credentials. GitHub may change between a preflight read and a write. If a write is interrupted, refresh the preview. The app reconciles confirmed commits, published heads and existing PRs before proceeding. If GitHub cannot confirm a draft request, automatic resubmission stays blocked. Check GitHub directly.
 
+## Track a merge or report a regression
+
+Open the task review and choose **Track PR**. Once checked, the button shows the latest saved status. Reopen it to refresh results older than a minute or choose **Refresh status**. The sidebar and phone display that saved snapshot. No background GitHub polling runs when the panel is closed.
+
+The panel tracks draft, ready, closed and merged PRs by number, even after branch deletion. It shows the merge commit, who merged it and when. It checks up to 12 published GitHub release tags since the merge, newest stable releases first, then prereleases. A match requires the tag to point to the merge or one of its descendants. An incomplete lookup is marked unverified. A release here describes the PR, and does not establish that a particular deployment is live or includes further local edits.
+
+Choose **Report regression** in that panel or directly in a local review. Edit the description and select a local base containing the fix. The app warns if the merge cannot be verified on that branch. Update your checkout separately if needed, then click the repository row to refresh. **Draft plan** creates a linked local task in the same repository and starts read-only planning. You can navigate both ways through **Related tasks** or the status button. The follow-up has its own approval and can be linked to GitHub or Linear later. Reporting a regression does not publish an issue.
+
+## Control the desktop from a phone
+
+1. Connect both devices to the same trusted private network. In **Phone control**, choose the desktop’s Wi-Fi or Ethernet IPv4 address and select **Generate QR code**. The loopback option is only for testing on the desktop.
+2. Scan the private, single-use code within three minutes. The browser connects directly to a temporary HTTPS server. Verify the address and SHA-256 certificate fingerprint against the desktop before trusting the self-signed certificate. Cancel if your browser cannot show the fingerprint, blocks the connection or the values differ. Never forward the port to the internet.
+3. Check the six digits on both screens and choose **Allow phone** on the desktop. Keep that browser tab open. Reloading requires a new pairing. Choose **Revoke access** to disconnect at any time. Access also ends after an hour, when switching agent accounts or when the desktop window closes.
+4. View task titles, check counts, saved delivery status and running activity. **Stop run** requires confirmation and targets only the displayed run. Stopping preserves edits already made.
+5. Optionally choose **Review & run** on a saved desktop plan and **Send plan to phone**. Check the plan text, file names, commands and project details before sharing them. The phone can approve or decline that single local pass for five minutes. Closing the dialog leaves the request active. Withdraw it there or in **Phone control**. Changes to the saved plan invalidate the request. Commit, push, tracker writes and PR approvals stay on the desktop.
+
+Phone control is off by default. Only one device is paired at a time. The mobile page uses an in-memory session and receives no chat contents, file contents, command output or provider credentials from the status feed. Task titles and explicitly shared plans can contain sensitive information. The phone has no shell or general desktop command endpoint. The desktop must stay awake and reachable. Guest Wi-Fi isolation, VPNs and firewalls may prevent a connection.
+
 ## Run from source
 
 Use Node.js 24 and npm on Linux, macOS, or Windows. Keep optional dependencies enabled so npm installs the correct native Codex runtime.
@@ -105,7 +123,7 @@ On headless Linux, use `xvfb-run -a npm run smoke` for the last command. The pac
 
 The [desktop workflow](.github/workflows/desktop.yml) runs these checks on native Linux, macOS, and Windows runners. Tests use a temporary profile, a test identity, and a loopback model endpoint. They exercise the real bundled Codex process without spending plan credits. A live user-approved turn remains the check for actual account access.
 
-The packaged issue workflow uses simulated GitHub and Linear services. For a separate read-only check with your GitHub CLI account, run `node --import tsx scripts/check-github.ts OWNER/REPOSITORY` against a repository with issues.
+The packaged issue workflow uses simulated GitHub and Linear services. The [phone test](tests/phone-flow.mjs) uses a phone-sized, sandboxed browser with a temporary certificate pinned to the loopback server. The [pairing tests](tests/phone.test.ts) exercise consent, expiry, replay protection and stale approvals. For a separate read-only check with your GitHub CLI account, run `node --import tsx scripts/check-github.ts OWNER/REPOSITORY` against a repository with issues.
 
 ## Storage and trust boundaries
 
@@ -115,7 +133,7 @@ Electron’s per-user application data directory contains `desktop.sqlite` and a
 
 The local SQLite database also retains the chosen issue destination, saved drafts, issue snapshots, source excerpts and publication results without encryption. Drafts and activity are grouped by tracker, account and project.
 
-Delivery records retain commit messages and IDs, destination and PR metadata, selected CI or review excerpts and agent replies locally without encryption. Unselected feedback stays in the preview.
+Delivery records retain commit messages and IDs, destination, PR, merge and release metadata, selected CI or review excerpts and agent replies locally without encryption. Unselected feedback stays in the preview.
 
 Task records include the local description or issue snapshot, any links, local paths, discussion, plan, check output and diff. These records are local and unencrypted. Git worktrees remain on disk after sign-out and share Git metadata with the original checkout. Preserve any desired changes before removing a worktree. Restart recovery checks the worktree and never automatically reruns interrupted commands.
 
@@ -123,7 +141,7 @@ The [task service](src/tasks/service.ts) owns the approval boundary. [Agent requ
 
 ## Adding a code host
 
-Implement [CodeHost](src/delivery/host.ts) and connect it to the [delivery service](src/delivery/service.ts). The [GitHub adapter](src/delivery/github.ts) handles the remote branch, PR, CI and conversation APIs independently of the issue tracker. [Delivery tests](tests/delivery.test.ts) simulate those APIs. The [task tests](tests/tasks.test.ts) also use real commits and pushes to disposable local bare repositories.
+Implement [CodeHost](src/delivery/host.ts) and connect it to the [delivery service](src/delivery/service.ts). The [GitHub adapter](src/delivery/github.ts) handles the remote branch, PR, CI, conversation, merge and release APIs independently of the issue tracker. [Delivery tests](tests/delivery.test.ts) simulate those APIs. The [task tests](tests/tasks.test.ts) also use real commits and pushes to disposable local bare repositories.
 
 ## Adding an issue tracker
 

@@ -1,3 +1,6 @@
+import { runId, interrupt } from "../phone/runs";
+import type { RemoteTask } from "../phone/types";
+import { taskStatus } from "../delivery/status";
 import { Deliveries } from "../delivery/service";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
@@ -17,6 +20,7 @@ import { parsePatch } from "../review/diff";
 import { emptyReview, type ReviewAction } from "../review/types";
 import {
   inspect,
+  git,
   createWorkspace,
   snapshot,
   compareTrees,
@@ -85,6 +89,30 @@ export class Tasks {
   async recover() {
     for (const t of this.tasks.filter((t) => t.phase === "review"))
       await this.refresh(t);
+  }
+  remoteStatus(): RemoteTask[] {
+    return this.list()
+      .map((t) => {
+        const c = this.runs.get(t.id);
+        return {
+          title: t.issue.title,
+          status: c?.signal.aborted
+            ? "Stopping"
+            : c && t.phase === "review"
+              ? "Analyzing review"
+              : taskStatus(t),
+          run: runId(c),
+          active: !!c,
+          pr: t.delivery?.pull?.number,
+          passed: t.checks.filter((x) => x.status === "passed").length,
+          failed: t.checks.filter((x) => x.status === "failed").length,
+          total: t.checks.length,
+        };
+      })
+      .sort((a, b) => Number(b.active) - Number(a.active));
+  }
+  stopRemote(id: string) {
+    return this.list().some((t) => interrupt(this.runs.get(t.id), id));
   }
   close() {
     for (const ctrl of this.runs.values()) ctrl.abort();
@@ -238,6 +266,20 @@ export class Tasks {
           a.body.length > 65536)
       )
         throw Error("Enter a task title and keep the description under 64 KB.");
+      const parentId = a.type === "local" ? a.parentId : undefined;
+      if (
+        parentId !== undefined &&
+        !this.list().some(
+          (p) =>
+            p.id === parentId &&
+            p.provider === a.provider &&
+            p.account === account &&
+            p.root === repo.root,
+        )
+      )
+        throw Error(
+          "Select the original task account and repository for a follow-up.",
+        );
       const id = randomUUID();
       const issue: Issue =
         a.type === "start"
@@ -268,6 +310,7 @@ export class Tasks {
       const t: Task = {
         id,
         issue,
+        parentId,
         local: a.type !== "start",
         scope:
           a.type === "start"
@@ -328,7 +371,23 @@ export class Tasks {
     if (!("id" in a)) return { tasks: this.list() };
     const t = this.list().find((t) => t.id === a.id);
     if (!t) throw Error("This task is unavailable for the current account.");
+    if (a.type === "followUpBase") {
+      const repository = await this.choose(t.root);
+      const sha = t.delivery?.lifecycle?.mergeSha;
+      if (sha) {
+        const refs = await git(repository.root, [
+          "branch",
+          "--format=%(refname:short)",
+          "--contains",
+          sha,
+        ]).catch(() => "");
+        repository.includesMerge = refs.split("\n");
+      }
+      return { tasks: this.list(), repository };
+    }
     if (
+      a.type === "trackPull" ||
+      a.type === "openRelease" ||
       a.type === "prepareDelivery" ||
       a.type === "confirmDelivery" ||
       a.type === "openPull"
