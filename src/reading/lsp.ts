@@ -1,5 +1,5 @@
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { setTimeout as wait } from "node:timers/promises";
@@ -36,6 +36,7 @@ class Client {
   constructor(
     private proc: ChildProcessWithoutNullStreams,
     private folder: { name: string; uri: string },
+    private diagnostic?: (message: string) => void,
   ) {
     proc.stderr.resume();
     proc.stdout.on("data", (chunk: Buffer) => {
@@ -90,6 +91,8 @@ class Client {
         this.send({ id: packet.id, result });
       } else if (typeof packet.id === "number") {
         const pending = this.requests.get(packet.id);
+        if (packet.error)
+          this.diagnostic?.(JSON.stringify(packet.error).slice(0, 1200));
         if (packet.error)
           pending?.fail(
             Error("Language server could not resolve this symbol."),
@@ -150,7 +153,9 @@ export class Index {
   }
   private async start() {
     await mkdir(this.temp, { recursive: true });
-    const root = await mkdtemp(path.join(this.temp, "reading-"));
+    const root = await realpath(
+      await mkdtemp(path.join(this.temp, "reading-")),
+    );
     const folder = { uri: uri(root), name: "review" };
     const signal = AbortSignal.any([
       this.stop.signal,
@@ -191,7 +196,7 @@ export class Index {
                     );
                 });
               }
-              const rpc = new Client(proc, folder);
+              const rpc = new Client(proc, folder, this.diagnostic);
               const init = await rpc.request<{ capabilities: Capabilities }>(
                 "initialize",
                 {

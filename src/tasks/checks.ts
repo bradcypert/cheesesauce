@@ -298,6 +298,17 @@ export class IsolatedChecks implements CheckRunner {
             probe.trim().slice(-800),
         );
       if (server) {
+        const profile = "Cheesesauce." + randomUUID();
+        if (windows) {
+          // Windows redirects Temp and LocalAppData inside the AppContainer.
+          // The empty profile lives only under this run's disposable scratch root.
+          const data = path.join(scratch, "Packages", profile);
+          await Promise.all(
+            ["AC/Temp", "LocalState", "LocalCache", "RoamingState"].map((dir) =>
+              mkdir(path.join(data, dir), { recursive: true }),
+            ),
+          );
+        }
         const { exe, args } = await server.prepare(scratch, env);
         if (
           !path.isAbsolute(exe) ||
@@ -311,7 +322,7 @@ export class IsolatedChecks implements CheckRunner {
           windows ? this.windowsHelper : this.binary,
           windows
             ? [
-                "Cheesesauce." + randomUUID(),
+                profile,
                 cwd,
                 path.join(cwd, ".git"),
                 scratch,
