@@ -1,5 +1,5 @@
 import type { Task } from "../tasks/types";
-import { phaseName } from "../tasks/types";
+import { currentChecks, phaseName } from "../tasks/types";
 import { nextStep, type Lifecycle } from "./types";
 export function milestone(s: Lifecycle) {
   if (s.release)
@@ -39,7 +39,7 @@ export function taskStatus(t: Task) {
 export function regressionContext(t: Task) {
   const d = t.delivery,
     l = d?.lifecycle;
-  const failures = t.checks.filter((c) => c.status === "failed").length;
+  const failures = currentChecks(t).filter((c) => c.status === "failed").length;
   return [
     "Observed behavior\n\nExpected behavior\n\nSteps to reproduce\n",
     "Original task · " + t.issue.title,

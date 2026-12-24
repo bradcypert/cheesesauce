@@ -166,6 +166,7 @@ function fixture(
     prompts,
     runner,
     db,
+    storage,
     setAccount: (id?: string) => {
       active = id;
     },
@@ -540,6 +541,84 @@ test("selected feedback uses current files, preserves unsent comments, reruns te
     readFileSync(path.join(second.folder, "main.js"), "utf8"),
     "user edit",
   );
+});
+test("initial save failures leave planning, implementation, reruns and AI review idle and retryable", async (t) => {
+  const { tasks, responses, prompts, start, settle, storage } = fixture(t);
+  function failOnce() {
+    const save = storage.save;
+    storage.save = () => {
+      storage.save = save;
+      throw Error("Disk full");
+    };
+  }
+  failOnce();
+  await assert.rejects(start(), /Disk full/);
+  assert.equal(tasks.busy, false);
+  assert.deepEqual(tasks.list(), []);
+  assert.equal(prompts.length, 0);
+  const draft = await start();
+  responses.shift();
+  const approve = { type: "approve" as const, id: draft.id, version: 1, plan };
+  failOnce();
+  await assert.rejects(tasks.handle(approve), /Disk full/);
+  assert.equal(tasks.busy, false);
+  assert.deepEqual(tasks.list()[0], draft);
+  assert.equal(tasks.remoteStatus()[0].active, false);
+  await tasks.handle(approve);
+  const ready = await settle();
+  const count = prompts.length;
+  for (const action of [
+    {
+      type: "rerun" as const,
+      id: ready.id,
+      tree: ready.revision!.tree,
+      reviewSerial: ready.review!.serial,
+    },
+    { type: "analyze" as const, ...at(ready) },
+  ]) {
+    failOnce();
+    await assert.rejects(tasks.handle(action), /Disk full/);
+    assert.equal(tasks.busy, false);
+    assert.deepEqual(tasks.list()[0], ready);
+    assert.equal(prompts.length, count);
+  }
+  responses.push({ summary: "Reviewed", findings: [] });
+  await tasks.handle({ type: "analyze", ...at(ready) });
+  assert.equal((await settle()).review!.reviewing, false);
+  assert.equal(prompts.length, count + 1);
+});
+test("external edits invalidate phone and AI checks until a verified rerun, even a failing one", async (t) => {
+  const { tasks, responses, prompts, first, settle } = await implemented(t);
+  assert.equal(tasks.remoteStatus()[0].passed, 1);
+  writeFileSync(path.join(first.folder, "main.js"), "module.exports = 41;\n");
+  await tasks.recover();
+  const changed = tasks.list()[0];
+  assert.equal(changed.review!.history.at(-1)!.checks[0].status, "passed");
+  assert.equal(tasks.remoteStatus()[0].total, 0);
+  assert.match(tasks.remoteStatus()[0].status, /outdated/i);
+  responses.push({ summary: "Needs testing", findings: [] });
+  await tasks.handle({ type: "analyze", ...at(changed) });
+  const reviewed = await settle();
+  const input = JSON.parse(prompts.at(-1)!.split("\n").at(-1)!);
+  assert.deepEqual(input.checks, []);
+  assert.equal(input.checksOutdated, true);
+  await tasks.handle({
+    type: "rerun",
+    id: first.id,
+    tree: reviewed.revision!.tree,
+    reviewSerial: reviewed.review!.serial,
+  });
+  const result = await settle();
+  assert.equal(result.changed, false);
+  assert.equal(tasks.remoteStatus()[0].failed, 1);
+  responses.push({ edits: [{ path: "main.js", find: "41", replace: "42" }] });
+  await tasks.handle({
+    type: "fix",
+    id: result.id,
+    tree: result.revision!.tree,
+    reviewSerial: result.review!.serial,
+  });
+  assert.equal((await settle()).checks[0].status, "passed");
 });
 test("AI review is advisory, rejects invalid locations, and never applies model edits", async (t) => {
   const { tasks, responses, first, settle } = await implemented(t);

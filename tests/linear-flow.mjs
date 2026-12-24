@@ -112,6 +112,22 @@ export async function testLinear(app, win) {
   await home.getByText("Fix the shortcut palette").waitFor();
   await home.getByText("Add a recovery path for expired sessions").waitFor();
   await home.getByText("Save for tomorrow").waitFor();
+  const team = home.getByLabel("Team reviews");
+  const teamReview = home.getByText("Team shortcut review");
+  assert.equal(await teamReview.count(), 0);
+  await team.check();
+  await teamReview.waitFor();
+  const beforeRefresh = await app.evaluate(() => globalThis.reviewSearches);
+  await home.getByRole("button", { name: "Refresh", exact: true }).click();
+  await home.locator(".w-refresh:enabled").waitFor();
+  assert.equal(
+    await app.evaluate(() => globalThis.reviewSearches),
+    beforeRefresh + 1,
+  );
+  await team.uncheck();
+  await teamReview.waitFor({ state: "hidden" });
+  await home.locator(".w-refresh:enabled").waitFor();
+  await home.getByText("Connected sources", { exact: true }).waitFor();
   await win.screenshot({ path: "release/workspace.png", scale: "css" });
   await home
     .getByRole("button", { name: "Pin Fix the shortcut palette", exact: true })

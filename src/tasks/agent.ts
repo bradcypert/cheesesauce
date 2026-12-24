@@ -95,13 +95,14 @@ export async function work(
     feedback,
     steering: pass?.guidance,
     failedChecks: pass?.failures,
-    previousChecks: feedback
-      ? t.review!.history.at(-1)?.checks.map(({ command, code, status }) => ({
-          command,
-          code,
-          status,
-        }))
-      : undefined,
+    previousChecks:
+      feedback && !t.review!.history.at(-1)?.changed
+        ? t.review!.history.at(-1)?.checks.map(({ command, code, status }) => ({
+            command,
+            code,
+            status,
+          }))
+        : undefined,
   };
   let continuation: string | undefined,
     correction = "",

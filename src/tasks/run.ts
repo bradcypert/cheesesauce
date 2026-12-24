@@ -272,6 +272,8 @@ export async function executeRun(
         throw e;
       }
       await verifyTree();
+      // A failed check is current evidence too, once its tree has been verified.
+      t.changed = false;
       save();
       if (t.checks.some((c) => c.status === "skipped")) continue;
     }

@@ -1,8 +1,12 @@
-import { incomingId, type Feed } from "../workspace/discovery";
+import {
+  incomingId,
+  type Feed,
+  type IncomingPage,
+} from "../workspace/discovery";
 import type { Incoming } from "../workspace/model";
 import type { Identity } from "./types";
 import { operations as op } from "./linear-queries";
-import { Rejected, type Tracker } from "./tracker";
+import { RateLimited, readRows, Rejected, type Tracker } from "./tracker";
 import type { Change, Issue, Page, Project, Query, TrackerInfo } from "./types";
 
 type Secret = {
@@ -45,13 +49,16 @@ const authError =
   "Check your Linear API key and team access in the tracker picker.";
 const link =
   /^https:\/\/linear\.app\/([\w-]+)\/issue\/([a-z][a-z0-9]*-\d+)(?:\/[\w%.-]*)?(?:#comment-[\w-]+)?$/i;
-function page<T, U>(connection: Connection<T>, map: (row: T) => U) {
+function cursor<T>(connection: Connection<T>) {
   const { hasNextPage, endCursor } = connection.pageInfo;
   if (hasNextPage && !endCursor)
     throw Error("Linear returned an incomplete page.");
+  return hasNextPage ? endCursor : undefined;
+}
+function page<T, U>(connection: Connection<T>, map: (row: T) => U) {
   return {
     items: connection.nodes.map(map),
-    next: hasNextPage ? endCursor : undefined,
+    next: cursor(connection),
   };
 }
 function project(row: Team): Project {
@@ -148,12 +155,14 @@ export class Linear implements Tracker {
     }
     if ([401, 403].includes(response.status)) throw new Rejected(authError);
     if (response.status === 429)
-      throw new Rejected("Linear rate limit reached. Try again later.");
+      throw new RateLimited("Linear rate limit reached. Try again later.");
     const result = (await response.json().catch(() => null)) as {
       data?: T;
       errors?: { extensions?: { code?: string } }[];
     } | null;
     const code = result?.errors?.[0]?.extensions?.code;
+    if (!result?.data && code === "RATELIMITED")
+      throw new RateLimited("Linear rate limit reached. Try again later.");
     if (!response.ok || !result?.data || result.errors?.length) {
       if (
         !result?.data &&
@@ -198,7 +207,7 @@ export class Linear implements Tracker {
     feed: Feed,
     user: Identity,
     after?: string,
-  ): Promise<Page<Incoming>> {
+  ): Promise<IncomingPage> {
     const provider = "Linear",
       account = user.id;
     if (feed === "assignments") {
@@ -210,13 +219,17 @@ export class Linear implements Tracker {
           }
         >;
       }>(op.assigned, { after });
-      return page(issues, (row) => {
+      const removed: string[] = [];
+      const assigned = issues.nodes.filter((row) => {
+        if (row?.assignee?.id && account.endsWith("/" + row.assignee.id))
+          return true;
+        if (row?.id)
+          removed.push(incomingId("linear", account, "assignment", row.id));
+        return false;
+      });
+      const result = readRows(assigned, (row): Incoming => {
         const p = project(row.team);
-        if (
-          !account.endsWith("/" + row.assignee?.id) ||
-          !this.validUrl(row.url)
-        )
-          throw Error("Assignment changed");
+        if (!this.validUrl(row.url)) throw Error("Invalid issue link.");
         return {
           id: incomingId("linear", account, "assignment", row.id),
           account,
@@ -232,6 +245,7 @@ export class Linear implements Tracker {
           url: row.url,
         };
       });
+      return { ...result, removed, next: cursor(issues) };
     }
     type Notification = {
       __typename: string;
@@ -328,7 +342,10 @@ export class Linear implements Tracker {
       op.search,
       { id: p.id, after: q.cursor, filter },
     );
-    return page(team.issues, (r) => issue(p, r));
+    return {
+      ...readRows(team.issues.nodes, (r) => issue(p, r)),
+      next: cursor(team.issues),
+    };
   }
   private key(p: Project, value: string) {
     const url = value.match(link);

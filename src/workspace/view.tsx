@@ -161,6 +161,7 @@ export function Home({
   book,
   toggle,
   refresh,
+  changeTeams,
   busy,
   sources,
   last,
@@ -175,6 +176,7 @@ export function Home({
   book: Memory;
   toggle: () => void;
   refresh: () => void;
+  changeTeams: (enabled: boolean) => void;
   busy: boolean;
   sources: SourceResult[];
   last?: string;
@@ -356,14 +358,15 @@ export function Home({
                 </option>
               ))}
           </select>
-          {items.some((i) => i.source?.team) && (
+          {sources.some((s) => s.supportsTeamReviews) && (
             <label>
               <input
                 type="checkbox"
+                disabled={busy}
                 checked={team}
                 onChange={(e) => {
                   teams(e.target.checked);
-                  book.put("teams", e.target.checked);
+                  changeTeams(e.target.checked);
                 }}
               />
               Team reviews
@@ -380,12 +383,24 @@ export function Home({
             <summary>
               {sources.some((s) => s.warning || s.partial)
                 ? "Some sources need attention"
-                : "Connected sources"}
+                : sources.some((s) => s.limited)
+                  ? "Connected sources · Showing recent results"
+                  : "Connected sources"}
             </summary>
             {sources.map((s) => (
               <p key={s.name}>
-                {s.name} · {s.checked ? shortTime(s.checked) : "Unavailable"}{" "}
-                {s.warning ?? (s.partial ? "Partial results" : "")}
+                {s.name}
+                {s.checked && " · " + shortTime(s.checked)}
+                {" · " +
+                  s.rows.length +
+                  (s.rows.length === 1 ? " item" : " items")}
+                {s.limited &&
+                  " · Showing the most recently updated results. More are available in the tracker."}
+                {s.warning
+                  ? " · " + s.warning
+                  : s.partial
+                    ? " · Partial results"
+                    : ""}
               </p>
             ))}
           </details>

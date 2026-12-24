@@ -49,7 +49,11 @@ export function useWorkspace(
     wait(true);
     if (force) warn("");
     try {
-      const results = await window.desktop.workspace.discover(owner, force);
+      const results = await window.desktop.workspace.discover(
+        owner,
+        force,
+        book.get("teams", false),
+      );
       if (id === sequence.current) setSources(results);
     } catch {
       if (id === sequence.current)
@@ -121,7 +125,11 @@ export function useWorkspace(
       sources,
       busy,
       error,
-      refresh,
+      refresh: () => refresh(true),
+      changeTeams: (enabled: boolean) => {
+        book.put("teams", enabled);
+        void refresh(false);
+      },
       book,
       seen,
       ack,

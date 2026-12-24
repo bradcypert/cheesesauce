@@ -35,7 +35,7 @@ export type Query = {
   mine: boolean;
   cursor?: string;
 };
-export type Page<T> = { items: T[]; next?: string };
+export type Page<T> = { items: T[]; next?: string; partial?: boolean };
 export type Catalog = { labels: string[]; assignees: string[] };
 export type Operation = "create" | "update" | "comment";
 export type Change = {

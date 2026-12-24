@@ -56,6 +56,7 @@ export async function mockGitHub(app) {
       body: "### What happened\nAfter updating the desktop app, my previous sessions disappeared from the sidebar. The files are still on disk.\n\n### Steps to reproduce\n1. Start a conversation and close the app.\n2. Install an update and reopen it.\n3. Check the recent sessions list.",
     }));
     globalThis.writes = [];
+    globalThis.reviewSearches = 0;
     cp.execFile = (bin, args, opts, callback) => {
       if (!/(^|[\\/])gh(\.exe)?$/.test(bin))
         return original(bin, args, opts, callback);
@@ -71,7 +72,8 @@ export async function mockGitHub(app) {
             const id = Number(path.split("/")[4]);
             const target = issues.find((i) => i.number === id);
             let data;
-            if (path === "user") data = { id: 35, login: "avery" };
+            if (path === "user")
+              data = { id: globalThis.trackerUser ?? 35, login: "avery" };
             else if (path === "user/repos") data = projects;
             else if (path === "repos/northstar/orbit") data = projects[0];
             else if (path.endsWith("/labels"))
@@ -86,29 +88,40 @@ export async function mockGitHub(app) {
             else if (
               path === "search/issues" &&
               args[5].includes("review-requested")
-            )
+            ) {
+              const team = args[5].includes("-user-review-requested");
+              if (!team) globalThis.reviewSearches++;
               data = {
                 total_count: 1,
                 items: [
                   {
                     ...issues.find((i) => i.number === 86),
-                    id: 999,
-                    title: "Fix the shortcut palette",
+                    id: team ? 998 : 999,
+                    number: team ? 85 : 86,
+                    title: team
+                      ? "Team shortcut review"
+                      : "Fix the shortcut palette",
                     pull_request: {},
-                    html_url: "https://github.com/northstar/studio/pull/86",
+                    html_url:
+                      "https://github.com/northstar/studio/pull/" +
+                      (team ? 85 : 86),
                     repository_url:
                       "https://api.github.com/repos/northstar/studio",
                   },
                 ],
               };
-            else if (path === "repos/northstar/studio/pulls/86")
+            } else if (
+              path === "repos/northstar/studio/pulls/86" ||
+              path === "repos/northstar/studio/pulls/85"
+            )
               data = {
                 state: "open",
                 user: { id: 99 },
                 head: { sha: "abcd" },
                 base: { repo: projects[1] },
-                requested_reviewers: [{ id: 35 }],
-                html_url: "https://github.com/northstar/studio/pull/86",
+                requested_reviewers: id === 85 ? [] : [{ id: 35 }],
+                requested_teams: id === 85 ? [{ slug: "studio" }] : [],
+                html_url: "https://github.com/northstar/studio/pull/" + id,
               };
             else if (path === "search/issues" && args[5].includes("assignee"))
               data = {

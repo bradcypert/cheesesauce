@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { Linear } from "../src/issues/linear";
 import { IssueDesk, type LocalState } from "../src/issues/desk";
-import { Rejected } from "../src/issues/tracker";
+import { RateLimited, Rejected } from "../src/issues/tracker";
 import { operations } from "../src/issues/linear-queries";
 
 const conn = <T>(nodes: T[], endCursor?: string) => ({
@@ -314,6 +314,47 @@ test("partial GraphQL success and lost mutation responses require reconciliation
   await assert.rejects(desk.handle("publish", [result], scope), /Review/);
 });
 
+test("Linear preserves valid rows and cursors after reassignment or oversized label lists", async () => {
+  const { tracker, replies, connect } = fixture();
+  const { user, project } = await connect();
+  replies[operations.assigned] = {
+    issues: conn(
+      [
+        { ...row, team, assignee: { id: "me" } },
+        { ...row, team, id: "moved", assignee: null },
+        { ...row, team, id: "bad-url", url: "invalid", assignee: { id: "me" } },
+      ],
+      "after",
+    ),
+  };
+  const page = await tracker.incoming("assignments", user);
+  assert.deepEqual(
+    page.items.map((r) => r.issue?.id),
+    [row.id],
+  );
+  assert.equal(page.removed?.length, 1);
+  assert.equal(page.partial, true);
+  assert.equal(page.next, "after");
+  const oversized = { ...row, id: "oversized", labels: conn([], "more") };
+  replies[operations.search] = {
+    team: { issues: conn([oversized, row], "continue") },
+  };
+  const results = await tracker.search(project, {
+    state: "open",
+    mine: false,
+    text: "",
+  });
+  assert.deepEqual(
+    results.items.map((r) => r.id),
+    [row.id],
+  );
+  assert.equal(results.partial, true);
+  assert.equal(results.next, "continue");
+  replies[operations.issue] = { issue: oversized };
+  await assert.rejects(tracker.get(project, "ENG-42"), /Too many labels/);
+  replies[operations.assigned] = Response.json({}, { status: 429 });
+  await assert.rejects(tracker.incoming("assignments", user), RateLimited);
+});
 test("workspace discovery uses viewer assignments and explicit Linear review notifications only", async () => {
   const { tracker, replies, calls } = fixture();
   const user = await tracker.identity();

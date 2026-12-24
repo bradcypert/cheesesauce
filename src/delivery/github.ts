@@ -103,19 +103,34 @@ export class GitHubHost implements CodeHost {
     private api: Api = profileApi,
     private log = failedLog,
   ) {}
-  private async pages<T>(path: string, field?: string) {
+  private async pages<T>(
+    path: string,
+    field?: string,
+    incomplete?: (limited: boolean) => void,
+  ) {
     const rows: T[] = [];
-    for (let page = 1; page <= 10; page++) {
-      const data = await this.api(
-        path + (path.includes("?") ? "&" : "?") + "per_page=100&page=" + page,
-      );
-      const batch = field ? (data as Record<string, unknown>)[field] : data;
-      if (!Array.isArray(batch))
-        throw Error("GitHub returned an incomplete list.");
-      rows.push(...batch);
-      if (batch.length < 100) return rows;
+    // Probe once past ten full pages to distinguish exactly 1,000 from truncation.
+    for (let page = 1; page <= 11; page++) {
+      try {
+        const data = await this.api(
+          path + (path.includes("?") ? "&" : "?") + "per_page=100&page=" + page,
+        );
+        const batch = field ? (data as Record<string, unknown>)[field] : data;
+        if (!Array.isArray(batch))
+          throw Error("GitHub returned an incomplete list.");
+        if (page === 11 && batch.length) break;
+        rows.push(...batch);
+        if (batch.length < 100) return rows;
+      } catch (error) {
+        if (!incomplete) throw error;
+        incomplete(false);
+        return rows;
+      }
     }
-    throw Error("Too many GitHub results. Check the pull request directly.");
+    if (!incomplete)
+      throw Error("Too many GitHub results. Check the pull request directly.");
+    incomplete(true);
+    return rows;
   }
   async inspect(t: Target) {
     const path = root(t);
@@ -206,13 +221,26 @@ export class GitHubHost implements CodeHost {
     const path = root(t),
       number = pr.number,
       commit = path + "/commits/" + t.head;
+    const warnings = new Set<string>();
+    const read = <T>(label: string, url: string, field?: string) =>
+      this.pages<T>(url, field, (limited) => {
+        warnings.add(
+          limited
+            ? label + " limited to the first 1,000 results."
+            : label + " could not be fully loaded.",
+        );
+      });
     const [checks, statuses, reviews, comments, discussion] = await Promise.all(
       [
-        this.pages<Check>(commit + "/check-runs?filter=latest", "check_runs"),
-        this.pages<Status>(commit + "/status", "statuses"),
-        this.pages<Note>(path + "/pulls/" + number + "/reviews"),
-        this.pages<Note>(path + "/pulls/" + number + "/comments"),
-        this.pages<Note>(path + "/issues/" + number + "/comments"),
+        read<Check>(
+          "Checks",
+          commit + "/check-runs?filter=latest",
+          "check_runs",
+        ),
+        read<Status>("Commit statuses", commit + "/status", "statuses"),
+        read<Note>("Reviews", path + "/pulls/" + number + "/reviews"),
+        read<Note>("Inline comments", path + "/pulls/" + number + "/comments"),
+        read<Note>("Discussion", path + "/issues/" + number + "/comments"),
       ],
     );
     let passed = 0,
@@ -220,6 +248,10 @@ export class GitHubHost implements CodeHost {
       skipped = 0;
     const items: Signal[] = [];
     for (const c of checks) {
+      if (!c || !Number.isSafeInteger(c.id)) {
+        warnings.add("Some checks could not be read.");
+        continue;
+      }
       if (!c.conclusion) {
         running++;
         continue;
@@ -234,19 +266,26 @@ export class GitHubHost implements CodeHost {
       }
       const output = c.output;
       const lines = output?.annotations_count
-        ? await this.pages<Annotation>(
+        ? await read<Annotation>(
+            "Check annotations",
             path + "/check-runs/" + c.id + "/annotations",
           )
         : [];
       const job =
         c.app?.slug === "github-actions" &&
         c.details_url?.match(/\/actions\/runs\/\d+\/job\/(\d+)/)?.[1];
-      const log = job ? await this.log(t.repository, job) : undefined;
+      const log = job
+        ? await this.log(t.repository, job).catch(
+            () => "Failed step log unavailable.",
+          )
+        : undefined;
       const text = clean(
         [
           output?.title,
           log,
-          ...lines.map((a) => a.path + ":" + a.start_line + " " + a.message),
+          ...lines
+            .filter(Boolean)
+            .map((a) => a.path + ":" + a.start_line + " " + a.message),
           output?.summary,
           output?.text,
         ]
@@ -256,18 +295,22 @@ export class GitHubHost implements CodeHost {
       items.push({
         id: "check-" + c.id,
         kind: "check",
-        title: clean(c.name) + " · " + c.conclusion,
+        title: clean(c.name || "Check") + " · " + c.conclusion,
         text: text || "No diagnostic output was reported for this check.",
       });
     }
     for (const s of statuses) {
+      if (!s || !Number.isSafeInteger(s.id)) {
+        warnings.add("Some commit statuses could not be read.");
+        continue;
+      }
       if (s.state === "pending") running++;
       else if (s.state === "success") passed++;
       else
         items.push({
           id: "status-" + s.id,
           kind: "check",
-          title: clean(s.context) + " · " + s.state,
+          title: clean(s.context || "Status") + " · " + s.state,
           text: clean(s.description || "No status description."),
         });
     }
@@ -277,6 +320,14 @@ export class GitHubHost implements CodeHost {
       ["discussion", discussion],
     ] as const)
       for (const n of notes) {
+        if (
+          !n ||
+          !Number.isSafeInteger(n.id) ||
+          (n.body != null && typeof n.body !== "string")
+        ) {
+          warnings.add("Some review comments could not be read.");
+          continue;
+        }
         if (!n.body?.trim() || n.state === "DISMISSED" || n.state === "PENDING")
           continue;
         const author = "@" + (n.user?.login ?? "unknown");
@@ -305,6 +356,7 @@ export class GitHubHost implements CodeHost {
       passed,
       running,
       skipped,
+      warnings: [...warnings].sort(),
       fetched: Date.now(),
     };
   }

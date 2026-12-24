@@ -6,16 +6,23 @@ import {
   type Draft,
   type Scope,
 } from "../issues/types";
-import { Rejected, type Tracker } from "../issues/tracker";
+import { RateLimited, Rejected, type Tracker } from "../issues/tracker";
 import { scopeId, type Incoming, type SourceResult } from "./model";
 
-export type Feed = "assignments" | "reviews";
+const feedNames = {
+  assignments: "Assignments",
+  reviews: "Review requests",
+  teamReviews: "Team reviews",
+};
+export type Feed = keyof typeof feedNames;
+export type IncomingPage = Page<Incoming> & {
+  removed?: string[];
+  denied?: boolean;
+  throttled?: boolean;
+};
 export interface Source extends Pick<Tracker, "identity" | "project" | "info"> {
-  incoming(
-    feed: Feed,
-    user: Identity,
-    cursor?: string,
-  ): Promise<Page<Incoming> & { partial?: boolean }>;
+  readonly supportsTeamReviews?: boolean;
+  incoming(feed: Feed, user: Identity, cursor?: string): Promise<IncomingPage>;
 }
 export function incomingId(
   provider: string,
@@ -46,11 +53,12 @@ export function draftRow(d: Draft, name: string): Incoming {
   };
 }
 // Cache only in the desktop process. Every scan rechecks the tracker identity.
-// A partial result can add evidence but cannot withdraw earlier requests.
+// Preserve earlier rows on transient failures, never after an access denial.
 export class Discovery {
   private cache = new Map<string, SourceResult>();
   private generation = 0;
   private running?: Promise<SourceResult[]>;
+  private scanningTeams = false;
   constructor(
     private sources: Source[],
     private drafts: () => Draft[],
@@ -60,15 +68,27 @@ export class Discovery {
     this.generation++;
     this.running = undefined;
   }
-  discover(force: boolean) {
-    if (this.running) return this.running;
-    const pending = this.collect(force).finally(() => {
+  discover(force: boolean, includeTeams = false): Promise<SourceResult[]> {
+    if (this.running) {
+      if (this.scanningTeams === includeTeams) return this.running;
+      const generation = this.generation;
+      return this.running.then(() =>
+        generation === this.generation
+          ? this.discover(force, includeTeams)
+          : [],
+      );
+    }
+    this.scanningTeams = includeTeams;
+    const pending = this.collect(force, includeTeams).finally(() => {
       if (this.running === pending) this.running = undefined;
     });
     this.running = pending;
     return pending;
   }
-  private async collect(force: boolean): Promise<SourceResult[]> {
+  private async collect(
+    force: boolean,
+    includeTeams: boolean,
+  ): Promise<SourceResult[]> {
     const generation = this.generation;
     const result = (
       await Promise.all(
@@ -84,12 +104,12 @@ export class Discovery {
           try {
             const user = await source.identity();
             const saved = previous.filter((s) => s.owner === user.id);
+            const requested: Feed[] = ["assignments", "reviews"];
+            if (includeTeams && source.supportsTeamReviews)
+              requested.push("teamReviews");
             const feeds = await Promise.all(
-              (["assignments", "reviews"] as const).map(async (feed) => {
-                const title =
-                  name +
-                  " · " +
-                  (feed === "reviews" ? "Review requests" : "Assignments");
+              requested.map(async (feed) => {
+                const title = name + " · " + feedNames[feed];
                 const prior = saved.find((s) => s.name === title);
                 if (
                   !force &&
@@ -99,7 +119,16 @@ export class Discovery {
                   !prior.partial
                 )
                   return prior;
-                return this.scan(source, user, feed, title, prior);
+                const result = await this.scan(
+                  source,
+                  user,
+                  feed,
+                  title,
+                  prior,
+                );
+                if (feed === "reviews" && source.supportsTeamReviews)
+                  result.supportsTeamReviews = true;
+                return result;
               }),
             );
             const drafts = await this.authorizedDrafts(source, user);
@@ -126,40 +155,60 @@ export class Discovery {
     prior?: SourceResult,
   ): Promise<SourceResult> {
     const rows = new Map<string, Incoming>();
+    const removed = new Set<string>();
     let cursor: string | undefined,
-      partial = false;
+      partial = false,
+      throttled = false,
+      denied = false;
     try {
       for (let page = 0; page < 3; page++) {
         const result = await source.incoming(feed, user, cursor);
+        for (const id of result.removed ?? []) {
+          removed.add(id);
+          rows.delete(id);
+        }
         for (const row of result.items)
-          if (row.account === user.id && !rows.has(row.id))
+          if (
+            row.account === user.id &&
+            !removed.has(row.id) &&
+            !rows.has(row.id)
+          )
             rows.set(row.id, row);
-        partial ||= !!result.partial;
+        throttled ||= !!result.throttled;
+        partial ||= !!result.partial || throttled;
+        denied ||= !!result.denied;
         cursor = result.next;
-        if (!cursor) break;
+        if (!cursor || throttled) break;
       }
-      partial ||= !!cursor;
     } catch (e) {
-      if (e instanceof Rejected)
+      if (e instanceof RateLimited) throttled = true;
+      else if (e instanceof Rejected)
         return {
           name,
           rows: [],
-          warning: "Access unavailable. Check permissions or rate limits.",
+          warning: "Access unavailable. Check your account and permissions.",
         };
       partial = true;
     }
-    if (partial)
+    if (partial && !denied)
       for (const row of prior?.rows ?? [])
-        if (!rows.has(row.id)) rows.set(row.id, row);
+        if (!rows.has(row.id) && !removed.has(row.id)) rows.set(row.id, row);
     return {
       name,
       owner: user.id,
       rows: [...rows.values()],
-      checked: partial ? prior?.checked : Date.now(),
-      partial,
-      warning: partial
-        ? "Partial results. Earlier items may be stale."
-        : undefined,
+      checked: partial || denied ? prior?.checked : Date.now(),
+      partial: partial || denied,
+      limited: !!cursor && !partial && !denied,
+      warning: denied
+        ? "Some items could not be verified. Check repository access or try again later."
+        : throttled
+          ? "Rate limit reached. Earlier items may be stale. Try refreshing later."
+          : partial
+            ? prior?.checked
+              ? "Partial results. Earlier items may be stale."
+              : "Incomplete response. Refresh to try again."
+            : undefined,
     };
   }
   private async authorizedDrafts(
@@ -175,23 +224,31 @@ export class Discovery {
     if (!drafts.length) return [];
     const scopes = new Map(drafts.map((d) => [scopeId(d.scope), d.scope]));
     const allowed = new Set<string>();
-    await Promise.all(
-      [...scopes.values()].slice(0, 20).map(async (scope: Scope) => {
-        try {
-          const project = await source.project(scope.project.name);
-          if (sameScope(scope, { ...scope, user, project }))
-            allowed.add(scopeId(scope));
-        } catch {
-          /* Private drafts stay hidden until access is confirmed. */
-        }
-      }),
-    );
+    // Bound concurrent requests without permanently hiding later projects.
+    const projects = [...scopes.values()];
+    for (let start = 0; start < projects.length; start += 4) {
+      await Promise.all(
+        projects.slice(start, start + 4).map(async (scope: Scope) => {
+          try {
+            const project = await source.project(scope.project.name);
+            if (sameScope(scope, { ...scope, user, project }))
+              allowed.add(scopeId(scope));
+          } catch {
+            /* Private drafts stay hidden until access is confirmed. */
+          }
+        }),
+      );
+    }
     return [
       {
         name: source.info.name + " · Drafts",
         owner: user.id,
         checked: Date.now(),
         partial: allowed.size !== scopes.size,
+        warning:
+          allowed.size !== scopes.size
+            ? "Some draft projects could not be verified. Reconnect to see their drafts."
+            : undefined,
         rows: drafts
           .filter((d) => allowed.has(scopeId(d.scope)))
           .map((d) => draftRow(d, source.info.name)),

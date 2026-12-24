@@ -76,12 +76,13 @@ export function DeliveryPanel({
   async function load() {
     wait(true);
     warn("");
-    set(undefined);
+    if (!inbox) set(undefined);
     pick([]);
     review(false);
     try {
       set((await act({ type: "prepareDelivery", ...ref })).preview);
     } catch (e) {
+      set(undefined);
       warn(message(e));
     } finally {
       wait(false);
@@ -146,7 +147,9 @@ export function DeliveryPanel({
         {busy && (
           <p className="i-line">
             <LoaderCircle className="spin" />{" "}
-            {preview ? "Applying approval…" : "Checking the latest state…"}
+            {preview && (!inbox || confirm)
+              ? "Applying approval…"
+              : "Checking the latest state…"}
           </p>
         )}
         {error && <Note>{error}</Note>}
@@ -281,7 +284,14 @@ export function DeliveryPanel({
                     </button>
                   )}
                 </div>
+                {!!inbox.warnings?.length && (
+                  <Note>
+                    Partial feedback. {inbox.warnings.join(" ")} Refresh or
+                    check GitHub for the rest.
+                  </Note>
+                )}
                 <p>
+                  {inbox.warnings?.length ? "Loaded results · " : ""}
                   {inbox.passed} passed · {inbox.running} pending ·{" "}
                   {inbox.items.filter((i) => i.kind === "check").length} failed
                   {!!inbox.skipped &&
@@ -293,7 +303,7 @@ export function DeliveryPanel({
                     Inspect excerpts for private data. Replies stay local.
                   </p>
                 )}
-                {!inbox.items.length && (
+                {!inbox.items.length && !inbox.warnings?.length && (
                   <p className="i-line">
                     <Check />
                     No failures or comments to address.
@@ -311,6 +321,7 @@ export function DeliveryPanel({
                           {!confirm && (
                             <input
                               type="checkbox"
+                              disabled={busy}
                               checked={selection.includes(item.id)}
                               onChange={(e) =>
                                 pick(

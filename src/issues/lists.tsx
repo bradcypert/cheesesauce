@@ -181,7 +181,13 @@ export function InboxList({
             </button>
           </div>
         ))}
-        {!loading && !page.items.length && (
+        {page.partial && (
+          <p className="i-pad">
+            Some issues could not be loaded safely. Refresh or check the
+            tracker.
+          </p>
+        )}
+        {!loading && !page.items.length && !page.partial && (
           <p className="i-pad">No matching issues.</p>
         )}
         {page.next && (

@@ -84,6 +84,7 @@ export async function testDelivery(app, win, git) {
                 name: "Regression tests",
                 conclusion: "failure",
                 output: {
+                  annotations_count: 1,
                   summary: "Expected null for a whitespace-only session.",
                 },
               },
@@ -91,6 +92,7 @@ export async function testDelivery(app, win, git) {
             ],
           },
           ["commits/" + sha + "/status"]: { statuses: [] },
+          "check-runs/22/annotations": null,
           "pulls/91/reviews": [
             {
               id: 78,
@@ -151,6 +153,9 @@ export async function testDelivery(app, win, git) {
   await click("Open draft PR");
   await dialog.waitFor({ state: "hidden" });
   await click("CI & feedback");
+  await dialog
+    .getByText(/Check annotations could not be fully loaded/)
+    .waitFor();
   await dialog.getByText(/Regression tests/).click();
   await dialog.getByText(/@sam · session.js/).click();
   await win.screenshot({ path: "release/delivery-feedback.png", scale: "css" });

@@ -10,7 +10,7 @@ import {
 } from "../src/workspace/model";
 import { Discovery, type Source } from "../src/workspace/discovery";
 import { GitHub } from "../src/issues/github";
-import { Rejected } from "../src/issues/tracker";
+import { RateLimited, Rejected } from "../src/issues/tracker";
 import type { Task } from "../src/tasks/types";
 import type { Draft } from "../src/issues/types";
 const user = { id: "42", name: "alex" },
@@ -132,6 +132,110 @@ test("pagination preserves earlier evidence only for the verified account, and d
   mode = "denied";
   assert.deepEqual(await scan(), []);
 });
+test("throttling preserves verified pages and earlier evidence, access loss clears both", async () => {
+  let mode = "first";
+  const source: Source = {
+    info: new GitHub().info,
+    identity: async () => user,
+    project: async () => project,
+    incoming: async (feed, _, cursor) => {
+      if (feed !== "assignments") return { items: [] };
+      if (mode === "first") return { items: [row] };
+      if (!cursor) return { items: [{ ...row, id: "fresh" }], next: "2" };
+      if (mode === "limit") throw new RateLimited();
+      throw new Rejected();
+    },
+  };
+  const discovery = new Discovery([source], () => []);
+  await discovery.discover(true);
+  mode = "limit";
+  const [partial] = await discovery.discover(true);
+  assert.deepEqual(
+    partial.rows.map((r) => r.id),
+    ["fresh", row.id],
+  );
+  assert.match(partial.warning!, /rate limit/i);
+  mode = "denied";
+  assert.deepEqual((await discovery.discover(true))[0].rows, []);
+});
+
+test("partial GitHub refresh never resurrects closed or withdrawn requests", async () => {
+  let refresh = false;
+  const url = (n: number) => "https://github.com/orbit/core/pull/" + n;
+  const github = new GitHub(async (path) => {
+    if (path === "user") return { id: 42, login: user.name };
+    if (path.startsWith("search/")) {
+      if (path.includes("assignee")) return { items: [], total_count: 0 };
+      return {
+        items: [1, 2, 3].map((n) => ({
+          id: n,
+          number: n,
+          title: "Review",
+          state: "open",
+          pull_request: {},
+          updated_at: "2026-01-01",
+          html_url: url(n),
+          repository_url: "https://api.github.com/repos/orbit/core",
+        })),
+        total_count: 3,
+      };
+    }
+    const n = Number(path.split("/").at(-1));
+    if (refresh && n === 3) throw Error("offline");
+    return {
+      state: refresh && n === 1 ? "closed" : "open",
+      html_url: url(n),
+      user: { id: 73 },
+      head: { sha: "head" },
+      requested_teams: [],
+      requested_reviewers: refresh ? [] : [{ id: 42 }],
+      base: { repo: { id: 7, full_name: project.name, private: true } },
+    };
+  });
+  const discovery = new Discovery([github], () => []);
+  assert.equal((await discovery.discover(true))[1].rows.length, 3);
+  refresh = true;
+  const reviews = (await discovery.discover(true))[1];
+  assert.equal(reviews.partial, true);
+  assert.deepEqual(
+    reviews.rows.map((r) => r.url),
+    [url(3)],
+  );
+});
+
+test("draft verification reaches project 21 with bounded concurrency and no false warning", async () => {
+  const drafts = Array.from(
+    { length: 21 },
+    (_, i) =>
+      ({
+        id: String(i),
+        fields: { title: "Draft" },
+        status: "draft",
+        scope: {
+          ...scope,
+          project: { ...project, name: "orbit/" + i, id: String(i) },
+        },
+      }) as Draft,
+  );
+  let active = 0,
+    peak = 0;
+  const source: Source = {
+    info: new GitHub().info,
+    identity: async () => user,
+    incoming: async () => ({ items: [] }),
+    project: async (name) => {
+      peak = Math.max(peak, ++active);
+      await Promise.resolve();
+      active--;
+      return drafts.find((d) => d.scope.project.name === name)!.scope.project;
+    },
+  };
+  const discovery = new Discovery([source], () => drafts);
+  const result = (await discovery.discover(true)).at(-1)!;
+  assert.equal(result.rows.length, 21);
+  assert.equal(result.partial, false);
+  assert.ok(peak <= 4);
+});
 test("GitHub verifies direct requests, distinguishes teams and allows only confirmed PR URLs", async () => {
   let team = false,
     head = "a";
@@ -152,7 +256,11 @@ test("GitHub verifies direct requests, distinguishes teams and allows only confi
       };
     const query = new URLSearchParams(path.split("?")[1]).get("q");
     if (query?.includes("assignee:")) return { items: [], total_count: 0 };
-    assert.equal(query, "is:open is:pr review-requested:@me");
+    assert.ok(query?.includes("archived:false"));
+    const teamQuery = query?.includes("-user-review-requested:@me");
+    assert.ok(query?.includes("user-review-requested:@me"));
+    if (teamQuery) assert.ok(team);
+    if (team !== teamQuery) return { items: [], total_count: 0 };
     return {
       items: [
         {
@@ -176,9 +284,90 @@ test("GitHub verifies direct requests, distinguishes teams and allows only confi
   await assert.rejects(desk.url("https://example.com"));
   team = true;
   head = "b";
-  const [second] = (await desk.discover(true)).flatMap((s) => s.rows);
+  assert.equal((await desk.discover(true)).flatMap((s) => s.rows).length, 0);
+  const [second] = (await desk.discover(true, true)).flatMap((s) => s.rows);
   assert.equal(second.team, true);
   assert.notEqual(second.version, first.version);
   desk.invalidate();
   await assert.rejects(desk.url(first.id));
+});
+
+test("a stale archived assignment on a later page does not erase active work", async () => {
+  const issue = (repo: string, id: number) => ({
+    id,
+    number: id,
+    state: "open",
+    title: "Example",
+    assignees: [{ id: 42 }],
+    updated_at: "2026-01-01",
+    html_url: "https://github.com/orbit/" + repo + "/issues/" + id,
+    repository_url: "https://api.github.com/repos/orbit/" + repo,
+  });
+  const searches: string[] = [];
+  let denied = false;
+  const github = new GitHub(async (path) => {
+    if (path === "user") return { id: 42, login: user.name };
+    if (path.startsWith("repos/")) {
+      if (denied && path === "repos/orbit/other")
+        throw new Rejected("Unavailable");
+      return {
+        id: path,
+        full_name: path.slice(6),
+        has_issues: !path.endsWith("disabled"),
+        archived: path.endsWith("archive"),
+        private: true,
+      };
+    }
+    const params = new URLSearchParams(path.split("?")[1]),
+      q = params.get("q")!;
+    searches.push(q);
+    if (!q.includes("assignee:")) return { items: [], total_count: 0 };
+    return {
+      items:
+        params.get("page") === "1"
+          ? [issue("core", 1)]
+          : [issue("archive", 2), issue("other", 3), issue("disabled", 4)],
+      total_count: 28,
+    };
+  });
+  const desk = new Discovery([github], () => []);
+  const [first] = await desk.discover(true);
+  assert.equal(first.warning, undefined);
+  assert.deepEqual(
+    first.rows.map((r) => r.display),
+    ["#1", "#3"],
+  );
+  assert.ok(searches.every((q) => q.includes("archived:false")));
+  denied = true;
+  const [next] = await desk.discover(true);
+  assert.deepEqual(
+    next.rows.map((r) => r.display),
+    ["#1"],
+  );
+  assert.ok(next.warning);
+});
+
+test("a successful scan capped at three pages is fresh and cacheable", async () => {
+  let requests = 0;
+  const source: Source = {
+    info: new GitHub().info,
+    identity: async () => user,
+    project: async () => project,
+    incoming: async (feed) => {
+      if (feed === "assignments") return { items: [] };
+      requests++;
+      return {
+        items: [{ ...row, id: "r" + requests }],
+        next: String(requests + 1),
+      };
+    },
+  };
+  const discovery = new Discovery([source], () => []);
+  const [, result] = await discovery.discover(true);
+  assert.equal(result.rows.length, 3);
+  assert.equal(result.warning, undefined);
+  assert.ok(result.checked);
+  assert.ok(result.limited);
+  await discovery.discover(false);
+  assert.equal(requests, 3);
 });

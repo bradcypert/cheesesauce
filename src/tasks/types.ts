@@ -109,6 +109,9 @@ export type Task = {
   error?: string;
   updated: number;
 };
+export function currentChecks(t: Task) {
+  return t.changed ? [] : t.checks;
+}
 export type TaskAction =
   | import("../delivery/types").DeliveryAction
   | import("../review/types").ReviewAction

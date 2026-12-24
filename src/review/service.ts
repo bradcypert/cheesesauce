@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { Task } from "../tasks/types";
+import { currentChecks, type Task } from "../tasks/types";
 import type { AgentProvider } from "../provider";
 import { permitted } from "../tasks/git";
 import { anchor, parsePatch, type Anchor } from "./diff";
@@ -168,7 +168,8 @@ export async function analyze(t: Task, p: AgentProvider, signal: AbortSignal) {
   );
   const input = JSON.stringify({
     plan: t.plan,
-    checks: t.checks.map(({ command, status, code }) => ({
+    checksOutdated: !!t.changed,
+    checks: currentChecks(t).map(({ command, status, code }) => ({
       command,
       status,
       code,

@@ -107,6 +107,40 @@ function fixture() {
     );
   return { open, desk, tracker, save, sent, read: () => state };
 }
+test("the desk hides saved drafts until identity and project access are verified again", async () => {
+  const { open, tracker, save, read } = fixture();
+  const [draft] = await save(create);
+  const desk = open();
+  tracker.identity = async () => ({ ...scope.user, id: "someone-else" });
+  assert.deepEqual((await desk.handle("state", undefined)).drafts, []);
+  await assert.rejects(desk.handle("discard", draft, scope));
+  tracker.identity = async () => scope.user;
+  tracker.project = async () => {
+    throw new Rejected("offline");
+  };
+  const hidden = await desk.handle("state", undefined);
+  assert.equal(hidden.scope, undefined);
+  assert.deepEqual(hidden.drafts, []);
+  assert.equal(read().drafts.length, 1);
+  tracker.project = async () => scope.project;
+  assert.equal((await desk.handle("state", undefined)).drafts[0].id, draft.id);
+});
+
+test("a successful GitHub write with an unexpected destination cannot be replayed", async () => {
+  const { desk, save, tracker, open } = fixture();
+  let posts = 0;
+  const github = new GitHub(async () => {
+    posts++;
+    return { number: 1, html_url: "https://github.com/org/moved/issues/1" };
+  });
+  tracker.publish = (_, change) =>
+    github.publish({ ...scope.project, name: "org/original" }, change);
+  const [result] = await desk.handle("publish", await save(create), scope);
+  assert.equal(result.status, "uncertain");
+  await assert.rejects(open().handle("publish", [result], scope), /latest/);
+  assert.equal(posts, 1);
+});
+
 test("opaque provider keys, revision-specific approval and local-only links survive restart", async () => {
   const { open, desk, save, sent } = fixture();
   const [d] = await save(create);

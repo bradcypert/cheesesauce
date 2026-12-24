@@ -36,11 +36,17 @@ export type SourceResult = {
   warning?: string;
   owner?: string;
   partial?: boolean;
+  limited?: boolean;
+  supportsTeamReviews?: boolean;
 };
 export type WorkspaceBridge = {
   read: (owner: Audience) => Record<string, string>;
   save: (owner: Audience, key: string, value: string | null) => void;
-  discover: (owner: Audience, force: boolean) => Promise<SourceResult[]>;
+  discover: (
+    owner: Audience,
+    force: boolean,
+    includeTeams: boolean,
+  ) => Promise<SourceResult[]>;
   open: (owner: Audience, id: string) => Promise<void>;
 };
 export type Group = "Needs you" | "Incoming" | "Running" | "Recent";

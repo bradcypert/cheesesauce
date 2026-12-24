@@ -178,10 +178,13 @@ async function start() {
     trust(e);
     if (authorized(o)) workspace.save(o, k, v);
   });
-  ipcMain.handle("workspace-discover", async (e, o, force) => {
+  ipcMain.handle("workspace-discover", async (e, o, force, includeTeams) => {
     trust(e);
     if (!authorized(o)) return [];
-    const result = await discovery.discover(force === true);
+    const result = await discovery.discover(
+      force === true,
+      includeTeams === true,
+    );
     return authorized(o) ? result : [];
   });
   ipcMain.handle("workspace-open", async (e, o, id) => {

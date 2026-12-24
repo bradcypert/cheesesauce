@@ -32,6 +32,7 @@ import {
 import type { CheckRunner } from "./checks";
 import {
   runningTask,
+  currentChecks,
   type Repository,
   type Task,
   type TaskAction,
@@ -105,19 +106,20 @@ export class Tasks {
     return this.list()
       .map((t) => {
         const c = this.runs.get(t.id);
+        const checks = currentChecks(t);
         return {
           title: t.issue.title,
           status: c?.signal.aborted
             ? "Stopping"
             : c && t.phase === "review"
               ? "Analyzing review"
-              : taskStatus(t),
+              : taskStatus(t) + (t.changed ? " · Checks outdated" : ""),
           run: runId(c),
           active: !!c,
           pr: t.delivery?.pull?.number,
-          passed: t.checks.filter((x) => x.status === "passed").length,
-          failed: t.checks.filter((x) => x.status === "failed").length,
-          total: t.checks.length,
+          passed: checks.filter((x) => x.status === "passed").length,
+          failed: checks.filter((x) => x.status === "failed").length,
+          total: checks.length,
         };
       })
       .sort((a, b) => Number(b.active) - Number(a.active));
@@ -187,18 +189,16 @@ export class Tasks {
         }
         verify(t, a);
         if (a.type === "revise") {
-          this.agent(t);
-          startRound(t, a.threads);
-          this.begin(t, true);
+          this.begin(t, true, {
+            prepare: (next) => startRound(next, a.threads),
+          });
           return;
         }
         if (a.type === "analyze") {
           const provider = this.agent(t);
-          const ctrl = new AbortController();
-          this.runs.set(t.id, ctrl);
-          t.review!.reviewing = true;
-          t.error = undefined;
-          this.persist(t);
+          const ctrl = this.register(t, (next) => {
+            next.review!.reviewing = true;
+          });
           void analyze(t, provider, ctrl.signal)
             .catch((e) => {
               t.error = ctrl.signal.aborted ? "Review stopped." : describe(e);
@@ -371,13 +371,11 @@ export class Tasks {
         this.persist(t);
         return { tasks: this.list(), id };
       }
-      this.tasks.unshift(t);
-      this.begin(
-        t,
-        false,
-        a.instruction ||
+      this.begin(t, false, {
+        instruction:
+          a.instruction ||
           "Inspect the repository and propose a plan for this task.",
-      );
+      });
       return { tasks: this.list(), id };
     }
     if (!("id" in a)) return { tasks: this.list() };
@@ -428,10 +426,15 @@ export class Tasks {
               r.options.setup !== "offline"
             )
               throw Error("No offline restore to resume.");
-            r.options.setup = "download";
           }
-          r.reason = undefined;
-          this.begin(t, true, undefined, undefined, "resume");
+          this.begin(t, true, {
+            mode: "resume",
+            prepare(next) {
+              if (a.download) next.run!.options.setup = "download";
+              next.run!.reason = undefined;
+            },
+          });
+          return { tasks: this.list() };
         }
       }
       this.persist(t);
@@ -465,15 +468,19 @@ export class Tasks {
           this.persist(t);
           throw Error("Files changed. Inspect the updated revision.");
         }
-        this.agent(t);
-        if (a.type === "fix") {
-          archiveRound(t, []);
-          delete t.review!.pending;
-        } else {
-          t.review!.accepted = undefined;
-          t.review!.serial++;
-        }
-        this.begin(t, true, a.instruction, undefined, a.type);
+        this.begin(t, true, {
+          mode: a.type,
+          instruction: a.instruction,
+          prepare(next) {
+            if (a.type === "fix") {
+              archiveRound(next, []);
+              delete next.review!.pending;
+            } else {
+              next.review!.accepted = undefined;
+              next.review!.serial++;
+            }
+          },
+        });
       } finally {
         this.checking.delete(t.id);
       }
@@ -511,9 +518,7 @@ export class Tasks {
           a,
           () => this.persist(t),
           () => {
-            this.agent(t);
-            archiveRound(t, []);
-            this.begin(t, true);
+            this.begin(t, true, { prepare: (next) => archiveRound(next, []) });
           },
         );
         return { tasks: this.list(), preview };
@@ -556,7 +561,7 @@ export class Tasks {
           throw Error(
             "Save the edited plan and review its new version before approving.",
           );
-        this.begin(t, true, undefined, options(t, a.options));
+        this.begin(t, true, { policy: options(t, a.options) });
       } else if (a.type === "save" || a.type === "discuss") {
         if (a.type === "discuss") this.agent(t);
         if (JSON.stringify(plan) !== JSON.stringify(t.plan)) {
@@ -566,35 +571,54 @@ export class Tasks {
           this.persist(t);
         }
         if (a.type === "discuss" && a.instruction?.trim())
-          this.begin(t, false, a.instruction.trim());
+          this.begin(t, false, { instruction: a.instruction.trim() });
       }
     }
     return { tasks: this.list() };
   }
+  // Stage review history, approvals and run state together. A failed save
+  // must leave the previous task retryable and no live controller behind.
+  private register(t: Task, prepare: (next: Task) => void) {
+    const next = structuredClone(t);
+    prepare(next);
+    next.error = undefined;
+    this.store.save(next);
+    Object.assign(t, next);
+    if (!this.tasks.includes(t)) this.tasks.unshift(t);
+    const ctrl = new AbortController();
+    this.runs.set(t.id, ctrl);
+    this.notify();
+    return ctrl;
+  }
   private begin(
     t: Task,
     implement: boolean,
-    instruction?: string,
-    policy: RunOptions = { repairs: 0 },
-    mode: "start" | "resume" | "fix" | "rerun" = "start",
+    {
+      instruction,
+      policy = { repairs: 0 },
+      mode = "start",
+      prepare,
+    }: {
+      instruction?: string;
+      policy?: RunOptions;
+      mode?: "start" | "resume" | "fix" | "rerun";
+      prepare?: (next: Task) => void;
+    },
   ) {
     const p = this.agent(t);
-    if (implement) {
-      t.approved = t.version;
-      if (mode !== "resume") beginRun(t, policy, mode, instruction);
-    }
-    t.phase = implement
-      ? t.run?.step === "setup"
-        ? "preparing"
-        : "implementing"
-      : "planning";
-    t.error = undefined;
-    t.updated = Date.now();
-    if (!implement && instruction)
-      t.messages.push({ role: "user", text: instruction });
-    const ctrl = new AbortController();
-    this.runs.set(t.id, ctrl);
-    this.persist(t);
+    const ctrl = this.register(t, (next) => {
+      prepare?.(next);
+      if (implement) {
+        next.approved = next.version;
+        if (mode !== "resume") beginRun(next, policy, mode, instruction);
+        next.phase = next.run?.step === "setup" ? "preparing" : "implementing";
+      } else {
+        next.phase = "planning";
+        if (instruction)
+          next.messages.push({ role: "user", text: instruction });
+      }
+      next.updated = Date.now();
+    });
     void this.run(t, p, ctrl.signal, implement);
   }
   private async run(

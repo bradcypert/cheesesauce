@@ -66,13 +66,36 @@ export class IssueDesk {
     if (!t) throw Error("Unknown issue provider.");
     return t;
   }
-  private state(): DeskState {
+  private async verifyAccess(scope: Scope) {
+    const t = this.tracker(scope.provider);
+    const [user, project] = await Promise.all([
+      t.identity(),
+      t.project(scope.project.name),
+    ]);
+    if (
+      scope !== this.data.scope ||
+      !sameScope(scope, { provider: t.info.id, user, project }) ||
+      project.private !== scope.project.private ||
+      project.visibility !== scope.project.visibility
+    )
+      throw Error(
+        "Account, project or visibility changed. Reconnect and review your drafts.",
+      );
+    return project;
+  }
+  private async state(connected?: Scope): Promise<DeskState> {
+    const scope = this.data.scope;
+    const providers = this.trackers.map((t) => t.info);
+    if (
+      !scope ||
+      (scope !== connected &&
+        !(await this.verifyAccess(scope).catch(() => false)))
+    )
+      return { providers, drafts: [] };
     return {
-      providers: this.trackers.map((t) => t.info),
-      scope: this.data.scope,
-      drafts: this.data.drafts.filter((d) =>
-        sameScope(d.scope, this.data.scope),
-      ),
+      providers,
+      scope,
+      drafts: this.data.drafts.filter((d) => sameScope(d.scope, scope)),
     };
   }
   private find(ref: Reference) {
@@ -148,20 +171,7 @@ export class IssueDesk {
       throw Error("Review the latest drafts before publishing.");
     this.publishing = true;
     try {
-      const [actor, project] = await Promise.all([
-        t.identity(),
-        t.project(scope.project.name),
-      ]);
-      if (
-        actor.id !== scope.user.id ||
-        project.id !== scope.project.id ||
-        project.name !== scope.project.name ||
-        project.private !== scope.project.private ||
-        project.visibility !== scope.project.visibility
-      )
-        throw Error(
-          "Account, project or visibility changed. Reconnect and review your drafts.",
-        );
+      const project = await this.verifyAccess(scope);
       for (const d of drafts) {
         let sent = false;
         try {
@@ -270,13 +280,18 @@ export class IssueDesk {
         throw Error("The tracker account or project changed.");
       this.data.scope = { provider: t.info.id, user, project };
       this.store.write(this.data);
-      return this.state();
+      return this.state(this.data.scope);
     }
     const scope = this.data.scope;
     if (!scope || !sameScope(expected, scope))
       throw Error("Select the project again to continue.");
     const t = this.tracker(scope.provider),
       p = scope.project;
+    if (["save", "restore", "discard", "link", "suggest"].includes(name)) {
+      await this.verifyAccess(scope);
+      if (this.publishing || this.configuring)
+        throw Error("Wait for the current operation to finish.");
+    }
     switch (name) {
       case "search":
         return t.search(p, args as Requests["search"][0]);
@@ -299,12 +314,14 @@ export class IssueDesk {
         if (!a) throw Error("Choose an agent.");
         this.agent = new AbortController();
         try {
-          return await suggest(
+          const result = await suggest(
             a,
             req,
             this.agent.signal,
             t.info.singleAssignee,
           );
+          await this.verifyAccess(scope);
+          return result;
         } finally {
           this.agent = undefined;
         }

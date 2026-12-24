@@ -116,6 +116,70 @@ test("feedback collects failed job logs, annotations, statuses, reviews and both
   assert.match(data.items[0].text, /build failed.*a.ts:3 type mismatch/s);
   assert.doesNotMatch(data.items[0].text, /hidden-value/);
 });
+test("missing annotations, statuses and later comment pages preserve verified feedback", async () => {
+  const host = new GitHubHost(
+    async () => {},
+    async (endpoint) => {
+      if (endpoint.includes("/check-runs?"))
+        return {
+          check_runs: [
+            {
+              id: 1,
+              name: "Linux",
+              conclusion: "failure",
+              output: { annotations_count: 1, title: "Compilation failed" },
+            },
+          ],
+        };
+      if (endpoint.includes("/annotations") || endpoint.includes("/status?"))
+        throw Error("Unavailable");
+      if (endpoint.includes("/reviews"))
+        return [{ id: 11, body: "Please add tests" }];
+      if (endpoint.includes("/pulls/44/comments")) {
+        if (endpoint.endsWith("page=2")) throw Error("Timeout");
+        return Array.from({ length: 100 }, (_, id) => ({ id, body: "Inline" }));
+      }
+      return [];
+    },
+  );
+  const result = await host.feedback(target, { number: 44, url: "" });
+  assert.equal(result.items.length, 102);
+  assert.equal(
+    result.items.find((s) => s.id === "review-11")?.text,
+    "Please add tests",
+  );
+  assert.equal(
+    result.items.find((s) => s.id === "check-1")?.text,
+    "Compilation failed",
+  );
+  assert.equal(result.warnings.length, 3);
+  assert.match(result.warnings.join(" "), /annotations/);
+});
+test("exactly 1,000 comments are complete and additional pages are explicitly limited", async () => {
+  let extra = false;
+  const host = new GitHubHost(
+    async () => {},
+    async (url) => {
+      if (url.includes("/status?")) return { statuses: [] };
+      if (url.includes("/check-runs?")) return { check_runs: [] };
+      if (!url.includes("/issues/44/comments")) return [];
+      const page = Number(new URLSearchParams(url.split("?")[1]).get("page"));
+      if (page === 11) return extra ? [{ id: 1001, body: "Extra" }] : [];
+      return Array.from({ length: 100 }, (_, i) => ({
+        id: 100 * (page - 1) + i,
+        body: "Comment",
+      }));
+    },
+  );
+  const pull = { number: 44, url: "" };
+  const exact = await host.feedback(target, pull);
+  assert.equal(exact.items.length, 1000);
+  assert.deepEqual(exact.warnings, []);
+  extra = true;
+  const limited = await host.feedback(target, pull);
+  assert.equal(limited.items.length, 1000);
+  assert.match(limited.warnings[0], /limited/);
+});
 test("common embedded credentials block delivery previews", () => {
   assert.throws(() => checkText("password=" + "x".repeat(30)), /credential/);
   const url = new URL("https://example.invalid");

@@ -19,6 +19,7 @@ export type Signal = {
 export type Inbox = {
   head: string;
   items: Signal[];
+  warnings?: string[];
   passed: number;
   running: number;
   skipped?: number;

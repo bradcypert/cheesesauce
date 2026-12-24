@@ -1,5 +1,11 @@
 import { InboxList, DraftList, ready, title } from "./lists";
-import { useState, useEffect, useRef, type ReactNode } from "react";
+import {
+  useState,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  type ReactNode,
+} from "react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -148,6 +154,7 @@ export function IssueWorkspace({
   const [matching, searching] = useState(false),
     [searched, didSearch] = useState(false);
   const [verifyRetry, retry] = useState(false);
+  const [checkingAccess, setCheckingAccess] = useState(false);
 
   const [unsaved, restore] = useState<Editing>();
   const [triage, setTriage] = useState(false);
@@ -173,12 +180,36 @@ export function IssueWorkspace({
       ? [issue]
       : [];
   const trigger = (d: DeskState) => {
+    if (scope && !sameScope(scope, d.scope)) {
+      // Keep a new, unsaved issue when its author chooses another destination.
+      if (!d.scope || editing?.draft || editing?.proposal.before)
+        edit(undefined);
+      review(undefined);
+      linkTo(undefined);
+      restore(undefined);
+      undoable(undefined);
+      related([]);
+      didSearch(false);
+      setPage({ items: [] });
+      discussion([]);
+      options(empty);
+      report("");
+      seed("");
+      contextFrom(undefined);
+      pick([]);
+      check([]);
+      setQuery(initialQuery);
+    }
     setState(d);
     status(d.drafts);
   };
   async function sync() {
     const next = await call("state", undefined);
     trigger(next);
+    if (!sameScope(next.scope, scope))
+      throw Error(
+        "Project access changed. Reconnect to check your saved drafts.",
+      );
     return next;
   }
   useEffect(() => {
@@ -290,6 +321,31 @@ export function IssueWorkspace({
     return () => clearTimeout(id);
   }, [toast]);
   const scopeKey = JSON.stringify(scope);
+  // The active CLI account can change while the desktop is in the background.
+  useLayoutEffect(() => {
+    if (!scope) return;
+    let current = true;
+    const verify = async () => {
+      setCheckingAccess(true);
+      const next = await call("state", undefined).catch(() => undefined);
+      if (!current) return;
+      setCheckingAccess(false);
+      if (sameScope(scope, next?.scope)) return;
+      invalidate();
+      trigger({ providers: state.providers, drafts: [] });
+      warn(
+        "Project access could not be verified. Reconnect to see saved drafts.",
+      );
+    };
+    const focusWindow = () => void verify();
+    window.addEventListener("focus", focusWindow);
+    if (active && tab !== "Inbox") void verify();
+    return () => {
+      current = false;
+      setCheckingAccess(false);
+      window.removeEventListener("focus", focusWindow);
+    };
+  }, [scopeKey, active, tab]);
   useEffect(() => {
     if (active && scope) {
       book.put("issueScope", scope);
@@ -368,6 +424,7 @@ export function IssueWorkspace({
             ),
           ],
           next: result.next,
+          partial: page.partial || result.partial,
         });
     } catch (e) {
       warn(message(e));
@@ -418,7 +475,11 @@ export function IssueWorkspace({
       );
       if (matchId.current === id) {
         related(result.items.slice(0, 4));
-        didSearch(true);
+        didSearch(!result.partial);
+        if (result.partial)
+          warn(
+            "Some possible matches could not be loaded. Check the tracker before creating an issue.",
+          );
       }
     } catch (e) {
       if (matchId.current === id) warn(message(e));
@@ -547,7 +608,7 @@ export function IssueWorkspace({
       );
     } catch (e) {
       warn(message(e));
-      await sync();
+      await sync().catch((error) => warn(message(error)));
     } finally {
       publish(false);
     }
@@ -790,6 +851,10 @@ export function IssueWorkspace({
               <button className="i-primary" onClick={() => choose(true)}>
                 Choose project
               </button>
+            </div>
+          ) : checkingAccess && tab !== "Inbox" ? (
+            <div className="i-empty" role="status">
+              Checking project access…
             </div>
           ) : (
             <div className="i-columns">
@@ -1046,18 +1111,6 @@ export function IssueWorkspace({
           providers={state.providers}
           configured={(next) => {
             invalidate();
-            if (scope && !next.scope) {
-              setPage({ items: [] });
-              discussion([]);
-              options(empty);
-              report("");
-              seed("");
-              contextFrom(undefined);
-              pick([]);
-              check([]);
-              restore(undefined);
-              setQuery(initialQuery);
-            }
             trigger(next);
           }}
           scope={scope}

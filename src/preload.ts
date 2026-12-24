@@ -5,8 +5,8 @@ const api: Bridge = {
     read: (owner) => ipcRenderer.sendSync("workspace-read", owner),
     save: (owner, key, value) =>
       ipcRenderer.send("workspace-save", owner, key, value),
-    discover: (owner, force) =>
-      ipcRenderer.invoke("workspace-discover", owner, force),
+    discover: (owner, force, includeTeams) =>
+      ipcRenderer.invoke("workspace-discover", owner, force, includeTeams),
     open: (owner, id) => ipcRenderer.invoke("workspace-open", owner, id),
   },
   phone: (a) => ipcRenderer.invoke("phone", a),

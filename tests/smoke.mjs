@@ -18,8 +18,13 @@ const exe = path.resolve(
 const profile = await mkdtemp(path.join(tmpdir(), "desktop smoke ü "));
 const fixture = path.join(profile, "question.ts");
 await writeFile(fixture, "const answer = 42;");
+// Startup can verify a saved project before the simulated transport is installed.
+const env = { ...process.env, GH_CONFIG_DIR: path.join(profile, "gh") };
+delete env.GH_TOKEN;
+delete env.GITHUB_TOKEN;
 const launch = () =>
   _electron.launch({
+    env,
     executablePath: exe,
     args: [
       "--user-data-dir=" + profile,
@@ -121,12 +126,23 @@ try {
   app = await launch();
   const next = await app.firstWindow();
   await mockGitHub(app);
+  await next.reload();
   await next.getByText("Continue with ChatGPT").waitFor();
   await next
     .getByText("Drafts", { exact: false })
     .first()
     .click({ timeout: 5000 });
   await next.getByText("Save for tomorrow").first().waitFor({ timeout: 4000 });
+  await app.evaluate(() => {
+    globalThis.trackerUser = 54;
+  });
+  await next.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await next
+    .getByText("Save for tomorrow")
+    .first()
+    .waitFor({ state: "hidden", timeout: 4000 });
+  await next.getByText(/Project access could not be verified/).waitFor();
+  assert.deepEqual(await app.evaluate(() => globalThis.writes), []);
   await next.getByLabel("Return to session").click();
   await next.getByLabel("Connection settings").click();
   const returning = await startSignIn(

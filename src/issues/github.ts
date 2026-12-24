@@ -4,7 +4,7 @@ import type { Identity } from "./types";
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { Rejected, type Tracker } from "./tracker";
+import { RateLimited, readRows, Rejected, type Tracker } from "./tracker";
 import type { Change, Issue, Page, Project, Query, TrackerInfo } from "./types";
 
 export type Api = (
@@ -83,10 +83,17 @@ const request = (
             /auth login|not logged in/i.test(stderr)
           )
             return reject(new Rejected(setup));
-          if (status === "403" || status === "429")
+          if (
+            status === "429" ||
+            (status === "403" && /rate limit|too many requests/i.test(stderr))
+          )
+            return reject(
+              new RateLimited("GitHub rate limit reached. Try again later."),
+            );
+          if (status === "403")
             return reject(
               new Rejected(
-                "GitHub denied this action. Check repository permissions and rate limits.",
+                "GitHub denied this action. Check repository permissions.",
               ),
             );
           if (status === "404")
@@ -197,12 +204,16 @@ export class GitHub implements Tracker {
     const u = (await this.api("user")) as User;
     return { id: String(u.id), name: u.login };
   }
+  readonly supportsTeamReviews = true;
   async incoming(feed: Feed, user: Identity, cursor = "1") {
-    const review = feed === "reviews";
+    const review = feed !== "assignments";
+    const filter = {
+      assignments: "is:issue assignee:@me",
+      reviews: "is:pr user-review-requested:@me",
+      teamReviews: "is:pr review-requested:@me -user-review-requested:@me",
+    }[feed];
     const params = new URLSearchParams({
-      q: review
-        ? "is:open is:pr review-requested:@me"
-        : "is:open is:issue assignee:@me",
+      q: "is:open archived:false " + filter,
       sort: "updated",
       order: "desc",
       per_page: "25",
@@ -214,47 +225,59 @@ export class GitHub implements Tracker {
       incomplete_results?: boolean;
     };
     let partial = !!response.incomplete_results;
-    const projects = new Map<string, Promise<Project>>();
+    let denied = false;
+    let throttled = false;
+    const removed: string[] = [];
+    const projects = new Map<string, Promise<Project | undefined>>();
     const items: Incoming[] = [];
     // Bound concurrent CLI children and confirm reviewer membership and head
     // against the PR itself. Search results can lag behind a withdrawal.
     for (let start = 0; start < response.items.length; start += 4) {
+      if (throttled) break;
       await Promise.all(
         response.items.slice(start, start + 4).map(async (row) => {
-          if (row.state !== "open" || !!row.pull_request !== review) return;
-          const name = row.repository_url?.match(
-            /^https:\/\/api\.github\.com\/repos\/([\w-]+\/[\w.-]+)$/,
-          )?.[1];
-          if (!name) {
-            partial = true;
-            return;
-          }
-          const base = repo(name),
-            key = number(String(row.number));
-          const url =
-            "https://github.com/" +
-            name +
-            (review ? "/pull/" : "/issues/") +
-            key;
-          if (row.html_url.toLowerCase() !== url.toLowerCase()) {
-            partial = true;
-            return;
-          }
-          const id = String(row.id),
-            kind = review ? "review" : "assignment";
-          const item: Incoming = {
-            id: incomingId("github", user.id, kind, id),
-            provider: "GitHub",
-            account: user.id,
-            kind,
-            project: name,
-            title: row.title,
-            display: (review ? "PR " : "") + "#" + key,
-            version: row.updated_at,
-            updated: Date.parse(row.updated_at),
-            url,
-          };
           try {
+            const kind = review ? "review" : "assignment";
+            const id = String(row.id);
+            const itemId = incomingId("github", user.id, kind, id);
+            if (row.state === "closed") {
+              removed.push(itemId);
+              return;
+            }
+            if (row.state !== "open" || !!row.pull_request !== review) {
+              partial = true;
+              return;
+            }
+            const name = row.repository_url?.match(
+              /^https:\/\/api\.github\.com\/repos\/([\w-]+\/[\w.-]+)$/,
+            )?.[1];
+            if (!name) {
+              partial = true;
+              return;
+            }
+            const base = repo(name),
+              key = number(String(row.number));
+            const url =
+              "https://github.com/" +
+              name +
+              (review ? "/pull/" : "/issues/") +
+              key;
+            if (row.html_url.toLowerCase() !== url.toLowerCase()) {
+              partial = true;
+              return;
+            }
+            const item: Incoming = {
+              id: itemId,
+              provider: "GitHub",
+              account: user.id,
+              kind,
+              project: name,
+              title: row.title,
+              display: (review ? "PR " : "") + "#" + key,
+              version: row.updated_at,
+              updated: Date.parse(row.updated_at),
+              url,
+            };
             if (review) {
               const pull = (await this.api(base + "/pulls/" + key)) as {
                 state: string;
@@ -268,16 +291,28 @@ export class GitHub implements Tracker {
                 base: { repo: Repository; ref: string };
                 html_url: string;
               };
+              if (pull.state === "closed" || String(pull.user.id) === user.id) {
+                removed.push(itemId);
+                return;
+              }
               if (
                 pull.state !== "open" ||
-                String(pull.user.id) === user.id ||
                 pull.html_url.toLowerCase() !== url.toLowerCase()
-              )
+              ) {
+                partial = true;
                 return;
+              }
               item.team = !pull.requested_reviewers.some(
                 (u) => String(u.id) === user.id,
               );
-              if (item.team && !pull.requested_teams.length) return;
+              if (
+                pull.base.repo.archived ||
+                item.team !== (feed === "teamReviews") ||
+                (item.team && !pull.requested_teams.length)
+              ) {
+                removed.push(itemId);
+                return;
+              }
               item.version = pull.head.sha + ":" + row.updated_at;
               if (pull.user.login && pull.head.ref && pull.base.ref)
                 item.details =
@@ -299,19 +334,27 @@ export class GitHub implements Tracker {
                 project: project(pull.base.repo),
               };
             } else {
-              if (!row.assignees.some((u) => String(u.id) === user.id)) return;
-              if (!projects.has(name)) projects.set(name, this.project(name));
-              item.scope = {
-                provider: "github",
-                user,
-                project: await projects.get(name)!,
-              };
+              if (!row.assignees.some((u) => String(u.id) === user.id)) {
+                removed.push(itemId);
+                return;
+              }
+              if (!projects.has(name))
+                projects.set(name, this.activeProject(name));
+              const project = await projects.get(name)!;
+              if (!project) {
+                removed.push(itemId);
+                return;
+              }
+              item.scope = { provider: "github", user, project };
               item.issue = { id, key };
             }
             items.push(item);
           } catch (e) {
-            if (e instanceof Rejected) throw e;
-            partial = true;
+            // A detail lookup can lose access even when the search succeeded.
+            // Keep other verified items, but never restore denied rows from cache.
+            if (e instanceof RateLimited) throttled = true;
+            else if (e instanceof Rejected) denied = true;
+            else partial = true;
           }
         }),
       );
@@ -319,6 +362,9 @@ export class GitHub implements Tracker {
     return {
       items,
       partial,
+      denied,
+      removed,
+      throttled,
       next:
         response.total_count > Number(cursor) * 25
           ? String(Number(cursor) + 1)
@@ -334,15 +380,19 @@ export class GitHub implements Tracker {
       next: next(data.length, cursor, 50),
     };
   }
-  async project(input: string) {
+  private async activeProject(input: string) {
     const name = input
       .trim()
       .replace(/^https:\/\/github\.com\//i, "")
       .replace(/\/$/, "");
     const r = (await this.api(repo(name))) as Repository;
-    if (!r.has_issues || r.archived)
+    return r.has_issues && !r.archived ? project(r) : undefined;
+  }
+  async project(input: string) {
+    const active = await this.activeProject(input);
+    if (!active)
       throw new Rejected("Choose an active repository with Issues enabled.");
-    return project(r);
+    return active;
   }
   async get(p: Project, key: string) {
     return parse(
@@ -388,9 +438,10 @@ export class GitHub implements Tracker {
         total_count: number;
       };
       return {
-        items: result.items
-          .filter((r) => !r.pull_request)
-          .map((r) => parse(r, p)),
+        ...readRows(
+          result.items.filter((r) => !r.pull_request),
+          (r) => parse(r, p),
+        ),
         next:
           Number(page(q.cursor)) * 30 < Math.min(1000, result.total_count)
             ? next(result.items.length, q.cursor)
@@ -401,7 +452,10 @@ export class GitHub implements Tracker {
     if (q.mine) params.set("assignee", (await this.identity()).name);
     const rows = (await this.api(repo(p.name) + "/issues?" + params)) as Raw[];
     return {
-      items: rows.filter((r) => !r.pull_request).map((r) => parse(r, p)),
+      ...readRows(
+        rows.filter((r) => !r.pull_request),
+        (r) => parse(r, p),
+      ),
       next: next(rows.length, q.cursor),
     };
   }
@@ -441,16 +495,28 @@ export class GitHub implements Tracker {
       const comment = (await this.api(path + "/comments", "POST", {
         body: c.fields.body,
       })) as { html_url: string };
+      if (
+        !this.validUrl(comment.html_url) ||
+        !comment.html_url
+          .toLowerCase()
+          .startsWith(c.before!.url.toLowerCase() + "#issuecomment-")
+      )
+        throw Error("GitHub did not confirm this comment.");
       return { display: c.before!.display, url: comment.html_url };
     }
-    const result = parse(
-      (await this.api(
-        path,
-        c.kind === "create" ? "POST" : "PATCH",
-        c.fields,
-      )) as Raw,
-      p,
+    const response = await this.api(
+      path,
+      c.kind === "create" ? "POST" : "PATCH",
+      c.fields,
     );
+    // Only an explicit rejection from the request itself makes a retry safe.
+    let result: Issue;
+    try {
+      result = parse(response as Raw, p);
+      if (c.before && result.id !== c.before.id) throw Error();
+    } catch {
+      throw Error("GitHub did not confirm the expected issue.");
+    }
     const missing = (["labels", "assignees"] as const).filter(
       (k) =>
         c.fields[k] &&

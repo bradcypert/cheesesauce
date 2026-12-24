@@ -34,3 +34,19 @@ export interface Tracker {
 }
 // A definitive rejection can be retried. Transport errors after dispatch need reconciliation.
 export class Rejected extends Error {}
+// Throttled writes were rejected, but a throttled read says nothing about access.
+export class RateLimited extends Rejected {}
+
+// Isolate row validation from transport and pagination. Detail and write paths
+// still require a complete, valid record.
+export function readRows<T, U>(rows: T[], parse: (row: T) => U): Page<U> {
+  const items: U[] = [];
+  for (const row of rows) {
+    try {
+      items.push(parse(row));
+    } catch {
+      // The caller reports incomplete coverage and keeps the original cursor.
+    }
+  }
+  return items.length === rows.length ? { items } : { items, partial: true };
+}
