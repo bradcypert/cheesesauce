@@ -86,7 +86,9 @@ int wmain(int argc, wchar_t **argv) {
     const char *fail = NULL;
     BOOL initialized = FALSE;
 
-    CHECK(DeriveAppContainerSidFromAppContainerName(name, &caps.AppContainerSid));
+    // A SID alone has no profile store on a clean Windows host.
+    REQUIRE(GetFileAttributesW(shell) != INVALID_FILE_ATTRIBUTES);
+    CHECK(CreateAppContainerProfile(name, name, L"Cheesesauce project check", NULL, 0, &caps.AppContainerSid));
     CHECK(grant(&git, metadata, caps.AppContainerSid, TRUE));
     CHECK(grant(&work, cwd, caps.AppContainerSid, FALSE));
     CHECK(grant(&temp, scratch, caps.AppContainerSid, FALSE));
@@ -119,7 +121,11 @@ cleanup:
     if (proc.hProcess) CloseHandle(proc.hProcess);
     if (initialized) DeleteProcThreadAttributeList(si.lpAttributeList);
     if (si.lpAttributeList) HeapFree(GetProcessHeap(), 0, si.lpAttributeList);
-    if (caps.AppContainerSid) FreeSid(caps.AppContainerSid);
+    if (caps.AppContainerSid) {
+        FreeSid(caps.AppContainerSid);
+        HRESULT removed = DeleteAppContainerProfile(name);
+        if (FAILED(removed)) fprintf(stderr, "AppContainer: profile cleanup failed (0x%lx)\n", (unsigned long)removed);
+    }
     DWORD a = restore(&temp), b = restore(&work), c = restore(&git);
     if (fail) fprintf(stderr, "AppContainer: %s failed (%lu)\n", fail, error);
     if (a || b || c) fprintf(stderr, "AppContainer: ACL cleanup failed (%lu, %lu, %lu)\n", a,b,c);

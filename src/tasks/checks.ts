@@ -73,7 +73,11 @@ export class IsolatedChecks implements CheckRunner {
             path.join(bin, "node.exe"),
           );
           const npm = path.join(node, "node_modules", "npm");
-          if (existsSync(npm) && existsSync(path.join(node, "npm.cmd"))) {
+          if (
+            /\bnpm\b/i.test(command) &&
+            existsSync(npm) &&
+            existsSync(path.join(node, "npm.cmd"))
+          ) {
             await copyFile(
               path.join(node, "npm.cmd"),
               path.join(bin, "npm.cmd"),
@@ -131,6 +135,7 @@ export class IsolatedChecks implements CheckRunner {
         CODEX_HOME: home,
         HOME: scratch,
         USERPROFILE: scratch,
+        ...(windows ? { APPDATA: scratch, LOCALAPPDATA: scratch } : {}),
         TMPDIR: scratch,
         TEMP: scratch,
         TMP: scratch,

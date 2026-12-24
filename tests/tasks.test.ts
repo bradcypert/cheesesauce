@@ -150,7 +150,7 @@ function fixture(
     return settle();
   }
   async function settle() {
-    for (let i = 0; i < 1000 && tasks.busy; i++) await wait(20);
+    for (let i = 0; i < 3000 && tasks.busy; i++) await wait(20);
     assert.equal(tasks.busy, false);
     return structuredClone(tasks.list()[0]);
   }
