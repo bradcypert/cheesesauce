@@ -78,7 +78,7 @@ The first adapter supports npm lockfile versions 2 and 3 and public registry tar
 
 ### Windows isolation
 
-Windows checks use a fresh [AppContainer](https://learn.microsoft.com/en-us/windows/win32/secauthz/implementing-an-appcontainer) identity per process, with no network capabilities. A bundled helper grants access to the task directory and disposable home, protects the worktree’s Git metadata and ends child processes when the check exits. Installed tools must be accessible to AppContainers. The runner stages Node and npm from PATH in the temporary home. Cheesesauce stops if isolation fails.
+Windows checks use a fresh [AppContainer](https://learn.microsoft.com/en-us/windows/win32/secauthz/implementing-an-appcontainer) identity per process, with no network capabilities. A bundled helper grants access to the task directory and disposable home, protects the worktree’s Git metadata and ends child processes when the check exits. Installed tools must be accessible to AppContainers. The runner stages Node from PATH and copies npm for commands that invoke it directly. Node preserves symlink paths when resolving modules and entry points so it can load scripts without reading the drive root. Cheesesauce stops if isolation fails.
 
 ## Review and request changes
 

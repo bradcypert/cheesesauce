@@ -135,7 +135,15 @@ export class IsolatedChecks implements CheckRunner {
         CODEX_HOME: home,
         HOME: scratch,
         USERPROFILE: scratch,
-        ...(windows ? { APPDATA: scratch, LOCALAPPDATA: scratch } : {}),
+        ...(windows
+          ? {
+              APPDATA: scratch,
+              LOCALAPPDATA: scratch,
+              // Node's default module resolver stats every ancestor, including
+              // the inaccessible drive root, even when the entry point is local.
+              NODE_OPTIONS: "--preserve-symlinks --preserve-symlinks-main",
+            }
+          : {}),
         TMPDIR: scratch,
         TEMP: scratch,
         TMP: scratch,

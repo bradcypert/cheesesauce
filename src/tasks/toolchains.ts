@@ -168,13 +168,17 @@ export class NpmToolchain implements Toolchain {
     folder: string,
     runner: CheckRunner,
     signal: AbortSignal,
+    log?: (s: string) => void,
   ) {
     let output = "";
     const result = await runner.run(
       folder,
       "node --version && npm --version",
       signal,
-      (s) => (output = (output + s).slice(-2000)),
+      (s) => {
+        output = (output + s).slice(-2000);
+        log?.(s);
+      },
     );
     const versions = output
       .split(/\r?\n/)
@@ -234,7 +238,7 @@ export class NpmToolchain implements Toolchain {
       );
     const stage = await mkdtemp(path.join(path.dirname(t.folder), ".npm-"));
     try {
-      const runtime = await this.runtime(stage, runner, signal);
+      const runtime = await this.runtime(stage, runner, signal, log);
       log("Node and npm · " + runtime + "\n");
       const [lock, pkg] = await Promise.all([
         contents(t, recipe.lock),
