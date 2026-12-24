@@ -54,6 +54,8 @@ import {
 } from "./types";
 
 export type Intent = {
+  destination?: DeskState;
+  key?: string;
   type: "inbox" | "create" | "drafts" | "ask";
   source?: Source;
   text?: string;
@@ -63,6 +65,10 @@ export type Intent = {
 type Tab = "Inbox" | "Drafts" | "Activity";
 type Editing = { proposal: Proposal; draft?: Draft; seed?: string };
 type Props = {
+  fromHome: boolean;
+  unavailable: () => void;
+  invalidate: () => void;
+  book: import("../workspace/memory").Memory;
   taskLinks: (scope: Scope, issue: Issue) => ReactNode;
   plan: (scope: Scope, issue: Issue) => void;
   active: boolean;
@@ -96,6 +102,10 @@ function Destination({ scope }: { scope: Scope }) {
 }
 
 export function IssueWorkspace({
+  book,
+  fromHome,
+  unavailable,
+  invalidate,
   taskLinks,
   plan,
   active,
@@ -143,6 +153,7 @@ export function IssueWorkspace({
   const [triage, setTriage] = useState(false);
   const [undo, undoable] = useState<Proposal>();
   const [refresh, refreshNow] = useState(0);
+  const loadedPage = useRef("");
   const request = useRef(0),
     last = useRef<Intent>(undefined);
   const locked = working || publishing || saving;
@@ -171,7 +182,47 @@ export function IssueWorkspace({
     return next;
   }
   useEffect(() => {
-    void sync().catch((e) => warn(message(e)));
+    let current = true;
+    const savedScope = book.get<Scope | undefined>("issueScope", undefined);
+    const reopen =
+      savedScope &&
+      book.get<{ kind: string }>("view", { kind: "" }).kind === "issues";
+    const initial = reopen
+      ? call(
+          "connect",
+          { provider: savedScope.provider, project: savedScope.project.name },
+          savedScope,
+        )
+      : call("state", undefined);
+    void initial
+      .then((next) => {
+        if (!current) return;
+        trigger(next);
+        if (!next.scope) return;
+        const saved = book.get<
+          { tab: Tab; query: Query; focus: string; current: string } | undefined
+        >("desk:" + JSON.stringify(next.scope), undefined);
+        if (saved) {
+          tabTo(saved.tab);
+          setQuery(saved.query);
+          inspect(saved.focus);
+          view(saved.current);
+        }
+      })
+      .catch(async (e) => {
+        if (!current) return;
+        if (!reopen) {
+          warn(message(e));
+          return;
+        }
+        const original = await call("state", undefined).catch(() => undefined);
+        if (!current) return;
+        trigger({ providers: original?.providers ?? [], drafts: [] });
+        unavailable();
+      });
+    return () => {
+      current = false;
+    };
   }, []);
   function navigate(t: Tab) {
     tabTo(t);
@@ -186,6 +237,26 @@ export function IssueWorkspace({
     if (locked || editing || confirmation) return;
     warn("");
     tell("");
+    if (intent.destination) {
+      if (!sameScope(scope, intent.destination.scope)) {
+        restore(undefined);
+        options(empty);
+        setPage({ items: [] });
+        discussion([]);
+        report("");
+        undoable(undefined);
+      }
+      trigger(intent.destination);
+      setQuery({ ...initialQuery, text: intent.key ?? "" });
+      navigate(intent.draftId ? "Drafts" : "Inbox");
+      view(intent.draftId ?? "");
+      seed("");
+      contextFrom(undefined);
+      pick([]);
+      check([]);
+      inspect("");
+      return;
+    }
     if (intent.update) {
       if (sameScope(intent.update.scope, scope))
         edit({ proposal: intent.update.proposal });
@@ -220,6 +291,12 @@ export function IssueWorkspace({
   }, [toast]);
   const scopeKey = JSON.stringify(scope);
   useEffect(() => {
+    if (active && scope) {
+      book.put("issueScope", scope);
+      book.put("desk:" + scopeKey, { tab, query, focus, current });
+    }
+  }, [active, book, scopeKey, tab, query, focus, current]);
+  useEffect(() => {
     if (!scope || (!active && !editing)) return;
     let current = true;
     void call("catalog", undefined, scope)
@@ -236,9 +313,11 @@ export function IssueWorkspace({
     const id = ++request.current;
     load(true);
     pick([]);
-    inspect("");
-    setPage({ items: [] });
-    discussion([]);
+    const target = JSON.stringify([scopeKey, query]);
+    if (loadedPage.current !== target) {
+      setPage({ items: [] });
+      discussion([]);
+    }
     warn("");
     report("");
     const delay = setTimeout(
@@ -246,6 +325,7 @@ export function IssueWorkspace({
         call("search", query, scope)
           .then((p) => {
             if (request.current === id) {
+              loadedPage.current = target;
               setPage(p);
               if (triage) {
                 pick(p.items.slice(0, 10).map((i) => i.id));
@@ -254,7 +334,10 @@ export function IssueWorkspace({
             }
           })
           .catch((e) => {
-            if (request.current === id) warn(message(e));
+            if (request.current === id) {
+              setPage({ items: [] });
+              warn(message(e));
+            }
           })
           .finally(() => {
             if (request.current === id) load(false);
@@ -345,6 +428,7 @@ export function IssueWorkspace({
   }
   async function connect(provider: string, project: string) {
     const next = await call("connect", { provider, project });
+    invalidate();
     if (!sameScope(scope, next.scope)) {
       if (scope) {
         seed("");
@@ -617,7 +701,7 @@ export function IssueWorkspace({
             </button>
             <button
               onClick={() => activate(false)}
-              aria-label="Return to session"
+              aria-label={fromHome ? "Back to Home" : "Return to session"}
             >
               <ArrowLeft />
             </button>
@@ -961,6 +1045,7 @@ export function IssueWorkspace({
         <ProjectPicker
           providers={state.providers}
           configured={(next) => {
+            invalidate();
             if (scope && !next.scope) {
               setPage({ items: [] });
               discussion([]);

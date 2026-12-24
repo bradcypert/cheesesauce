@@ -1,3 +1,4 @@
+import { reviewKey } from "../workspace/model";
 import {
   Fragment,
   useEffect,
@@ -35,19 +36,25 @@ import { Editor, ThreadCard } from "./thread";
 type Act = (a: TaskAction) => Promise<Result>;
 type Draft = { point: Point; text: string };
 type Props = {
+  book: import("../workspace/memory").Memory;
+  report?: boolean;
   related: React.ReactNode;
   task: Task;
   act: Act;
   toggle: () => void;
+  fromHome?: boolean;
   back: () => void;
   capture: (text?: string) => void;
   update: () => Promise<void>;
 };
 
 export function Review({
+  book,
+  report,
   related,
   task: t,
   act,
+  fromHome,
   back,
   toggle,
   capture,
@@ -55,11 +62,19 @@ export function Review({
 }: Props) {
   const r = t.review ?? emptyReview(),
     number = r.history.length + 1;
-  const key = "review:" + t.id + ":" + number;
-  const [past, view] = useState<number>(),
-    [delta, compare] = useState(
-      () => sessionStorage.getItem(key + "delta") === "true",
-    );
+  const key = reviewKey(t);
+  const pendingKey = "unfinished:" + t.id;
+  const [previous, forget] = useState(() => {
+    const entry = book.get<
+      { key: string; text: string; location: string } | undefined
+    >(pendingKey, undefined);
+    return entry?.key === key ? undefined : entry;
+  });
+
+  const [past, view] = useState<number | undefined>(() =>
+      report ? undefined : book.get(key + "past", undefined),
+    ),
+    [delta, compare] = useState(() => book.getItem(key + "delta") === "true");
   const round = past ? r.history[past - 1] : undefined;
   const revision = round?.revision ?? t.revision!;
   const current = past ?? number;
@@ -69,22 +84,20 @@ export function Review({
     [revision.patch, revision.delta, isDelta],
   );
   const [selected, pick] = useState<string[]>(() =>
-      JSON.parse(sessionStorage.getItem(key + "selected") ?? "[]"),
+      JSON.parse(book.getItem(key + "selected") ?? "[]"),
     ),
     [draft, edit] = useState<Draft | undefined>(
-      () =>
-        JSON.parse(sessionStorage.getItem(key + "draft") ?? "null") ??
-        undefined,
+      () => JSON.parse(book.getItem(key + "draft") ?? "null") ?? undefined,
     );
   const [busy, wait] = useState(false),
     [error, warn] = useState(""),
     [modal, show] = useState<
-      "send" | "accept" | "report" | "analyze" | "delivery"
-    >();
+      "send" | "accept" | "report" | "analyze" | "delivery" | undefined
+    >(report ? "report" : undefined);
   const [panel, open] = useState<"threads" | "files">();
   const body = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    sessionStorage.setItem(key + "selected", JSON.stringify(selected));
+    book.setItem(key + "selected", JSON.stringify(selected));
   }, [key, selected]);
   const pending = r.threads.filter((th) => !th.resolved);
   const chosen = pending.filter((th) => selected.includes(th.id));
@@ -112,12 +125,23 @@ export function Review({
   useLayoutEffect(() => {
     const box = body.current!;
     box.scrollTop =
-      Number(sessionStorage.getItem(key + ":" + current + ":" + isDelta)) || 0;
+      Number(book.getItem(key + ":" + current + ":" + isDelta)) || 0;
   }, [key, current, isDelta]);
   useEffect(() => {
-    if (draft) sessionStorage.setItem(key + "draft", JSON.stringify(draft));
-    else sessionStorage.removeItem(key + "draft");
-  }, [draft, key]);
+    book.put(key + "draft", draft);
+    if (draft?.text) {
+      book.put(pendingKey, {
+        key,
+        text: draft.text,
+        location:
+          "Revision " +
+          number +
+          " · " +
+          label(anchor(files, draft.point, number)),
+      });
+    } else if (!previous) book.removeItem(pendingKey);
+  }, [draft, key, book, previous, files, number, pendingKey]);
+  useEffect(() => book.put(key + "past", past), [book, key, past]);
   async function perform(action: TaskAction) {
     wait(true);
     warn("");
@@ -231,7 +255,7 @@ export function Review({
       ? passed + "/" + checks.length + " passed"
       : "No checks";
   useEffect(() => {
-    sessionStorage.setItem(key + "delta", String(delta));
+    book.setItem(key + "delta", String(delta));
   }, [key, delta]);
   const runId = t.id;
   useEffect(() => {
@@ -250,7 +274,13 @@ export function Review({
         </button>
         <button
           onClick={back}
-          aria-label={t.local ? "Back to session" : "Back to issues"}
+          aria-label={
+            fromHome
+              ? "Back to Home"
+              : t.local
+                ? "Back to session"
+                : "Back to issues"
+          }
         >
           <ArrowLeft />
         </button>
@@ -438,12 +468,21 @@ export function Review({
         className="r-scroll"
         ref={body}
         onScroll={(e) =>
-          sessionStorage.setItem(
+          book.setItem(
             key + ":" + current + ":" + isDelta,
             String(e.currentTarget.scrollTop),
           )
         }
       >
+        {previous && (
+          <Note>
+            <strong>
+              Unsent comment from an earlier revision · {previous.location}
+            </strong>
+            <p>{previous.text}</p>
+            <button onClick={() => forget(undefined)}>Dismiss</button>
+          </Note>
+        )}
         {past && (
           <Note>
             Viewing a previous revision. Return to Latest to add feedback.

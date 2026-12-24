@@ -7,6 +7,17 @@ const fields = `
   comments(first: 1) { nodes { id } pageInfo { hasNextPage } }`;
 const result = "success issue { identifier url }";
 export const operations = {
+  assigned: `query Assigned($after: String) {
+    issues(first: 50, after: $after, orderBy: updatedAt, filter: {assignee: {isMe: {eq: true}}, state: {type: {nin: ["completed","canceled","duplicate"]}}}) {
+      nodes { id identifier title url updatedAt assignee {id} team { ${team} } } ${page}
+    }
+  }`,
+  reviews: `query ReviewRequests($after: String) {
+    viewer { id organization { id urlKey } }
+    notifications(first: 50, after: $after, filter: {type: {in: ["pullRequestReviewRequested","pullRequestReviewRerequested"]}}) {
+      nodes { __typename ... on PullRequestNotification { id type pullRequestId createdAt user {id} actor {displayName} snoozedUntilAt } } ${page}
+    }
+  }`,
   viewer: `query Viewer { viewer { id displayName organization { id name } } }`,
   teams: `query Teams($after: String, $filter: TeamFilter) {
     teams(first: 50, after: $after, filter: $filter) { nodes { ${team} } ${page} }

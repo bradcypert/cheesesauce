@@ -107,7 +107,15 @@ try {
     retry.searchParams.get("state"),
     url.searchParams.get("state"),
   );
-  await testInference(app, win, retry);
+  try {
+    await testInference(app, win, retry);
+  } catch (err) {
+    await win
+      .screenshot({ path: "release/smoke-failure.png", scale: "css" })
+      .catch(() => {});
+    console.log("Renderer errors", errors);
+    throw err;
+  }
   assert.deepEqual(errors, []);
   await app.close();
   app = await launch();

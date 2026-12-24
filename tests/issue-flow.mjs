@@ -82,6 +82,46 @@ export async function mockGitHub(app) {
               ];
             else if (path.endsWith("/assignees"))
               data = [{ login: "sam" }, { login: "alex" }];
+            else if (path === "repos/northstar/studio") data = projects[1];
+            else if (
+              path === "search/issues" &&
+              args[5].includes("review-requested")
+            )
+              data = {
+                total_count: 1,
+                items: [
+                  {
+                    ...issues.find((i) => i.number === 86),
+                    id: 999,
+                    title: "Fix the shortcut palette",
+                    pull_request: {},
+                    html_url: "https://github.com/northstar/studio/pull/86",
+                    repository_url:
+                      "https://api.github.com/repos/northstar/studio",
+                  },
+                ],
+              };
+            else if (path === "repos/northstar/studio/pulls/86")
+              data = {
+                state: "open",
+                user: { id: 99 },
+                head: { sha: "abcd" },
+                base: { repo: projects[1] },
+                requested_reviewers: [{ id: 35 }],
+                html_url: "https://github.com/northstar/studio/pull/86",
+              };
+            else if (path === "search/issues" && args[5].includes("assignee"))
+              data = {
+                total_count: 1,
+                items: [
+                  {
+                    ...issues.find((i) => i.number === 85),
+                    repository_url:
+                      "https://api.github.com/repos/northstar/orbit",
+                    assignees: [{ id: 35 }],
+                  },
+                ],
+              };
             else if (path === "search/issues")
               data = { items: issues.slice(0, 1), total_count: 1 };
             else if (path.endsWith("/comments"))

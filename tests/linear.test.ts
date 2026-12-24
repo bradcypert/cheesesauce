@@ -313,3 +313,36 @@ test("partial GraphQL success and lost mutation responses require reconciliation
   assert.equal(result.status, "uncertain");
   await assert.rejects(desk.handle("publish", [result], scope), /Review/);
 });
+
+test("workspace discovery uses viewer assignments and explicit Linear review notifications only", async () => {
+  const { tracker, replies, calls } = fixture();
+  const user = await tracker.identity();
+  replies[operations.assigned] = {
+    issues: conn([{ ...row, team, assignee: { id: "me" } }], "next"),
+  };
+  const assigned = await tracker.incoming("assignments", user);
+  assert.equal(assigned.next, "next");
+  assert.equal(assigned.items[0].scope?.project.id, team.id);
+  const event = {
+    __typename: "PullRequestNotification",
+    id: "notification",
+    type: "pullRequestReviewRerequested",
+    pullRequestId: "opaque",
+    createdAt: "2026-01-01",
+    user: { id: "me" },
+  };
+  replies[operations.reviews] = {
+    viewer: { id: "me", organization: { id: "org-a", urlKey: "sample" } },
+    notifications: conn([
+      event,
+      { ...event, user: { id: "other" } },
+      { ...event, type: "mention" },
+      { ...event, snoozedUntilAt: "2099-01-01" },
+    ]),
+  };
+  const requests = await tracker.incoming("reviews", user);
+  assert.equal(requests.items.length, 1);
+  assert.equal(requests.items[0].kind, "notification");
+  assert.equal(requests.items[0].url, "https://linear.app/sample/inbox");
+  assert.ok(calls.every((c) => c.query.startsWith("query ")));
+});

@@ -1,0 +1,327 @@
+import { phaseName, runningTask, type Task } from "../tasks/types";
+import type { Session } from "../shared";
+import { taskStatus } from "../delivery/status";
+import type { Scope } from "../issues/types";
+
+export type View = {
+  kind: "session" | "task" | "issues" | "home";
+  id?: string;
+  report?: boolean;
+};
+export type Audience = { provider: string; account: string };
+export type Incoming = {
+  id: string;
+  provider: string;
+  account: string;
+  project: string;
+  title: string;
+  kind: "assignment" | "review" | "notification" | "feedback" | "draft";
+  display: string;
+  version: string;
+  updated: number;
+  url?: string;
+  draftId?: string;
+  issue?: { id: string; key: string };
+  scope?: Scope;
+  task?: string;
+  details?: string;
+  reason?: string;
+  urgent?: boolean;
+  team?: boolean;
+};
+export type SourceResult = {
+  name: string;
+  rows: Incoming[];
+  checked?: number;
+  warning?: string;
+  owner?: string;
+  partial?: boolean;
+};
+export type WorkspaceBridge = {
+  read: (owner: Audience) => Record<string, string>;
+  save: (owner: Audience, key: string, value: string | null) => void;
+  discover: (owner: Audience, force: boolean) => Promise<SourceResult[]>;
+  open: (owner: Audience, id: string) => Promise<void>;
+};
+export type Group = "Needs you" | "Incoming" | "Running" | "Recent";
+export type Item = {
+  id: string;
+  project: string;
+  projectId: string;
+  title: string;
+  reason: string;
+  action: string;
+  group: Group;
+  priority: number;
+  updated: number;
+  keywords: string;
+  icon:
+    | "error"
+    | "plan"
+    | "pause"
+    | "diff"
+    | "session"
+    | "issue"
+    | "draft"
+    | "pull"
+    | "run";
+  view?: View;
+  source?: Incoming;
+  linked?: Incoming[];
+};
+export function scopeId(scope: Scope) {
+  return JSON.stringify([scope.provider, scope.user.id, scope.project.id]);
+}
+// A worktree is recaptured on startup and focus. Timestamps change even
+// when both the selected round and its underlying content are identical.
+export function reviewKey(t: Task) {
+  return [
+    "review",
+    t.id,
+    (t.review?.history.length ?? 0) + 1,
+    t.revision?.tree,
+  ].join(":");
+}
+export function taskItem(t: Task): Item {
+  const id = "task:" + t.id,
+    view: View = { kind: "task", id: t.id };
+  const project = t.scope.project;
+  const item: Item = {
+    id,
+    view,
+    project: project.title ?? project.name,
+    projectId: scopeId(t.scope),
+    title: t.issue.title,
+    updated: t.updated,
+    icon: "diff",
+    action: "Open task",
+    group: "Recent",
+    priority: 5,
+    reason: taskStatus(t),
+    keywords: [
+      project.name,
+      t.issue.display,
+      t.delivery?.pull && "PR #" + t.delivery.pull.number,
+      ...(t.links ?? []).map((l) => l.display),
+    ]
+      .filter(Boolean)
+      .join(" "),
+  };
+  function decision(
+    priority: number,
+    icon: Item["icon"],
+    reason: string,
+    action: string,
+    report = false,
+  ): Item {
+    return {
+      ...item,
+      group: "Needs you",
+      priority,
+      icon,
+      reason,
+      action,
+      view: { ...view, report: report && !!t.revision },
+    };
+  }
+  if (runningTask(t.phase) || t.review?.reviewing) {
+    const passed = t.checks.filter((c) => c.status === "passed").length;
+    return {
+      ...item,
+      group: "Running",
+      icon: "run",
+      action: "View run",
+      reason: t.review?.reviewing
+        ? "Reviewing changes"
+        : t.phase === "testing"
+          ? `Testing · ${passed} of ${t.checks.length} passed`
+          : t.run?.step === "repair" && t.phase === "implementing"
+            ? "Repairing failed checks"
+            : phaseName[t.phase],
+    };
+  }
+  if (t.phase === "paused")
+    return decision(
+      t.run?.cacheMiss ? 1 : 4,
+      "pause",
+      t.run?.cacheMiss
+        ? "Waiting for missing dependencies"
+        : "Paused · " + (t.run?.step ?? "run"),
+      "View checkpoint",
+    );
+  if (t.delivery?.pendingCommit || t.delivery?.pendingDraft)
+    return decision(
+      0,
+      "error",
+      "Publication needs verification",
+      "Inspect status",
+    );
+  if (t.changed)
+    return decision(
+      0,
+      "error",
+      "Files changed · Checks outdated",
+      "Inspect changes",
+    );
+  if (t.error)
+    return decision(
+      0,
+      "error",
+      t.error.startsWith("Interrupted")
+        ? "Interrupted · Inspect saved work"
+        : t.phase === "draft"
+          ? "Planning stopped"
+          : "Run stopped",
+      "Inspect result",
+      t.phase === "review",
+    );
+  if (t.phase === "draft")
+    return decision(
+      3,
+      "plan",
+      t.version
+        ? "Plan v" + t.version + " ready for approval"
+        : "Plan needs attention",
+      "Review plan",
+    );
+  if (t.revision && t.review?.accepted !== t.revision.tree) {
+    const failed = t.checks.filter((c) => c.status === "failed").length;
+    if (failed)
+      return decision(
+        2,
+        "error",
+        failed +
+          " failed check" +
+          (failed === 1 ? "" : "s") +
+          (t.run?.attempts.length ? " · Attempt " + t.run.attempts.length : ""),
+        "Inspect failure",
+        true,
+      );
+    const threads = t.review?.threads.filter((x) => !x.resolved).length ?? 0;
+    return decision(
+      3,
+      "diff",
+      threads
+        ? threads + " open thread" + (threads === 1 ? "" : "s")
+        : "Revision " +
+            ((t.review?.history.length ?? 0) + 1) +
+            " ready for review",
+      "Review diff",
+    );
+  }
+  return item;
+}
+export function localItems(
+  tasks: Task[],
+  sessions: Session[],
+  running?: string,
+): Item[] {
+  return [
+    ...tasks.map(taskItem),
+    ...sessions.map((s): Item => ({
+      id: "session:" + s.id,
+      title: s.title,
+      project: "Sessions",
+      projectId: "sessions",
+      updated: s.updated,
+      reason: s.id === running ? "Agent responding" : "Conversation",
+      group: s.id === running ? "Running" : "Recent",
+      priority: 5,
+      action: "Open session",
+      icon: "session",
+      keywords: s.model,
+      view: { kind: "session", id: s.id },
+    })),
+  ];
+}
+export function combine(
+  base: Item[],
+  tasks: Task[],
+  incoming: Incoming[],
+  seen: Record<string, string>,
+): Item[] {
+  const items = base.map((i) => ({ ...i })),
+    byId = new Map(items.map((i) => [i.id, i]));
+  const merged = new Map<string, Item>();
+  for (const r of incoming) {
+    const scope = r.scope;
+    const matches = (id: string, s: Scope) =>
+      !!scope && id === r.issue?.id && scopeId(s) === scopeId(scope);
+    const task = r.task
+      ? tasks.find((t) => t.id === r.task)
+      : r.issue && r.kind === "assignment"
+        ? tasks.find(
+            (t) =>
+              (!t.local && matches(t.issue.id, t.scope)) ||
+              t.links?.some((l) => matches(l.id, l.scope)),
+          )
+        : undefined;
+    const active = seen[r.id] !== r.version;
+    const target = task && byId.get("task:" + task.id);
+    if (target) {
+      target.linked = [...(target.linked ?? []), r];
+      target.keywords += " " + r.display;
+      if (active && target.group === "Recent") {
+        target.group = r.kind === "feedback" ? "Needs you" : "Incoming";
+        target.priority = 3;
+        target.reason = r.reason ?? r.provider + " · Assigned to you";
+        target.action =
+          r.kind === "feedback" ? "Inspect feedback" : "Open task";
+      }
+      continue;
+    }
+    const match =
+      r.kind === "review" && r.url
+        ? merged.get(r.url.toLowerCase())
+        : undefined;
+    if (match) {
+      match.linked = [...(match.linked ?? []), r];
+      match.reason = "Review requested · GitHub + Linear · " + r.display;
+      if (active) match.group = "Incoming";
+      continue;
+    }
+    const draft = r.kind === "draft",
+      assignment = r.kind === "assignment";
+    const item: Item = {
+      id: r.id,
+      title: r.title,
+      project: r.project,
+      projectId: r.scope
+        ? scopeId(r.scope)
+        : JSON.stringify([r.provider, r.account, r.project]),
+      keywords: r.display + " " + r.provider,
+      priority: r.urgent ? 2 : 4,
+      updated: r.updated,
+      icon: draft ? "draft" : assignment ? "issue" : "pull",
+      group: draft
+        ? r.urgent
+          ? "Needs you"
+          : "Recent"
+        : active
+          ? "Incoming"
+          : "Recent",
+      reason:
+        r.reason ??
+        [
+          assignment
+            ? "Assigned to you"
+            : r.team
+              ? "Team review requested"
+              : "Review requested",
+          r.provider,
+          r.display,
+        ].join(" · "),
+      action: draft
+        ? "Open draft"
+        : assignment
+          ? "View issue"
+          : r.kind === "notification"
+            ? "View request"
+            : "Inspect PR",
+      source: r,
+    };
+    if (r.kind === "review" && r.url) merged.set(r.url.toLowerCase(), item);
+    items.push(item);
+  }
+  return items;
+}

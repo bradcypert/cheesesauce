@@ -45,6 +45,28 @@ export async function testLinear(app, win) {
               organization: { id: "org", name: "Northstar" },
             },
           });
+        case "Assigned":
+          return result({
+            issues: conn([{ ...issue, team, assignee: { id: "u" } }]),
+          });
+        case "ReviewRequests":
+          return result({
+            viewer: {
+              id: "u",
+              organization: { id: "org", urlKey: "northstar" },
+            },
+            notifications: conn([
+              {
+                __typename: "PullRequestNotification",
+                id: "event",
+                type: "pullRequestReviewRequested",
+                user: { id: "u" },
+                actor: { displayName: "Sam" },
+                pullRequestId: "opaque",
+                createdAt: issue.updatedAt,
+              },
+            ]),
+          });
         case "Teams":
           return result({ teams: conn([team]) });
         case "Search":
@@ -84,6 +106,57 @@ export async function testLinear(app, win) {
   await click("Engineering · ENG");
   await win.getByText("Expected behavior", { exact: true }).waitFor();
   await win.screenshot({ path: "release/linear.png", scale: "css" });
+  await click("Home");
+  const home = win.locator(".w-page");
+  await home.getByText("Review requested by Sam").waitFor();
+  await home.getByText("Fix the shortcut palette").waitFor();
+  await home.getByText("Add a recovery path for expired sessions").waitFor();
+  await home.getByText("Save for tomorrow").waitFor();
+  await win.screenshot({ path: "release/workspace.png", scale: "css" });
+  await home
+    .getByRole("button", { name: "Pin Fix the shortcut palette", exact: true })
+    .click();
+  await home
+    .getByLabel("Filter by project")
+    .selectOption({ label: "northstar/studio" });
+  assert.equal(
+    await home.getByText("Restore sessions after restart").count(),
+    0,
+  );
+  await win.reload();
+  await home
+    .getByRole("button", { name: "Unpin Fix the shortcut palette" })
+    .click();
+  assert.equal(
+    await home.getByText("Restore sessions after restart").count(),
+    0,
+  );
+  await home
+    .getByLabel("Filter by project")
+    .selectOption({ label: "All projects" });
+  await home.getByText("Save for tomorrow").click();
+  await win
+    .getByRole("button", { name: "northstar/orbit", exact: true })
+    .waitFor();
+  await click("Back to Home");
+  await home.getByText("Fix the shortcut palette").click();
+  await click("Mark seen locally");
+  await click("Close preview");
+  await home.getByLabel("Filter work").fill("ENG-42");
+  await home.getByText("Restore sessions after restart").click();
+  await win.getByText("Expected behavior", { exact: true }).waitFor();
+  await win.keyboard.press("Escape");
+  assert.equal(await win.getByLabel("Filter work").inputValue(), "ENG-42");
+  await win.getByLabel("Filter work").fill("");
+  await win.reload();
+  await home.getByText("Review requested by Sam").waitFor();
+  await home.getByText("Fix the shortcut palette").click();
+  await click("Mark unseen");
+  await click("Close preview");
+  await home.getByText("Restore sessions after restart").click();
+  await win.getByText("Expected behavior", { exact: true }).waitFor();
+  await win.reload();
+  await win.getByText("Expected behavior", { exact: true }).waitFor();
   await click("Link task");
   await click("Link Restore saved sessions");
   await dialog

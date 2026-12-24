@@ -1,3 +1,6 @@
+import { incomingId, type Feed } from "../workspace/discovery";
+import type { Incoming } from "../workspace/model";
+import type { Identity } from "./types";
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -193,6 +196,134 @@ export class GitHub implements Tracker {
   async identity() {
     const u = (await this.api("user")) as User;
     return { id: String(u.id), name: u.login };
+  }
+  async incoming(feed: Feed, user: Identity, cursor = "1") {
+    const review = feed === "reviews";
+    const params = new URLSearchParams({
+      q: review
+        ? "is:open is:pr review-requested:@me"
+        : "is:open is:issue assignee:@me",
+      sort: "updated",
+      order: "desc",
+      per_page: "25",
+      page: page(cursor),
+    });
+    const response = (await this.api("search/issues?" + params)) as {
+      items: Raw[];
+      total_count: number;
+      incomplete_results?: boolean;
+    };
+    let partial = !!response.incomplete_results;
+    const projects = new Map<string, Promise<Project>>();
+    const items: Incoming[] = [];
+    // Bound concurrent CLI children and confirm reviewer membership and head
+    // against the PR itself. Search results can lag behind a withdrawal.
+    for (let start = 0; start < response.items.length; start += 4) {
+      await Promise.all(
+        response.items.slice(start, start + 4).map(async (row) => {
+          if (row.state !== "open" || !!row.pull_request !== review) return;
+          const name = row.repository_url?.match(
+            /^https:\/\/api\.github\.com\/repos\/([\w-]+\/[\w.-]+)$/,
+          )?.[1];
+          if (!name) {
+            partial = true;
+            return;
+          }
+          const base = repo(name),
+            key = number(String(row.number));
+          const url =
+            "https://github.com/" +
+            name +
+            (review ? "/pull/" : "/issues/") +
+            key;
+          if (row.html_url.toLowerCase() !== url.toLowerCase()) {
+            partial = true;
+            return;
+          }
+          const id = String(row.id),
+            kind = review ? "review" : "assignment";
+          const item: Incoming = {
+            id: incomingId("github", user.id, kind, id),
+            provider: "GitHub",
+            account: user.id,
+            kind,
+            project: name,
+            title: row.title,
+            display: (review ? "PR " : "") + "#" + key,
+            version: row.updated_at,
+            updated: Date.parse(row.updated_at),
+            url,
+          };
+          try {
+            if (review) {
+              const pull = (await this.api(base + "/pulls/" + key)) as {
+                state: string;
+                user: User;
+                head: { sha: string; ref: string };
+                changed_files: number;
+                additions: number;
+                deletions: number;
+                requested_reviewers: User[];
+                requested_teams: { slug: string }[];
+                base: { repo: Repository; ref: string };
+                html_url: string;
+              };
+              if (
+                pull.state !== "open" ||
+                String(pull.user.id) === user.id ||
+                pull.html_url.toLowerCase() !== url.toLowerCase()
+              )
+                return;
+              item.team = !pull.requested_reviewers.some(
+                (u) => String(u.id) === user.id,
+              );
+              if (item.team && !pull.requested_teams.length) return;
+              item.version = pull.head.sha + ":" + row.updated_at;
+              if (pull.user.login && pull.head.ref && pull.base.ref)
+                item.details =
+                  "@" +
+                  pull.user.login +
+                  " · " +
+                  pull.head.ref +
+                  " → " +
+                  pull.base.ref +
+                  " · " +
+                  pull.changed_files +
+                  " files · +" +
+                  pull.additions +
+                  " −" +
+                  pull.deletions;
+              item.scope = {
+                provider: "github",
+                user,
+                project: project(pull.base.repo),
+              };
+            } else {
+              if (!row.assignees.some((u) => String(u.id) === user.id)) return;
+              if (!projects.has(name)) projects.set(name, this.project(name));
+              item.scope = {
+                provider: "github",
+                user,
+                project: await projects.get(name)!,
+              };
+              item.issue = { id, key };
+            }
+            items.push(item);
+          } catch (e) {
+            if (e instanceof Rejected) throw e;
+            partial = true;
+          }
+        }),
+      );
+    }
+    return {
+      items,
+      partial,
+      next:
+        response.total_count > Number(cursor) * 25
+          ? String(Number(cursor) + 1)
+          : undefined,
+    };
   }
   async projects(cursor?: string) {
     const data = (await this.api(

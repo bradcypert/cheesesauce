@@ -10,6 +10,19 @@ Ordinary chat sends prompts and selected text files to OpenAI. It accepts up to 
 
 Manage accounts and plan usage from **Connection settings**. OpenAI determines eligibility, limits, and model access. There is no fallback to API-key billing. The subscription connection follows OpenAI’s [local application sign-in flow](https://developers.openai.com/siwc/token-sharing-open-source) and [Codex integration](https://developers.openai.com/siwc/token-sharing-open-source/codex-app-server). Check [preview limitations](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations) before changing distribution or enabling additional tools.
 
+## Pick up work across projects
+
+Open **Home** with **Ctrl+Shift+H** on Windows or Linux and **Cmd+Shift+H** on macOS. Use **Ctrl/Cmd+K** to jump directly to a task, conversation, issue, saved draft or review request by project, title, issue key or PR number. Arrow keys move through matches and Enter opens the selection. The project filter on Home leaves the issue desk’s current destination alone. Opening a specific assignment or draft switches the desk to that project.
+
+- **Continue** returns to the last task or conversation you worked on. Checking another project needn’t replace it.
+- **Needs you** prioritizes uncertain operations, setup problems, failed checks, plans and reviews. A running repair stays in **Running**. Opening an item never approves a plan, starts a command or publishes a change.
+- **Incoming** shows open assignments across accessible GitHub repositories and Linear teams, direct GitHub review requests and Linear review notifications. Enable **Team reviews** for GitHub team requests. Linear supplies an opaque PR identifier in notifications. Open the Linear inbox to check whether the request is still outstanding.
+- Pin work to keep it at the top. Marking something seen changes only this desktop’s queue. Search and **Recent** still include acknowledged items. Updated issues, new notifications and changed PR heads can return to Incoming.
+
+Opening Home or Find work checks the connected tracker identities and refreshes feeds older than three minutes. Use **Refresh** to check now. Each scan reads up to three pages per feed (75 GitHub or 150 Linear records) and verifies up to 20 draft projects per tracker. Expand the source status for partial results or connection problems. The desktop keeps remote rows in memory, retains earlier results during partial scans for the same verified identity and hides unverifiable private drafts. No agent request is involved.
+
+The desktop reopens your last main view for the signed-in account. It remembers Home filters and pins, the current conversation, unsent messages, plan edits and revision-specific inline comment drafts. Attachments must be selected again. A changed revision keeps earlier comment text separate so you can check its placement. Restarting never reopens confirmation dialogs or resumes a command.
+
 ## Manage GitHub and Linear issues
 
 Choose **Issues** in the sidebar. Use the project name at the top of the inbox to switch trackers, repositories or teams. You can also change the destination at the top of a new draft.
@@ -155,6 +168,8 @@ The Electron main process owns account credentials, the SQLite journal, file sel
 
 Electron’s per-user application data directory contains `desktop.sqlite` and a private `codex` directory. Credentials are encrypted through the OS keychain when available. Without secure storage, tokens remain in memory and you will need to sign in again after quitting. Conversation history, account labels, and the Codex record of submitted text are local data and are not encrypted by Cheesesauce. Signing out disconnects the account and keeps local history.
 
+Workspace navigation, local acknowledgements, search filters and unfinished text are stored in the same unencrypted database, separated by agent provider and account. Avoid pasting secrets into drafts.
+
 The local SQLite database also retains the chosen issue destination, saved drafts, issue snapshots, source excerpts and publication results without encryption. Drafts and activity are grouped by tracker, account and project.
 
 Delivery records retain commit messages and IDs, destination, PR, merge and release metadata, selected CI or review excerpts and agent replies locally without encryption. Unselected feedback stays in the preview.
@@ -168,6 +183,8 @@ The [task service](src/tasks/service.ts) owns the approval boundary. [Agent requ
 Implement [CodeHost](src/delivery/host.ts) and connect it to the [delivery service](src/delivery/service.ts). The [GitHub adapter](src/delivery/github.ts) handles the remote branch, PR, CI, conversation, merge and release APIs independently of the issue tracker. [Delivery tests](tests/delivery.test.ts) simulate those APIs. The [task tests](tests/tasks.test.ts) also use real commits and pushes to disposable local bare repositories.
 
 ## Adding an issue tracker
+
+To participate in Home, implement the read-only [Source](src/workspace/discovery.ts) contract for viewer assignments and review requests. Return stable, account-scoped identifiers, versions and explicit coverage information.
 
 Implement [Tracker](src/issues/tracker.ts) and register an instance alongside [GitHub](src/issues/github.ts) and [Linear](src/issues/linear.ts) in [main](src/main.ts). Map the provider’s projects, identities, issue keys, status, versions, pagination and write results into the [shared types](src/issues/types.ts). A project can represent a GitHub repository or a Linear team. Keep URL validation, authentication, and definitive rejection handling in the adapter.
 

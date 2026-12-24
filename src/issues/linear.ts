@@ -1,3 +1,6 @@
+import { incomingId, type Feed } from "../workspace/discovery";
+import type { Incoming } from "../workspace/model";
+import type { Identity } from "./types";
 import { operations as op } from "./linear-queries";
 import { Rejected, type Tracker } from "./tracker";
 import type { Change, Issue, Page, Project, Query, TrackerInfo } from "./types";
@@ -190,6 +193,97 @@ export class Linear implements Tracker {
       id: viewer.organization.id + "/" + viewer.id,
       name: viewer.displayName + " · " + viewer.organization.name,
     };
+  }
+  async incoming(
+    feed: Feed,
+    user: Identity,
+    after?: string,
+  ): Promise<Page<Incoming>> {
+    const provider = "Linear",
+      account = user.id;
+    if (feed === "assignments") {
+      const { issues } = await this.request<{
+        issues: Connection<
+          Pick<Row, "id" | "identifier" | "updatedAt" | "title" | "url"> & {
+            team: Team;
+            assignee: { id: string };
+          }
+        >;
+      }>(op.assigned, { after });
+      return page(issues, (row) => {
+        const p = project(row.team);
+        if (
+          !account.endsWith("/" + row.assignee?.id) ||
+          !this.validUrl(row.url)
+        )
+          throw Error("Assignment changed");
+        return {
+          id: incomingId("linear", account, "assignment", row.id),
+          account,
+          provider,
+          kind: "assignment",
+          title: row.title,
+          project: p.title ?? p.name,
+          scope: { provider: "linear", user, project: p },
+          display: row.identifier,
+          issue: { id: row.id, key: row.identifier },
+          updated: Date.parse(row.updatedAt),
+          version: row.updatedAt,
+          url: row.url,
+        };
+      });
+    }
+    type Notification = {
+      __typename: string;
+      id: string;
+      type: string;
+      pullRequestId: string;
+      createdAt: string;
+      user: { id: string };
+      actor?: Person;
+      snoozedUntilAt?: string;
+    };
+    const { viewer, notifications } = await this.request<{
+      viewer: { id: string; organization: { id: string; urlKey: string } };
+      notifications: Connection<Notification>;
+    }>(op.reviews, { after });
+    const workspace = viewer.organization.urlKey;
+    if (
+      viewer.organization.id + "/" + viewer.id !== account ||
+      !/^([\w-]+)$/.test(workspace)
+    )
+      throw new Rejected("Viewer changed.");
+    // Linear exposes an opaque PR identifier. Do not infer a GitHub URL or
+    // outstanding review state from historical notification text.
+    const result = page(notifications, (n) => n);
+    const items: Incoming[] = [];
+    for (const n of result.items) {
+      if (
+        n.__typename !== "PullRequestNotification" ||
+        n.user.id !== viewer.id ||
+        ![
+          "pullRequestReviewRequested",
+          "pullRequestReviewRerequested",
+        ].includes(n.type) ||
+        Date.parse(n.snoozedUntilAt ?? "") > Date.now()
+      )
+        continue;
+      items.push({
+        id: incomingId("linear", account, "notification", n.pullRequestId),
+        provider,
+        account,
+        project: workspace,
+        title:
+          "Review requested" + (n.actor ? " by " + n.actor.displayName : ""),
+        kind: "notification",
+        display: "Review notification",
+        reason: "Linear · Review notification",
+        version: n.id,
+        updated: Date.parse(n.createdAt),
+        url: "https://linear.app/" + workspace + "/inbox",
+      });
+    }
+    return { items, next: result.next };
   }
   async projects(after?: string) {
     return page(

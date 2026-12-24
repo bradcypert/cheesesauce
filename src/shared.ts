@@ -51,6 +51,7 @@ export type Action =
       files: Attachment[];
     };
 export type Bridge = {
+  workspace: import("./workspace/model").WorkspaceBridge;
   phone: (
     a: import("./phone/types").PhoneAction,
   ) => Promise<import("./phone/types").PhoneState>;

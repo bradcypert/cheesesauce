@@ -1,5 +1,9 @@
+import { reviewKey } from "./workspace/model";
 import { PhoneControl } from "./phone/view";
-import { useEffect, useRef, useState } from "react";
+import { Home, Switcher, WorkspaceNav } from "./workspace/view";
+import { useWorkspace } from "./workspace/use-workspace";
+import type { View, Item } from "./workspace/model";
+import { useEffect, useRef, useState, useLayoutEffect, useMemo } from "react";
 import { createRoot } from "react-dom/client";
 import Markdown from "react-markdown";
 import {
@@ -96,8 +100,183 @@ function App() {
     provider?.models[0];
   const tasks = useTasks(active?.id);
   const task = tasks.task;
+  const [home, setHome] = useState(false),
+    [report, setReport] = useState(false);
+  const owner = useMemo(
+    () => ({ provider: provider?.id ?? "", account: active?.id ?? "" }),
+    [provider?.id, active?.id],
+  );
+  const ws = useWorkspace(owner, home, state, tasks.list);
+  const { book } = ws;
+  const priorOwner = useRef(owner);
+  const [restored, restore] = useState<typeof book>();
+  const returnHome = useRef(false),
+    navigation = useRef(0);
+  const follow = useRef(true);
+  function showHome() {
+    navigation.current++;
+    tasks.select("");
+    activate(false);
+    setHome(true);
+    setReport(false);
+    ws.find(false);
+    ws.inspect(undefined);
+    returnHome.current = false;
+  }
+  function openTask(id: string, showReport = false) {
+    navigation.current++;
+    if (home) returnHome.current = true;
+    setHome(false);
+    activate(false);
+    tasks.select(id);
+    setReport(showReport);
+  }
+  useLayoutEffect(() => {
+    navigation.current++;
+    const carry =
+      !!active && !priorOwner.current.account && !book.getItem("view");
+    priorOwner.current = owner;
+    request(undefined);
+    mark(undefined);
+    track([]);
+    saved.current.clear();
+    filter("");
+    if (!carry) attach([]);
+    pick("");
+    setReport(false);
+    returnHome.current = false;
+    const view = book.get<View>("view", { kind: "session" });
+    const previous = book.get<string | undefined>("conversation", undefined);
+    const id =
+      view.kind === "session"
+        ? view.id
+        : state.sessions.some((s) => s.id === previous)
+          ? previous
+          : undefined;
+    select(id);
+    if (!carry) write(book.get("compose:" + (id ?? ""), ""));
+    setHome(view.kind === "home");
+    activate(view.kind === "issues");
+    tasks.select(view.kind === "task" ? (view.id ?? "") : "");
+    restore(book);
+  }, [book]);
+  useLayoutEffect(() => {
+    if (task && home) {
+      returnHome.current = true;
+      setHome(false);
+    }
+  }, [task?.id]);
+  useLayoutEffect(() => {
+    if (restored !== book || !provider || !tasks.ready || provider.welcome)
+      return;
+    if ((tasks.id && !task) || (selected && !selectedSession)) {
+      select(undefined);
+      write("");
+      showHome();
+      ws.warn(
+        "The previous item is unavailable for this account. Find another item below.",
+      );
+      return;
+    }
+    const view: View = task
+      ? { kind: "task", id: task.id }
+      : home
+        ? { kind: "home" }
+        : issues
+          ? { kind: "issues" }
+          : { kind: "session", id: selected };
+    book.put("view", view);
+    book.put("conversation", selected);
+    if (view.id) book.put("visit:" + view.kind + ":" + view.id, Date.now());
+  }, [
+    restored,
+    book,
+    tasks.ready,
+    tasks.id,
+    task?.id,
+    home,
+    issues,
+    selected,
+    selectedSession?.id,
+    provider?.welcome,
+  ]);
+  useEffect(() => {
+    if (restored === book && active)
+      book.put("compose:" + (selected ?? ""), draft || null);
+  }, [book, restored, draft, selected, active?.id]);
+  useLayoutEffect(() => {
+    if (
+      restored !== book ||
+      !selected ||
+      home ||
+      issues ||
+      task ||
+      !history.current
+    )
+      return;
+    const y = book.get<number | null>("position:" + selected, null);
+    follow.current = y === null;
+    history.current.scrollTop = y ?? history.current.scrollHeight;
+  }, [book, restored, selected, home, issues, task?.id]);
+  async function openItem(item: Item) {
+    ws.find(false);
+    ws.warn("");
+    ws.inspect(undefined);
+    const v = item.view,
+      r = item.source;
+    if (v?.kind === "task" && v.id) {
+      openTask(v.id, v.report);
+      return;
+    }
+    if (v?.kind === "session") {
+      go(v.id);
+      return;
+    }
+    if (!r) return;
+    if (!home) showHome();
+    if (!r.scope || r.kind === "review") {
+      ws.inspect(item.id);
+      return;
+    }
+    const token = ++navigation.current;
+    try {
+      const destination = await window.desktop.issues(
+        "connect",
+        {
+          provider: r.scope.provider,
+          project: r.scope.project.name,
+          issue: r.issue,
+        },
+        r.scope,
+      );
+      if (token !== navigation.current) return;
+      if (!sameScope(r.scope, destination.scope)) throw Error();
+      const draftId = r.kind === "draft" ? r.draftId : undefined;
+      if (
+        draftId &&
+        !destination.drafts.some((d) => d.id === draftId && pending(d))
+      )
+        throw Error();
+      request({
+        type: draftId ? "drafts" : "inbox",
+        draftId,
+        key: r.issue ? r.display : undefined,
+        destination,
+      });
+      book.put("visit:" + item.id, Date.now());
+    } catch {
+      if (token === navigation.current)
+        ws.warn(
+          "That item is unavailable. Refresh Home or reconnect the project in Issues.",
+        );
+    }
+  }
   const [importing, showImport] = useState(false);
   function leaveTask() {
+    if (returnHome.current) {
+      showHome();
+      return;
+    }
     tasks.select("");
     activate(!task?.local);
   }
@@ -118,6 +297,7 @@ function App() {
         : undefined;
   const shortcut = navigator.platform.includes("Mac") ? "⌘" : "Ctrl";
   function capture(type: Intent["type"], message?: number, text?: string) {
+    navigation.current++;
     const el = document.activeElement;
     const selectedText = (
       el instanceof HTMLTextAreaElement
@@ -143,12 +323,17 @@ function App() {
     if (type !== "create") tasks.select("");
     request({
       type,
-      source: issues
-        ? { excerpt }
-        : { session: selectedSession?.id, message, excerpt },
+      source:
+        issues || home
+          ? { excerpt }
+          : { session: selectedSession?.id, message, excerpt },
       text:
         text ??
-        (!issues && type === "create" && message === undefined && !excerpt
+        (!home &&
+        !issues &&
+        type === "create" &&
+        message === undefined &&
+        !excerpt
           ? draft || undefined
           : undefined),
     });
@@ -219,6 +404,9 @@ function App() {
         attach([]);
       }
       if (action.type === "send") {
+        book.removeItem("compose:" + (selected ?? ""));
+        const next = r.state.running ?? r.state.sessions[0]?.id;
+        if (next) ws.worked("session:" + next);
         saved.current.delete(selected ?? "");
         follow.current = true;
         select(r.state.running ?? r.state.sessions[0]?.id);
@@ -260,13 +448,17 @@ function App() {
     document.addEventListener("selectionchange", selection);
     return () => document.removeEventListener("selectionchange", selection);
   }, [selected, issues]);
-  const follow = useRef(true);
+
   useEffect(() => {
     const el = history.current;
-    if (el && follow.current) el.scrollTop = el.scrollHeight;
+    if (el && !home && !issues && !task && follow.current)
+      el.scrollTop = el.scrollHeight;
   }, [selected, state]);
   function go(id?: string) {
-    if (locked) return;
+    if (busy) return;
+    navigation.current++;
+    returnHome.current = home;
+    setHome(false);
     tasks.select("");
     activate(false);
     saved.current.set(selected ?? "", { draft, files });
@@ -274,7 +466,7 @@ function App() {
     follow.current = true;
     select(id);
     attach(existing?.files ?? []);
-    write(existing?.draft ?? "");
+    write(existing?.draft ?? book.get("compose:" + (id ?? ""), ""));
     pick("");
     warn("");
     filter("");
@@ -282,10 +474,24 @@ function App() {
   }
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (document.querySelector("dialog[open]")) return;
+      if (document.querySelector('dialog[open],[role="dialog"]') && !settings)
+        return;
+      if ((e.ctrlKey || e.metaKey) && !settings && !provider?.welcome) {
+        if (e.shiftKey && e.key.toLowerCase() === "h") {
+          e.preventDefault();
+          showHome();
+          return;
+        }
+        if (!e.shiftKey && e.key.toLowerCase() === "k") {
+          e.preventDefault();
+          ws.find(true);
+          return;
+        }
+      }
       if (e.key === "Escape") {
         if (settings) show(false);
         else if (task) leaveTask();
+        else if (returnHome.current) showHome();
         else if (issues) activate(false);
       }
       if (
@@ -362,13 +568,25 @@ function App() {
     </div>
   );
   return (
-    <div className="shell">
+    <div
+      className="shell"
+      onChange={(e) => {
+        if (task && !(e.target as HTMLElement).closest("dialog"))
+          ws.worked("task:" + task.id);
+      }}
+    >
       {panel && (
         <aside>
           <div className="brand">
             <Logo />
             Cheesesauce
           </div>
+          <WorkspaceNav
+            home={showHome}
+            search={() => ws.find(true)}
+            active={home}
+            count={ws.count}
+          />
           <button className="new" disabled={locked} onClick={() => go()}>
             <SquarePen />
             New session
@@ -422,7 +640,7 @@ function App() {
                 <button
                   key={item.id}
                   className={task?.id === item.id ? "current" : ""}
-                  onClick={() => tasks.select(item.id)}
+                  onClick={() => openTask(item.id)}
                   title={item.issue.title}
                 >
                   <span>
@@ -458,7 +676,9 @@ function App() {
                 key={s.id}
                 disabled={locked}
                 className={
-                  !issues && !task && selected === s.id ? "current" : ""
+                  !home && !issues && !task && selected === s.id
+                    ? "current"
+                    : ""
                 }
                 title={s.title}
                 onClick={() => go(s.id)}
@@ -488,7 +708,7 @@ function App() {
           </button>
         </aside>
       )}
-      <main className={issues || task ? "i-hidden" : ""}>
+      <main className={home || issues || task ? "i-hidden" : ""}>
         <header>
           <button
             className="icon"
@@ -537,6 +757,11 @@ function App() {
               const el = e.currentTarget;
               follow.current =
                 el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+              if (!home && !issues && !task && selected)
+                book.put(
+                  "position:" + selected,
+                  follow.current ? null : el.scrollTop,
+                );
             }}
           >
             <section>
@@ -622,7 +847,7 @@ function App() {
                   </div>
                 </article>
               ))}
-              {running && (
+              {state.running === selectedSession.id && (
                 <div className="thinking">
                   <LoaderCircle className="spin" /> {provider.name} is working…
                 </div>
@@ -679,7 +904,10 @@ function App() {
                 aria-label="Message"
                 value={draft}
                 maxLength={32000}
-                onChange={(e) => write(e.target.value)}
+                onChange={(e) => {
+                  write(e.target.value);
+                  if (selected) ws.worked("session:" + selected);
+                }}
                 onKeyDown={(e) => {
                   if (
                     e.key === "Enter" &&
@@ -828,6 +1056,42 @@ function App() {
           </section>
         </div>
       </main>
+      {home && !task && (
+        <Home
+          key={"home:" + JSON.stringify(owner)}
+          {...ws.props}
+          items={ws.items}
+          open={openItem}
+          toggle={() => toggle(!panel)}
+          quick={
+            <>
+              <button onClick={() => go()}>New session</button>
+              <button onClick={() => capture("create")}>New issue</button>
+              <button
+                onClick={() =>
+                  active && model ? tasks.prepare("local") : show(true)
+                }
+              >
+                New local task
+              </button>
+              <button
+                onClick={() =>
+                  active && model ? showImport(true) : show(true)
+                }
+              >
+                Review local diff
+              </button>
+            </>
+          }
+        />
+      )}
+      {ws.search && (
+        <Switcher
+          items={ws.items}
+          open={openItem}
+          close={() => ws.find(false)}
+        />
+      )}
       {tasks.setup && (
         <Setup
           source={tasks.setup}
@@ -855,9 +1119,12 @@ function App() {
       {task?.phase === "review" && task.revision ? (
         <Review
           related={<Related tasks={tasks} />}
-          key={task.id + ":" + task.review?.history.length}
+          book={book}
+          report={report}
+          key={reviewKey(task)}
           task={task}
           act={tasks.act}
+          fromHome={returnHome.current}
           back={leaveTask}
           toggle={() => toggle(!panel)}
           capture={(text) => capture("create", undefined, text)}
@@ -907,8 +1174,9 @@ function App() {
             related={<Related tasks={tasks} />}
             key={task.id}
             task={task}
-            drafts={tasks.drafts}
+            book={book}
             act={tasks.act}
+            fromHome={returnHome.current}
             back={leaveTask}
             toggle={() => toggle(!panel)}
             capture={() => capture("create")}
@@ -916,6 +1184,16 @@ function App() {
         )
       )}
       <IssueWorkspace
+        fromHome={returnHome.current}
+        unavailable={() => {
+          showHome();
+          ws.warn(
+            "The previous tracker project could not be verified. Reconnect through Issues.",
+          );
+        }}
+        invalidate={ws.invalidate}
+        book={book}
+        key={JSON.stringify(owner)}
         taskLinks={(scope, issue) => (
           <TaskLinks
             scope={scope}
@@ -926,10 +1204,17 @@ function App() {
           />
         )}
         plan={(scope, issue) => tasks.prepare({ scope, issue })}
-        active={issues && !task}
+        active={issues && !task && !home}
         intent={intent}
         activate={(v) => {
-          if (v) tasks.select("");
+          if (v) {
+            if (home) returnHome.current = true;
+            setHome(false);
+            tasks.select("");
+          } else if (returnHome.current) {
+            showHome();
+            return;
+          }
           activate(v);
         }}
         toggle={() => toggle(!panel)}

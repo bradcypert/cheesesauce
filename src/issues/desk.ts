@@ -252,12 +252,22 @@ export class IssueDesk {
         t.project(req.project),
       ]);
       if (
+        req.issue &&
+        (await t.get(project, req.issue.key)).id !== req.issue.id
+      )
+        throw Error("The issue moved or changed.");
+      if (
         this.publishing ||
         this.agent ||
         this.configuring ||
         this.generation !== generation
       )
         throw Error("Finish the current operation before switching projects.");
+      if (
+        expected &&
+        !sameScope(expected, { provider: t.info.id, user, project })
+      )
+        throw Error("The tracker account or project changed.");
       this.data.scope = { provider: t.info.id, user, project };
       this.store.write(this.data);
       return this.state();

@@ -101,7 +101,10 @@ export type Requests = {
     { provider: string; cursor?: string },
     { user: Identity; projects: Page<Project> },
   ];
-  connect: [{ provider: string; project: string }, DeskState];
+  connect: [
+    { provider: string; project: string; issue?: { key: string; id: string } },
+    DeskState,
+  ];
   search: [Query, Page<Issue>];
   detail: [{ key: string }, Issue];
   comments: [{ key: string; cursor?: string }, Page<Comment>];

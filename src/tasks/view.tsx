@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useState, useRef, useMemo } from "react";
 import {
   ArrowLeft,
   ArrowUp,
@@ -41,18 +41,22 @@ type Start = { parent: Task } | { scope: Scope; issue: Issue } | "local";
 type Act = (a: TaskAction) => Promise<Result>;
 type LocalDraft = { version: number; edit?: Plan; text: string };
 export function useTasks(account?: string) {
-  const drafts = useRef(new Map<string, LocalDraft>());
   const [list, set] = useState<Task[]>([]);
+  const [loaded, loadedFor] = useState<string>();
   const [id, select] = useState("");
   const [setup, prepare] = useState<Start>();
   useEffect(() => {
     let current = true;
     void window.desktop.tasks.act({ type: "list" }).then((r) => {
-      if (current) set(r.tasks);
+      if (current) {
+        set(r.tasks);
+        loadedFor(account);
+      }
     });
     const off = window.desktop.tasks.subscribe((tasks) => {
       current = false;
       set(tasks);
+      loadedFor(account);
     });
     return () => {
       current = false;
@@ -69,9 +73,13 @@ export function useTasks(account?: string) {
     }
     return result;
   }
-  const visible = list.filter((t) => t.account === account);
+  const visible = useMemo(
+    () => list.filter((t) => t.account === account),
+    [list, account],
+  );
   return {
-    drafts: drafts.current,
+    id,
+    ready: loaded === account,
     list: visible,
     task: visible.find((t) => t.id === id),
     select,
@@ -333,8 +341,9 @@ function Checks({ task: t }: { task: Task }) {
 type Props = {
   related: React.ReactNode;
   task: Task;
-  drafts: Map<string, LocalDraft>;
+  book: import("../workspace/memory").Memory;
   act: Act;
+  fromHome?: boolean;
   back: () => void;
   toggle: () => void;
   capture: () => void;
@@ -342,14 +351,16 @@ type Props = {
 export function TaskView({
   task: t,
   related,
-  drafts,
+  book,
   act,
+  fromHome,
   back,
   toggle,
   capture,
 }: Props) {
   const [policy, configure] = useState<RunOptions>({ repairs: 0 });
-  const saved = drafts.get(t.id);
+  const key = "plan:" + t.id + ":" + t.version;
+  const saved = book.get<LocalDraft | undefined>(key, undefined);
   const [edit, set] = useState<Plan | undefined>(
       saved?.version === t.version ? saved.edit : undefined,
     ),
@@ -359,10 +370,13 @@ export function TaskView({
     [confirm, review] = useState(false);
   useEffect(() => {
     if (!t.approved && (edit || text))
-      drafts.set(t.id, { version: t.version, edit, text });
-    else drafts.delete(t.id);
-  }, [drafts, t.id, t.version, t.approved, edit, text]);
-  const [page, tab] = useState<"plan" | "activity">("activity");
+      book.put(key, { version: t.version, edit, text });
+    else book.removeItem(key);
+  }, [book, key, t.id, t.version, t.approved, edit, text]);
+  const [page, tab] = useState<"plan" | "activity">(() =>
+    book.get("tab:" + t.id, "activity"),
+  );
+  useEffect(() => book.put("tab:" + t.id, page), [book, t.id, page]);
   const log = useRef<HTMLDivElement>(null);
   const running = runningTask(t.phase),
     approved = !!t.approved,
@@ -439,7 +453,13 @@ export function TaskView({
         </button>
         <button
           onClick={back}
-          aria-label={t.local ? "Back to session" : "Back to issues"}
+          aria-label={
+            fromHome
+              ? "Back to Home"
+              : t.local
+                ? "Back to session"
+                : "Back to issues"
+          }
         >
           <ArrowLeft />
         </button>

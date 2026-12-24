@@ -48,6 +48,7 @@ Support creating issues, editing titles and descriptions, managing labels and as
 
 | View | Main surface | Decision |
 | --- | --- | --- |
+| Home | Continue work, discover new assignments and review requests, and switch projects | Open a decision, issue or review in context |
 | Inbox | Search across connected sources and filter by repo, team, or assignee | Triage, create, update, or start work on an issue |
 | Session | Conversation with selected issues, evidence, drafts, and proposed actions | Save a decision, approve selected changes, or continue into another activity |
 | Task | Conversation beside an editable plan, with the current branch and checks visible | Approve the plan, steer, stop, or answer an approval request |
@@ -203,24 +204,74 @@ Use a disposable locked project and a simulated agent. Start with a missing depe
 | 5 · Deliver and follow up | Preview and explicitly approve commit, push, draft PR, and tracker updates. Bring CI failures and PR comments back into the task. Confirm retries cannot duplicate a PR or comment. |
 | 6 · Extend the lifecycle | Link merge and release status to the task. Turn regressions into linked follow-up work. Add paired web or mobile control, starting with status and interruption, then scoped approvals. |
 | 7 · Guided coding runs | Prepare an isolated worktree, repair a failed check within the approved budget, apply developer guidance and stop for review. Preserve evidence through cancellation and restart. |
+| 8 · Daily workspace (proposed) | Reopen an unfinished review after restart. Jump to Home, discover assignments and review requests from GitHub and Linear across projects, then return without losing the draft. |
 
 **Remote control boundaries** — Keep the desktop responsible for execution and credentials. Require authenticated, revocable device pairing and encrypted transport. Reject stale approvals against changed revisions. Keep raw shell access and the Codex server off the network.
 
-## Backlog · A daily workspace
+## Milestone 8 · Daily workspace
 
-**What needs my attention, and where did I leave off?** Open Cheesesauce after a night away. One repository has a failed check, a second has a plan ready to review, and a Linear draft still needs a decision. Open the failure, inspect its output, then return to the same place in the list. A day spent on issue triage should work just as well as a day spent on code.
+**Implemented in 0.9.0.** Home, keyboard navigation, account-scoped view recovery, revision-bound drafts and read-only discovery for both trackers are available. The source cache lives in desktop memory. Linear review notifications link to the workspace inbox and remain separate from verified GitHub requests. The full design below also describes follow-up work, including cross-provider PR correlation when durable identifiers are available, live linked-PR refresh on Home, and finer-grained run-history recovery.
 
-### First usable version
+**Two product decisions.** Reopen the last view on startup. Make Home one shortcut away and include assignments and review requests from GitHub and Linear, even for work the developer has never opened in Cheesesauce.
 
-1. **Home** groups work under **Needs you**, **Running** and **Recent**. Each row shows its project, title, reason and one specific next action. For example, “Restore sessions · 1 check failed · Inspect failure” opens the failed check on that revision. A related draft or PR appears with its task when a durable link exists. Never infer a link from matching titles or issue numbers.
-2. **Resume in context.** Open the relevant plan version, check output, unresolved review thread or draft. Back restores the previous filter and position. Switching views preserves unsent work. After restart, restore saved context and flag stale or interrupted work. Opening a row never reruns a command or grants approval.
-3. **Find work anywhere.** One keyboard switcher searches accessible local sessions, tasks, linked issue keys, PR numbers and issue drafts by project. Keep new session, new issue and local task available from every view. A tracker connection must never be required to see local work.
-4. **Refresh deliberately.** Start with local state. Offer a read-only refresh for linked PRs, checks and feedback, showing when each source was checked. A failed refresh retains the last known result with a visible warning. Changes to the remote head require fresh inspection. Acknowledged feedback should resurface only when its content or revision changes.
+**The morning test.** Cheesesauce reopens Orbit’s second review at line 48 with your unfinished comment. Jump to Home. Inspect a failed check in Relay, an issue assigned to you in Linear and a new review request that both GitHub and Linear surfaced. Return to Orbit with the unfinished comment intact.
 
-### Boundaries and delivery order
+### Launch and Home
 
-- First build the local list and navigation. Derive the next action from existing task, review, session and draft records in a provider-independent desktop service. Keep each workflow responsible for its approvals. Expose only account-authorized summaries, keyed by provider, identity and stable record ID. Confirm tracker access before showing a different workspace’s drafts.
-- Next add search, navigation recovery and user-triggered remote refresh. Keep remote reads separate from delivery previews and store only the status, identifiers and timestamps needed for the list. Keep the paired phone’s existing data and permission limits.
-- Defer automatic polling, push notifications, new agent integrations and unattended retries. First establish that the list is accurate, useful offline and safe across account changes.
+Restore the last main view per account, including Home if that is where the developer left off. Restore the selected project, query, focused item, scroll position and relevant draft. Never restore an approval dialog or restart a command. Keep the connection flow for first use. When a target is unavailable, open Home with a safe explanation and recovery action. Never expose another account’s saved location.
 
-**Exit demo.** In two disposable repositories, prepare a failed check and a pending plan. Add a local task with no tracker, a saved issue draft and a PR with new feedback. Restart offline. Open each decision directly, move between projects without losing an unsent comment, and verify that interrupted work remains stopped. Reconnect, refresh twice and see the new feedback once. Switch accounts and verify that previous private records and search results disappear. Run this scenario in the packaged desktop tests with simulated services on Linux, macOS and Windows.
+Offer a persistent **Home** button and **Ctrl+Shift+H** on Windows and Linux or **Cmd+Shift+H** on macOS. Keep **Ctrl/Cmd+K** for search. Make incoming work visible from any view via a quiet count beside Incoming, without stealing focus. Start with all connected projects and offer a single-project filter. A day spent on triage requires no checkout or coding task.
+
+| Area | What belongs here | Example destination |
+| --- | --- | --- |
+| **Continue** | The last place the developer actively worked, with a short description of what was left unfinished. Browsing, remote updates and background runs leave this alone. | Orbit · Review 2 · session.ts line 48 · unsent comment → Continue review |
+| **Needs you** | Unresolved decisions with a concrete next step, ordered by risk and then recency. | Relay · 1 failed check on attempt 2 → Inspect failure |
+| **Incoming** | Newly assigned issues and requests to review someone else’s PR, across connected sources. Show why each arrived, its project and its source. | Orbit · PR #156 · Requested via GitHub and Linear → Inspect PR |
+| **Running** | Live agent sessions, setup, implementation, testing and repairs. Show the step and progress without moving keyboard focus. | Relay · 3 of 5 checks passed → View run |
+| **Recent** | Last deliberately visited sessions, tasks, issue drafts and completed work, ordered by visit time. | Beacon · Documentation planning → Open session |
+
+A pin keeps a small number of chosen items within reach until unpinned. Preserve the reason and action when a pinned item changes state. Collapse duplicates by stable identity. Show a new blocker even when the item is also the Continue target. Group linked PR activity with its task. Keep separately actionable drafts and follow-up tasks individually reachable. Matching titles, issue numbers or folder names never establish a link.
+
+Each row has one primary action that opens the relevant view. Home never approves, resumes execution, sends a message, publishes a draft or retries a write. Keep **New session**, **New issue**, **Local task** and **Review existing changes** available directly, including on an empty Home.
+
+### Incoming across projects
+
+- **Assignments.** Find open issues assigned to the connected identity across accessible GitHub repositories and Linear teams, including those without a local checkout. Support narrowing the scope without changing the active issue project. On first connection, show current assignments as an existing queue. Reserve “new” for changes since the last successful scan.
+- **Review requests.** Show direct requests to review another person’s change. Distinguish these from feedback on the developer’s own PR, which belongs with the existing task in Needs you. Keep team requests separately filterable. Never infer a request from an issue’s “In Review” status, a mention or an assignee.
+- **Source evidence.** Use [GitHub’s assignment and review filters](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/filtering-and-searching-issues-and-pull-requests) and the connected Linear viewer’s assignments. [Linear Reviews](https://linear.app/docs/reviews) can mirror GitHub activity. The [Linear SDK schema](https://github.com/linear/linear/blob/master/packages/sdk/src/schema.graphql) describes PR notifications. Verify the available queries, event types, identity mapping and permissions with a read-only integration test before relying on them. Label an unconfirmed Linear request as a notification with a source link. Show an explicit coverage gap when a connector cannot read reviews.
+- **One actionable row.** Combine matching requests only when verified host, repository and PR identities agree. Retain both source labels. Never join by title, branch or number alone. Link an assignment to an existing task by durable issue ID and offer to open that task. Leave distinct assignments and review requests independently actionable.
+- **Triage.** Open an issue or PR preview, inspect the source, pin it or mark it seen locally. Starting a plan is a separate choice. Acknowledgement never updates the tracker or submits a review. Keep seen items searchable. Reassignment, a renewed request or a changed PR head can surface again. Remove withdrawn requests and closed or reassigned issues only after authoritative confirmation.
+- **Freshness.** Show cached authorized rows immediately. Proposed default is a read-only refresh on entering Home when data is stale, plus a manual Refresh action. Use independent source timestamps, bounded pagination and clear partial-result indicators. A failed page cannot empty a queue. Revoke visibility on loss of access. Background updates never change the selected item, focus or last location.
+
+### Deciding what needs attention
+
+Use the current workflow state and recorded evidence. Generating the list spends no model credits. When several reasons apply, show the first applicable decision and keep secondary reasons accessible inside the item.
+
+| Priority | Evidence | Open |
+| --- | --- | --- |
+| 1 | A write has an uncertain outcome, a worktree changed, or an interrupted run needs inspection | The saved operation, partial changes or stale revision, with the reason it stopped |
+| 2 | Setup needs a decision, a check failed after retries, or a tracker draft conflicts | The exact setup blocker, failed command and attempt, or draft comparison |
+| 3 | A plan awaits approval, a fresh revision needs review, or a linked PR has new actionable feedback | The saved plan version, first unresolved thread, diff or relevant PR feedback |
+| 4 | A run was paused by the developer or an issue proposal explicitly awaits a decision | Its checkpoint or editable proposal |
+
+Keep a run that is actively repairing in Running. An old failed attempt stays in history when the current suite passes. An optional next publishing step, ordinary saved draft, accepted local change or completed release alone creates no obligation. Reading a failure leaves it actionable until the underlying state changes. For informational PR feedback, **Mark seen** only changes local visibility. A changed comment or new head can surface again. Never equate seeing a comment with resolving it.
+
+### Returning to work
+
+- **Navigation.** Back restores project, query, focused row and scroll position. Preserve the current view during a switch. Use Ctrl/Cmd+K from any main view to find authorized work by project, title, issue key or PR number. Show the project and source alongside duplicate keys. Keep the existing new-session and issue shortcuts.
+- **Recovery.** Keep two positions per account. Startup uses the last view visited. Continue uses the last place the developer actively worked, so a short inspection detour does not replace it. Restore the plan version, run attempt and command, draft revision, conversation position, or review round, file and line range. Keep unsent text separate from sent messages. Save unfinished review comments and composer text locally. Never persist attachment contents, credentials or approval tokens as navigation state.
+- **Stale context.** Resolve the saved target against the current account and revision on every open. If the tree or anchor changed, show the original text and context with a route to inspect the current revision. Never attach a comment to a different line automatically. If a repository moved, offer to locate it. Interrupted work stays stopped.
+- **Offline.** Render available local work immediately. Show when remote information was last checked. Keep private tracker drafts hidden when their account or project access cannot be established. A failed refresh preserves the prior evidence and labels it stale. Account switches clear visible rows, search matches and draft buffers from the previous identity.
+
+### Delivery order
+
+1. **Local Home and direct navigation.** Add a provider-independent desktop service that derives small read-only summaries from the existing task, review, session and draft services. Each summary has a stable identity, project, reason, action and typed destination. Separate developer visit time from background update time. Use the existing workflow screens and approval checks. Verify that the first action works immediately after a run completes.
+2. **Return after restart.** Store navigation and unsent text in the desktop journal, scoped by provider, account, record ID and revision. Replace review-only session storage and in-memory drafts incrementally. Implement safe launch restoration, the Home shortcut, Back, pins, project filters and the keyboard switcher. Ungrouped conversations remain discoverable without inventing a project.
+3. **Incoming discovery.** Add a provider-independent, read-only source interface alongside the existing project-scoped tracker and code host adapters. Support paginated assignment and review-request queries with provider-specific capabilities. Return stable source identity, project, reason, target, version, last verified time and coverage. Keep acknowledgement, deduplication and ranking in the desktop service. Validate GitHub and Linear review coverage early with disposable fixtures and optional authorized reads.
+4. **Cross-project drafts and PR refresh.** The issue desk currently exposes drafts for one scope. Add an authorized summary query across verified scopes without changing the selected issue project. Keep tracker identity separate from agent identity. Use the code host interface for explicit read-only refresh of linked PRs, CI, feedback and merge/release status. Never generate a delivery approval preview just to read status. Record source, remote head, feedback IDs, content versions and check times. Partial failure in one project must leave the others usable.
+
+Defer continuous polling, push notifications, scheduling, a new agent provider and new phone permissions. The desktop remains responsible for credentials, execution and approval.
+
+### Exit demo
+
+Use disposable repositories and simulated trackers on Linux, macOS and Windows. Leave an unsent inline comment, a failed check, a pending plan, a tracker-free local task and a conflicting issue draft across projects. Quit from an unfinished review and restart offline. Verify the same round, file, line and comment reopen. Jump to Home with the keyboard and confirm the filter and focused row survive a detour to the failed check. Quit from filtered Home and confirm it reopens there. Move the underlying line and confirm the old draft remains recoverable without automatic reattachment. Switch accounts and verify no private titles or drafts leak into search. Reconnect and refresh twice. Discover new assignments from both trackers outside the selected project and a review request without a prior task. The same PR reported by both providers appears once, while a different repository’s identically numbered PR stays separate. Simulate a Linear-only notification, a partial refresh and a revoked account. Confirm local acknowledgement survives restart and a renewed request resurfaces. A new PR comment appears once, stays dismissed after local acknowledgement and resurfaces when edited. Confirm no command, approval or external write was triggered by opening Home or navigating.

@@ -3,6 +3,7 @@ import { PlanOffers } from "./phone/offers";
 import { PhoneServer } from "./phone/server";
 import path from "node:path";
 import { Deliveries } from "./delivery/service";
+import { Discovery } from "./workspace/discovery";
 import { GitHubHost } from "./delivery/github";
 import { Tasks } from "./tasks/service";
 import { IsolatedChecks } from "./tasks/checks";
@@ -81,7 +82,14 @@ function openWindow() {
 }
 async function start() {
   const dir = app.getPath("userData");
-  const { journal, openVault, issues, secret, tasks: taskStore } = storage(dir);
+  const {
+    workspace,
+    journal,
+    openVault,
+    issues,
+    secret,
+    tasks: taskStore,
+  } = storage(dir);
   const vault = openVault("codex", initial(), (data) => ({
     ...data,
     active: undefined,
@@ -114,11 +122,10 @@ async function start() {
   };
   const agents = [codex];
   const sessions = new Sessions(agents, journal, update);
-  const desk = new IssueDesk(
-    [new GitHub(), new Linear(secret("linear"))],
-    issues,
-    agents,
-    (url) => shell.openExternal(url),
+  const trackers = [new GitHub(), new Linear(secret("linear"))];
+  const discovery = new Discovery(trackers, () => issues.read().drafts);
+  const desk = new IssueDesk(trackers, issues, agents, (url) =>
+    shell.openExternal(url),
   );
   let queued = false;
   const tasks: Tasks = new Tasks(
@@ -157,6 +164,32 @@ async function start() {
       throw Error("Untrusted window");
     return win;
   }
+  function authorized(o: import("./workspace/model").Audience) {
+    return agents.some(
+      (a) =>
+        a.info().id === o?.provider && (a.info().active ?? "") === o.account,
+    );
+  }
+  ipcMain.on("workspace-read", (e, o) => {
+    trust(e);
+    e.returnValue = authorized(o) ? workspace.read(o) : {};
+  });
+  ipcMain.on("workspace-save", (e, o, k, v) => {
+    trust(e);
+    if (authorized(o)) workspace.save(o, k, v);
+  });
+  ipcMain.handle("workspace-discover", async (e, o, force) => {
+    trust(e);
+    if (!authorized(o)) return [];
+    const result = await discovery.discover(force === true);
+    return authorized(o) ? result : [];
+  });
+  ipcMain.handle("workspace-open", async (e, o, id) => {
+    trust(e);
+    if (!authorized(o)) throw Error("Account changed");
+    const url = await discovery.url(id);
+    if (authorized(o)) await shell.openExternal(url);
+  });
   phone = new PhoneServer(
     () => [...sessions.remoteStatus(), ...tasks.remoteStatus()],
     (run) => sessions.stopRemote(run) || tasks.stopRemote(run),
@@ -173,7 +206,9 @@ async function start() {
   ipcMain.handle("issues", async (e, name, args, scope) => {
     trust(e);
     try {
-      return { value: await desk.handle(name, args, scope) };
+      const value = await desk.handle(name, args, scope);
+      if (name === "configure" || name === "connect") discovery.invalidate();
+      return { value };
     } catch (error) {
       return { error: describe(error) };
     }
@@ -213,7 +248,10 @@ async function start() {
       try {
         await sessions.act(a);
       } finally {
-        if (changing) phone?.close();
+        if (changing) {
+          phone?.close();
+          discovery.invalidate();
+        }
         // A connection may be saved even if loading the model list fails.
         const active = connecting?.info().active;
         if (active && active !== previous) void tasks.recover();

@@ -234,6 +234,30 @@ export async function testTask(app, win) {
   assert.equal((await app.evaluate(() => globalThis.writes)).length, 0);
   await click("Comment on session.js line 2");
   await win.getByLabel("Review feedback").fill("Draft text remains.");
+  await win.reload();
+  assert.equal(
+    await win.getByLabel("Review feedback").inputValue(),
+    "Draft text remains.",
+  );
+  await win.keyboard.press("Control+Shift+h");
+  await win.getByRole("heading", { name: "Home" }).waitFor();
+  await win
+    .getByText(/Unsent comment/)
+    .first()
+    .waitFor();
+  await win.keyboard.press("Control+k");
+  await win.getByRole("textbox", { name: "Find work" }).fill("#87");
+  await win.keyboard.press("Enter");
+  assert.equal(
+    await win.getByLabel("Review feedback").inputValue(),
+    "Draft text remains.",
+  );
+  await click("Back to Home");
+  await win.getByRole("heading", { name: "Home" }).waitFor();
+  await click("Continue");
+  await win.getByLabel("Review feedback").waitFor();
+  await win.reload();
+  await win.getByLabel("Review feedback").waitFor();
   await click("Back to issues");
   await win.locator(".t-rail button").first().click();
   assert.equal(

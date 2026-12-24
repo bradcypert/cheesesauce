@@ -1,6 +1,14 @@
 import { contextBridge, ipcRenderer } from "electron";
 import type { Bridge, Snapshot } from "./shared";
 const api: Bridge = {
+  workspace: {
+    read: (owner) => ipcRenderer.sendSync("workspace-read", owner),
+    save: (owner, key, value) =>
+      ipcRenderer.send("workspace-save", owner, key, value),
+    discover: (owner, force) =>
+      ipcRenderer.invoke("workspace-discover", owner, force),
+    open: (owner, id) => ipcRenderer.invoke("workspace-open", owner, id),
+  },
   phone: (a) => ipcRenderer.invoke("phone", a),
   tasks: {
     act: (action) => ipcRenderer.invoke("task", action),

@@ -1,3 +1,4 @@
+import { journal as workspaceJournal } from "./workspace/journal";
 import type { IssueStorage } from "./issues/desk";
 import { safeStorage } from "electron";
 import path from "node:path";
@@ -107,5 +108,12 @@ export function storage(dir: string) {
       },
     };
   }
-  return { journal, openVault, issues, tasks, secret };
+  return {
+    workspace: workspaceJournal(db),
+    journal,
+    openVault,
+    issues,
+    tasks,
+    secret,
+  };
 }
