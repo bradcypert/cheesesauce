@@ -88,10 +88,11 @@ function fixture(
     },
   ];
   const prompts: string[] = [];
+  let active: string | undefined = "test";
   const agent = {
     info: () => ({
       id: "a",
-      active: "test",
+      active,
       models: [{ id: "test" }],
       capabilities: { readOnly: true },
     }),
@@ -165,6 +166,9 @@ function fixture(
     prompts,
     runner,
     db,
+    setAccount: (id?: string) => {
+      active = id;
+    },
   };
 }
 test("plan from the pinned commit, revise, approve once and review real changes without touching the original", async (t) => {
@@ -221,6 +225,30 @@ test("plan from the pinned commit, revise, approve once and review real changes 
     assert.equal(result.checks[0].status, "passed", result.checks[0].output);
     assert.match(result.checks[0].output, /running/);
   }
+});
+test("signed-out startup leaves login available and reconciles worktrees on reconnect", async (t) => {
+  const { start, tasks, responses, settle, service, setAccount } = fixture(t);
+  const draft = await start();
+  responses.shift();
+  await tasks.handle({
+    type: "approve",
+    id: draft.id,
+    version: draft.version,
+    plan,
+  });
+  const done = await settle();
+  writeFileSync(path.join(done.folder, "external.txt"), "local edit");
+  setAccount();
+  const reopened = service();
+  const startup = reopened.recover();
+  const blockedLogin = reopened.busy;
+  await startup;
+  assert.equal(blockedLogin, false);
+  assert.deepEqual(reopened.list(), []);
+  setAccount("test");
+  assert.equal(reopened.list()[0].changed, false);
+  await reopened.recover();
+  assert.equal(reopened.list()[0].changed, true);
 });
 test("the first review notification has a complete snapshot and accepts actions immediately", async (t) => {
   const { start, responses, service } = fixture(t);

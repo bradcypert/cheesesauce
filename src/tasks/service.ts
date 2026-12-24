@@ -96,7 +96,9 @@ export class Tasks {
     }
   }
   async recover() {
-    for (const t of this.tasks.filter((t) => t.phase === "review"))
+    // Do not open another account's worktrees or hold the account switch
+    // lock for background Git operations while signed out.
+    for (const t of this.list().filter((t) => t.phase === "review"))
       await this.refresh(t);
   }
   remoteStatus(): RemoteTask[] {

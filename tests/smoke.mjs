@@ -38,23 +38,30 @@ async function startSignIn(app, button) {
     shell.openExternal = async (url) => request.resolve(url);
   });
   await button.click();
-  const url = await app.evaluate(async () => {
-    let timer;
-    try {
-      return await Promise.race([
-        globalThis.browserRequest,
-        new Promise((_, reject) => {
-          timer = setTimeout(
-            () => reject(Error("No sign-in browser request")),
-            15000,
-          );
-        }),
-      ]);
-    } finally {
-      clearTimeout(timer);
-      delete globalThis.browserRequest;
-    }
-  });
+  const url = await app
+    .evaluate(async () => {
+      let timer;
+      try {
+        return await Promise.race([
+          globalThis.browserRequest,
+          new Promise((_, reject) => {
+            timer = setTimeout(
+              () => reject(Error("No sign-in browser request")),
+              15000,
+            );
+          }),
+        ]);
+      } finally {
+        clearTimeout(timer);
+        delete globalThis.browserRequest;
+      }
+    })
+    .catch(async (error) => {
+      const alerts = await button.page().getByRole("alert").allTextContents();
+      if (alerts.some((message) => message.includes("Stop running tasks")))
+        throw Error("Sign-in was blocked by an active task during startup.");
+      throw error;
+    });
   return new URL(url);
 }
 

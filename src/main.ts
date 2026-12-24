@@ -205,10 +205,18 @@ async function start() {
         throw Error("Stop running tasks before switching accounts.");
       const changing = a.type === "login" || a.type === "logout";
       if (changing) phone?.close();
+      const connecting =
+        a.type === "login"
+          ? agents.find((p) => p.info().id === a.provider)
+          : undefined;
+      const previous = connecting?.info().active;
       try {
         await sessions.act(a);
       } finally {
         if (changing) phone?.close();
+        // A connection may be saved even if loading the model list fails.
+        const active = connecting?.info().active;
+        if (active && active !== previous) void tasks.recover();
       }
       if (a.type === "login") win?.focus();
       return { state: sessions.snapshot() };
