@@ -166,6 +166,7 @@ export class Tasks {
     } finally {
       this.checking.delete(t.id);
     }
+    this.persist(t);
   }
   private async reviewAction(t: Task, a: ReviewAction) {
     verify(t, a);
@@ -177,6 +178,7 @@ export class Tasks {
         const fresh = await snapshot(t);
         if (fresh.tree !== a.tree) {
           await this.capture(t);
+          this.persist(t);
           throw Error(
             "Files changed since this review. Inspect the refreshed diff before continuing.",
           );
@@ -249,7 +251,6 @@ export class Tasks {
       if (t.review) t.review.accepted = undefined;
       t.error = [t.error, describe(e)].filter(Boolean).join("\n").slice(-2000);
     }
-    this.persist(t);
   }
   async handle(
     a: TaskAction,
@@ -411,8 +412,8 @@ export class Tasks {
           try {
             r.reason = "Stopped at a checkpoint.";
             recordReplies(t, undefined, r.reason);
-            t.phase = "review";
             await this.capture(t);
+            t.phase = "review";
           } finally {
             this.checking.delete(t.id);
           }
@@ -459,6 +460,7 @@ export class Tasks {
       try {
         if ((await snapshot(t)).tree !== a.tree) {
           await this.capture(t);
+          this.persist(t);
           throw Error("Files changed. Inspect the updated revision.");
         }
         this.agent(t);
@@ -643,10 +645,12 @@ export class Tasks {
         undefined,
         "This pass stopped before the agent replied. Check the changes and request another pass if needed.",
       );
-      t.phase = implement ? "review" : "draft";
-      t.updated = Date.now();
+      // A delayed progress event can read list() during the Git snapshot.
+      // Expose review only when its revision and actions are both ready.
       if (implement) await this.capture(t);
       this.runs.delete(t.id);
+      t.phase = implement ? "review" : "draft";
+      t.updated = Date.now();
       this.persist(t);
     }
   }

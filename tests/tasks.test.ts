@@ -114,7 +114,7 @@ function fixture(
     ),
     path.join(dir, "checks"),
   );
-  const service = () =>
+  const service = (notify: () => void = () => {}) =>
     new Tasks(
       storage,
       [agent],
@@ -129,7 +129,7 @@ function fixture(
           body: "Issue snapshot",
         } as Issue;
       },
-      () => {},
+      notify,
       host ? new Deliveries(host) : undefined,
       tools,
     );
@@ -221,6 +221,27 @@ test("plan from the pinned commit, revise, approve once and review real changes 
     assert.equal(result.checks[0].status, "passed", result.checks[0].output);
     assert.match(result.checks[0].output, /running/);
   }
+});
+test("the first review notification has a complete snapshot and accepts actions immediately", async (t) => {
+  const { start, responses, service } = fixture(t);
+  const draft = await start();
+  responses.shift();
+  const notifications: boolean[] = [];
+  const tasks = service(() => {
+    if (tasks.list()[0].phase === "review") notifications.push(tasks.busy);
+  });
+  await tasks.handle({
+    type: "approve",
+    id: draft.id,
+    version: draft.version,
+    plan,
+  });
+  for (let i = 0; i < 1000 && tasks.busy; i++) await wait(20);
+  assert.deepEqual(notifications, [false]);
+  const task = tasks.list()[0];
+  assert.match(task.revision!.patch, /module.exports = 42/);
+  await tasks.handle({ type: "accept", ...at(task) });
+  assert.equal(tasks.list()[0].review!.accepted, task.revision!.tree);
 });
 test("failed check and mixed staged and unstaged changes remain reviewable", async (t) => {
   const { tasks, git, start, settle, responses } = fixture(t);
