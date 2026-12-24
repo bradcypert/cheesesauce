@@ -87,6 +87,8 @@ export async function testInference(app, win, authorization) {
               ],
             })
           : "The answer is **42**.";
+    if (task?.message === "First guided attempt.")
+      await new Promise((resolve) => setTimeout(resolve, 2000));
     const item = {
       type: "message",
       id: "msg_test",

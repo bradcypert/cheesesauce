@@ -10,8 +10,49 @@ export type Repository = {
   ticket: string;
 };
 export type Plan = { body: string; files: string[]; checks: string[] };
+export type Recipe = {
+  tool: "npm";
+  lock: string;
+  manifest: string;
+  packages: number;
+  command: string;
+};
+export type RunOptions = { repairs: 0 | 1 | 2; setup?: "offline" | "download" };
+export type Attempt = {
+  kind: "implementation" | "repair" | "checks" | "revision";
+  tree: string;
+  delta: string;
+  checks: Check[];
+  summary?: string;
+  guidance: string[];
+  started: number;
+};
+export type Run = {
+  id: string;
+  options: RunOptions;
+  step: "setup" | "edit" | "check" | "repair";
+  tree?: string;
+  remaining: number;
+  pause?: boolean;
+  guidance: string[];
+  used: number;
+  attempts: Attempt[];
+  cacheMiss?: boolean;
+  priorChecks?: Check[];
+  setupOutput?: string;
+  ready?: boolean;
+  reason?: string;
+  failure?: string;
+  started: number;
+};
 export type Phase =
-  "planning" | "draft" | "implementing" | "testing" | "review";
+  | "paused"
+  | "preparing"
+  | "planning"
+  | "draft"
+  | "implementing"
+  | "testing"
+  | "review";
 export type Check = {
   command: string;
   status: "running" | "passed" | "failed" | "skipped" | "cancelled";
@@ -40,6 +81,16 @@ export type Task = {
   phase: Phase;
   version: number;
   plan: Plan;
+  recipe?: Recipe;
+  installed?: {
+    lock: string;
+    manifest: string;
+    runtime: string;
+    modules: boolean;
+  };
+  setupIssue?: string;
+  run?: Run;
+  pastRuns?: Run[];
   approved?: number;
   messages: { role: "user" | "agent"; text: string }[];
   events: string[];
@@ -90,9 +141,24 @@ export type TaskAction =
     })
   | {
       type: "discuss" | "save" | "approve";
+      options?: RunOptions;
       id: string;
       version: number;
       plan: Plan;
+      instruction?: string;
+    }
+  | {
+      type: "steer" | "pause" | "resume" | "finish";
+      id: string;
+      run: string;
+      instruction?: string;
+      download?: boolean;
+    }
+  | {
+      type: "rerun" | "fix";
+      id: string;
+      tree: string;
+      reviewSerial: number;
       instruction?: string;
     }
   | { type: "stop" | "refresh" | "open"; id: string };
@@ -108,8 +174,13 @@ export type TaskBridge = {
   subscribe: (fn: (tasks: Task[]) => void) => () => void;
 };
 export const runningTask = (p: Phase) =>
-  p === "planning" || p === "implementing" || p === "testing";
+  p === "preparing" ||
+  p === "planning" ||
+  p === "implementing" ||
+  p === "testing";
 export const phaseName: Record<Phase, string> = {
+  preparing: "Preparing",
+  paused: "Paused",
   planning: "Planning",
   draft: "Plan ready",
   implementing: "Implementing",

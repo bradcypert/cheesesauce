@@ -13,6 +13,22 @@ export interface CheckRunner {
     output: (text: string) => void,
   ): Promise<Pick<Check, "code" | "status">>;
 }
+// The elevated Windows backend keeps its machine provisioning record in
+// CODEX_HOME. Only the sandbox broker may reuse it. Project commands always
+// get a new scratch profile, with no access to that record or app credentials.
+let windowsQueue = Promise.resolve();
+export function sandboxConfig(rules: Record<string, string>, windows: boolean) {
+  return [
+    'default_permissions = "checks"',
+    ...(windows ? ["[windows]", 'sandbox = "elevated"'] : []),
+    "[permissions.checks.filesystem]",
+    ...Object.entries(rules).map(
+      ([k, v]) => JSON.stringify(k) + " = " + JSON.stringify(v),
+    ),
+    "[permissions.checks.network]",
+    "enabled = false",
+  ].join("\n");
+}
 const windows = process.platform === "win32";
 const shell = windows
   ? path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "cmd.exe")
@@ -28,12 +44,30 @@ export class IsolatedChecks implements CheckRunner {
     signal: AbortSignal,
     output: (text: string) => void,
   ) {
+    const execute = () => this.execute(cwd, command, signal, output);
+    if (!windows) return execute();
+    // Serialize profile updates while the broker owns the shared ACLs.
+    const job = windowsQueue.then(execute);
+    windowsQueue = job.then(
+      () => {},
+      () => {},
+    );
+    return job;
+  }
+  private async execute(
+    cwd: string,
+    command: string,
+    signal: AbortSignal,
+    output: (text: string) => void,
+  ) {
     signal.throwIfAborted();
     await mkdir(this.temp, { recursive: true, mode: 0o700 });
     const home = await mkdtemp(path.join(this.temp, "check-"));
     const scratch = path.join(home, "scratch");
+    const broker = windows ? path.join(this.temp, "windows-sandbox") : home;
     try {
       await mkdir(scratch);
+      if (windows) await mkdir(broker, { recursive: true });
       const roots = new Set(
         [
           path.dirname(this.binary),
@@ -55,6 +89,10 @@ export class IsolatedChecks implements CheckRunner {
         .split(path.delimiter)
         .filter((x) => path.isAbsolute(x));
       for (const entry of entries) {
+        if (windows && existsSync(path.join(entry, "node.exe"))) {
+          roots.add(await realpath(entry));
+          continue;
+        }
         if (
           !/(?:[/\\](?:node|nodejs|go|rust|python|jdk|java|ruby|deno|bun)[/\\][^/\\]+[/\\]bin|[/\\]nodejs)$/i.test(
             entry,
@@ -74,18 +112,12 @@ export class IsolatedChecks implements CheckRunner {
       rules[cwd] = "write";
       rules[path.join(cwd, ".git")] = "read";
       rules[scratch] = "write";
-      const config = [
-        'default_permissions = "checks"',
-        "[permissions.checks.filesystem]",
-        ...Object.entries(rules).map(
-          ([k, v]) => JSON.stringify(k) + " = " + JSON.stringify(v),
-        ),
-        "[permissions.checks.network]",
-        "enabled = false",
-      ].join("\n");
-      await writeFile(path.join(home, "config.toml"), config, { mode: 0o600 });
+      const config = sandboxConfig(rules, windows);
+      await writeFile(path.join(broker, "config.toml"), config, {
+        mode: 0o600,
+      });
       const env: NodeJS.ProcessEnv = {
-        CODEX_HOME: home,
+        CODEX_HOME: broker,
         HOME: scratch,
         USERPROFILE: scratch,
         TMPDIR: scratch,
@@ -104,7 +136,17 @@ export class IsolatedChecks implements CheckRunner {
         NO_COLOR: "1",
         npm_config_offline: "true",
       };
-      for (const key of ["SystemRoot", "WINDIR", "COMSPEC", "PATHEXT"])
+      for (const key of [
+        "SystemRoot",
+        "WINDIR",
+        "COMSPEC",
+        "PATHEXT",
+        "ProgramFiles",
+        "ProgramData",
+        "SystemDrive",
+        "USERNAME",
+        "USERDOMAIN",
+      ])
         if (process.env[key]) env[key] = process.env[key];
       const run = (line: string, emit: (s: string) => void) =>
         new Promise<number>((resolve, reject) => {
@@ -195,7 +237,11 @@ export class IsolatedChecks implements CheckRunner {
       );
       if (code !== 0 || !probe.includes("isolated"))
         throw Error(
-          "Local isolation unavailable. Check was not run. " + probe.trim(),
+          "Local isolation unavailable. Check was not run. " +
+            (windows
+              ? "Allow Windows sandbox setup when prompted and retry. If setup is blocked, ask an administrator to enable the elevated backend. "
+              : "") +
+            probe.trim().slice(-800),
         );
       if (!command) return { status: "passed" as const, code: 0 };
       const result = await run(command, output);

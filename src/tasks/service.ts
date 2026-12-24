@@ -7,6 +7,9 @@ import { randomUUID } from "node:crypto";
 import type { AgentProvider } from "../provider";
 import { sameScope, type Issue, type Scope } from "../issues/types";
 import { describe } from "../session";
+import { beginRun, executeRun, options, steer } from "./run";
+import { NpmToolchain, type Toolchain } from "./toolchains";
+import type { RunOptions } from "./types";
 import { validate, work } from "./agent";
 import {
   analyze,
@@ -21,7 +24,6 @@ import { emptyReview, type ReviewAction } from "../review/types";
 import {
   inspect,
   git,
-  createWorkspace,
   snapshot,
   compareTrees,
   importWorkspace,
@@ -53,6 +55,7 @@ export class Tasks {
     private issue: (scope: Scope, key: string) => Promise<Issue>,
     private notify: () => void,
     private deliveries?: Deliveries,
+    private tools: Toolchain = new NpmToolchain(),
   ) {
     this.tasks = store.list();
     for (const t of this.tasks) {
@@ -74,6 +77,12 @@ export class Tasks {
         store.save(t);
       }
       if (!runningTask(t.phase)) continue;
+      if (t.run) {
+        t.run.reason =
+          "Interrupted when the app closed. Review before continuing.";
+        const last = t.run.attempts.at(-1);
+        if (last && t.run.step === "check") last.checks = t.checks;
+      }
       recordReplies(
         t,
         undefined,
@@ -371,6 +380,101 @@ export class Tasks {
     if (!("id" in a)) return { tasks: this.list() };
     const t = this.list().find((t) => t.id === a.id);
     if (!t) throw Error("This task is unavailable for the current account.");
+    if (
+      a.type === "pause" ||
+      a.type === "resume" ||
+      a.type === "steer" ||
+      a.type === "finish"
+    ) {
+      const r = t.run;
+      if (
+        !r ||
+        r.id !== a.run ||
+        this.checking.has(t.id) ||
+        (!this.runs.has(t.id) && t.phase !== "paused") ||
+        t.phase === "review"
+      )
+        throw Error("The run ended or changed.");
+      if (a.type === "steer") {
+        if (r.attempts[0]?.kind === "checks")
+          throw Error("This run is checks only.");
+        steer(r, a.instruction);
+        t.events.push("Guidance queued for the next agent step.");
+      } else if (a.type === "pause") {
+        if (t.phase === "paused") throw Error("Already paused.");
+        r.pause = true;
+      } else {
+        if (t.phase !== "paused" || this.runs.has(t.id))
+          throw Error("Wait for the current step.");
+        if (a.type === "finish") {
+          this.checking.add(t.id);
+          try {
+            r.reason = "Stopped at a checkpoint.";
+            recordReplies(t, undefined, r.reason);
+            t.phase = "review";
+            await this.capture(t);
+          } finally {
+            this.checking.delete(t.id);
+          }
+        } else {
+          this.agent(t);
+          if (a.download) {
+            if (
+              r.step !== "setup" ||
+              !r.cacheMiss ||
+              r.options.setup !== "offline"
+            )
+              throw Error("No offline restore to resume.");
+            r.options.setup = "download";
+          }
+          r.reason = undefined;
+          this.begin(t, true, undefined, undefined, "resume");
+        }
+      }
+      this.persist(t);
+      return { tasks: this.list() };
+    }
+    if (a.type === "rerun" || a.type === "fix") {
+      verify(t, { tree: a.tree, serial: a.reviewSerial });
+      if (
+        this.checking.has(t.id) ||
+        this.runs.has(t.id) ||
+        (a.type === "rerun" && !t.plan.checks.length)
+      )
+        throw Error("No idle check suite available.");
+      if (
+        a.type === "fix" &&
+        (!t.plan.files.length ||
+          (!t.checks.some((c) => c.status === "failed") &&
+            !a.instruction?.trim()) ||
+          t.changed)
+      )
+        throw Error("Rerun checks on the current revision first.");
+      if (
+        a.instruction !== undefined &&
+        (typeof a.instruction !== "string" || a.instruction.length > 4000)
+      )
+        throw Error("Shorten your guidance.");
+      this.checking.add(t.id);
+      try {
+        if ((await snapshot(t)).tree !== a.tree) {
+          await this.capture(t);
+          throw Error("Files changed. Inspect the updated revision.");
+        }
+        this.agent(t);
+        if (a.type === "fix") {
+          archiveRound(t, []);
+          delete t.review!.pending;
+        } else {
+          t.review!.accepted = undefined;
+          t.review!.serial++;
+        }
+        this.begin(t, true, a.instruction, undefined, a.type);
+      } finally {
+        this.checking.delete(t.id);
+      }
+      return { tasks: this.list() };
+    }
     if (a.type === "followUpBase") {
       const repository = await this.choose(t.root);
       const sha = t.delivery?.lifecycle?.mergeSha;
@@ -448,7 +552,7 @@ export class Tasks {
           throw Error(
             "Save the edited plan and review its new version before approving.",
           );
-        this.begin(t, true);
+        this.begin(t, true, undefined, options(t, a.options));
       } else if (a.type === "save" || a.type === "discuss") {
         if (a.type === "discuss") this.agent(t);
         if (JSON.stringify(plan) !== JSON.stringify(t.plan)) {
@@ -463,20 +567,27 @@ export class Tasks {
     }
     return { tasks: this.list() };
   }
-  private begin(t: Task, implement: boolean, instruction?: string) {
+  private begin(
+    t: Task,
+    implement: boolean,
+    instruction?: string,
+    policy: RunOptions = { repairs: 0 },
+    mode: "start" | "resume" | "fix" | "rerun" = "start",
+  ) {
     const p = this.agent(t);
     if (implement) {
       t.approved = t.version;
-      t.checks = t.plan.checks.map((command) => ({
-        command,
-        status: "skipped",
-        output: "",
-      }));
+      if (mode !== "resume") beginRun(t, policy, mode, instruction);
     }
-    t.phase = implement ? "implementing" : "planning";
+    t.phase = implement
+      ? t.run?.step === "setup"
+        ? "preparing"
+        : "implementing"
+      : "planning";
     t.error = undefined;
     t.updated = Date.now();
-    if (instruction) t.messages.push({ role: "user", text: instruction });
+    if (!implement && instruction)
+      t.messages.push({ role: "user", text: instruction });
     const ctrl = new AbortController();
     this.runs.set(t.id, ctrl);
     this.persist(t);
@@ -494,54 +605,22 @@ export class Tasks {
     };
     try {
       if (implement) {
-        if (t.review?.pending)
-          log(
-            "Addressing " +
-              (t.delivery?.selected?.length ?? t.review.pending.length) +
-              " selected feedback items from revision " +
-              t.review.history.length,
-          );
-        else {
-          log("Creating " + t.branch + " at " + t.base.sha.slice(0, 10));
-          await createWorkspace(t);
+        await executeRun(t, p, this.runner, this.tools, signal, {
+          save: () => this.persist(t),
+          notify: this.notify,
+          log,
+        });
+      } else {
+        if (!t.version) {
+          try {
+            t.recipe = await this.tools.detect(t);
+          } catch (e) {
+            t.setupIssue = describe(e);
+          }
         }
+        await work(t, p, signal, log, false);
         signal.throwIfAborted();
-        if (t.plan.checks.length) {
-          log("Verifying test isolation");
-          await this.runner.run(t.folder, "", signal, () => {});
-        }
-      }
-      await work(t, p, signal, log, implement);
-      signal.throwIfAborted();
-      if (!implement) {
         t.version++;
-        return;
-      }
-      t.phase = "testing";
-      this.persist(t);
-      const before = await snapshot(t);
-      t.revision = before;
-      for (const check of t.checks) {
-        signal.throwIfAborted();
-        check.status = "running";
-        log("$ " + check.command);
-        try {
-          const outcome = await this.runner.run(
-            t.folder,
-            check.command,
-            signal,
-            (chunk) => {
-              check.output = (check.output + chunk).slice(-64000);
-              this.notify();
-            },
-          );
-          Object.assign(check, outcome);
-        } catch (e) {
-          check.status = signal.aborted ? "cancelled" : "failed";
-          check.output += "\n" + describe(e);
-        }
-        this.persist(t);
-        signal.throwIfAborted();
       }
     } catch (e) {
       t.error = signal.aborted
@@ -550,6 +629,15 @@ export class Tasks {
           : "Planning stopped."
         : describe(e);
     } finally {
+      if (t.phase === "paused") {
+        this.runs.delete(t.id);
+        this.persist(t);
+        return;
+      }
+      if (implement && t.run) {
+        if (t.error) t.run.reason = t.error;
+        if (t.run.reason) t.events.push(t.run.reason);
+      }
       recordReplies(
         t,
         undefined,

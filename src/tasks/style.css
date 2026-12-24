@@ -443,3 +443,91 @@
 .t-share button {
   color: var(--amber);
 }
+.g-policy,
+.g-controls {
+  border-top: 1px solid var(--edge);
+  padding: 12px 0;
+}
+.g-policy label,
+.g-controls .i-line {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 5px;
+  font-size: 13px;
+  margin: 6px 0;
+}
+.g-policy select,
+.g-policy textarea {
+  background: #22232b;
+  border: 1px solid #464656;
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+.g-policy textarea {
+  width: 100%;
+  min-height: 64px;
+  margin: 10px 0;
+}
+.g-policy .i-line {
+  flex-wrap: wrap;
+}
+.g-controls {
+  padding: 8px 16px;
+  max-height: 62%;
+  overflow: auto;
+  flex-shrink: 0;
+}
+.g-controls strong,
+.g-history code {
+  color: var(--amber);
+}
+.g-controls p,
+.g-controls span,
+.g-history p {
+  font-size: 12px;
+  line-height: 1.5;
+  color: #babac7;
+  overflow-wrap: anywhere;
+}
+.g-controls p {
+  margin: 5px 0 10px;
+}
+.g-controls .t-form {
+  margin: 6px 0;
+}
+.g-controls .t-form textarea {
+  min-height: 40px;
+}
+.g-controls .i-primary {
+  font-size: 12px;
+  white-space: normal;
+}
+.g-controls .g-queued {
+  max-height: 70px;
+  overflow: auto;
+  color: var(--lav);
+}
+.g-history details {
+  font-size: 13px;
+  padding: 8px 0;
+  border-top: 1px solid var(--edge);
+}
+.g-history details details {
+  margin: 6px 0 0 12px;
+}
+.g-history summary {
+  cursor: pointer;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.g-history pre {
+  font: 12px/1.6 Jet;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--rail);
+  padding: 12px;
+  border-radius: 8px;
+  max-height: 300px;
+  overflow: auto;
+}

@@ -24,6 +24,7 @@ import {
   Terminal,
   X,
 } from "lucide-react";
+import { History, CheckActions } from "../tasks/controls";
 import { DeliveryButton, DeliveryPanel } from "../delivery/view";
 import { Modal, Note, Rich, message } from "../issues/components";
 import type { Task, Result, TaskAction } from "../tasks/types";
@@ -334,7 +335,10 @@ export function Review({
             onClick={() => show("report")}
           >
             <Terminal />
-            {status}
+            <span>{status}</span>
+            {!past && t.run && t.run.attempts.length > 1 && (
+              <span>· {t.run.attempts.length} attempts</span>
+            )}
             <ChevronDown />
           </button>
         </div>
@@ -658,6 +662,12 @@ export function Review({
                       </details>
                     ))}
                   </div>
+                  {!past && (
+                    <>
+                      {!locked && !draft && <CheckActions task={t} act={act} />}
+                      <History task={t} />
+                    </>
+                  )}
                   {t.delivery?.replies?.map((reply) => (
                     <div
                       className="r-preview"

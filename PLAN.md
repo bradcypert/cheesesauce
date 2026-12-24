@@ -156,6 +156,41 @@ CI and PR feedback refresh on demand. Selected items return to the same task for
 
 [Phone control](README.md#control-the-desktop-from-a-phone) serves a paired browser on a selected private address. A phone can monitor work, interrupt one run and approve or decline one explicitly shared version of a plan. The desktop performs all execution and publishing. Tests use loopback HTTPS, a phone-sized browser, simulated host responses and disposable Git repositories. Physical phones, live release data and native Windows and macOS execution still need verification.
 
+## Milestone 7 · Guided coding runs
+
+[Guided coding runs](README.md#guide-a-coding-run) now support optional npm setup, explicit download approval on a cache miss, bounded repairs, steering, checkpoint pause and resume, and per-attempt review. The task service owns execution and approval. The toolchain and agent adapters stay separate. Windows uses the elevated sandbox profile and retains its provisioning state. Native Windows and macOS verification of these changes is pending.
+
+### Design and acceptance criteria
+
+**Goal.** Approve a plan, let the agent prepare an isolated worktree and work through a failing test, and steer it without starting over. Finish with a reviewable diff and evidence of what ran. The developer still owns scope and publication.
+
+**Example.** A task fixes empty session IDs. The plan lists two files, a locked dependency restore, two checks and one optional repair attempt. The first test fails on whitespace. Send “Keep valid IDs unchanged” while the suite finishes. The next attempt uses that guidance and the failure output, edits the same two files and reruns both checks. Review shows the original failure, the repair and the final result. No commit is created.
+
+### What the developer sees
+
+- **Before approval**, show the base, editable paths, dependency source, exact setup and check commands, expected network access, and maximum repair attempts. Keep a single pass as the default. Offer one or two additional attempts explicitly. Show which test output may be sent to the chosen agent.
+- **During a run**, show setup, editing, testing and repair in one timeline. Show the current attempt, remaining allowance, streamed output and any blocker. Keep **Steer**, **Pause after step** and **Stop now** available. A queued instruction shows when it will take effect.
+- **At review**, show the cumulative diff, changes per attempt, checks tied to the tested revision, guidance used and why the run stopped. Offer **Rerun checks** separately from **Ask for a fix**. Preserve earlier failures when a later run passes.
+
+### Build order
+
+1. **Prove the runner works on each OS.** The [milestone 6 Windows job](https://github.com/bradcypert/cheesesauce/actions/runs/51486775179/job/159112448528) reported that restricted reads require the elevated Windows sandbox backend. Make isolated execution work on supported Windows hosts and CI. Verify it on macOS and Linux too. Probe capabilities before edits, show a concrete recovery action if unavailable and keep the run read-only. Never fall back to an unrestricted shell. Distinguish setup errors, test failures, timeouts and cancellation.
+2. **Prepare dependencies once per worktree.** Start with a Node project using npm and a committed lockfile. Detect the toolchain from the pinned revision. Preview a clean, offline restore from a task-local copy of approved cached dependencies, without lifecycle scripts or inherited credentials. A cache miss pauses with the missing prerequisite and a way to retry setup. For a cold cache, add a separately approved download step limited to validated, integrity-pinned public registry packages. Keep project code and tests offline. Never copy the original checkout’s dependency directory or user configuration. Recheck the lockfile and runtime before reuse. Projects without a supported recipe retain the existing no-setup path.
+3. **Repair within a budget.** After a failed project check, give the agent the current worktree revision, approved scope, relevant bounded and redacted failure output, and guidance. Validate the proposed edits against that revision. Rerun the failing check first and require the full approved suite to pass on the final revision. Stop for review on success, no progress, repeating failures or exhausted allowance. Setup errors, cancellation and uncertain side effects do not trigger a repair. Never silently weaken a check or expand scope to make it pass.
+4. **Steer and recover.** Queue guidance for the next safe boundary between steps. Recheck the worktree before applying edits. If guidance changes scope or invalidates a pending edit, pause and show exactly what would change. New files outside scope, different commands, broader access or a larger budget require fresh approval. Stop interrupts the active operation and preserves partial work. After restart, reconcile the actual checkout and show the last completed step. Resume only by explicit choice, with no replay of an uncertain command.
+
+### Boundaries
+
+The desktop task service owns the run, one writer per worktree, cancellation, attempt accounting and durable history. Give dependency setup its own toolchain adapter alongside the isolated check runner. Keep agent requests provider-independent. A provider can propose edits and explain failures without gaining shell access. A repair attempt belongs to the current run and does not consume a human review round.
+
+Bind approval to the plan version, base revision, editable files, setup policy, commands and retry allowance. Existing approvals grant no new permissions. Keep expanded plans desktop-only until the paired phone can display and bind every approved field. Phone status and stop remain available. Review, commit, push, PR creation and issue changes retain their separate approvals.
+
+### Exit demo
+
+Use a disposable locked project and a simulated agent. Start with a missing dependency, recover through approved setup, fail a real test, steer the next attempt and reach a passing full suite. Verify the original checkout and index are unchanged. Repeat with exhausted retries, an out-of-scope edit, external file changes, cancellation and restart. Confirm that no stale result appears current, no uncertain command repeats and no credentials or unapproved network access reach project code. Exercise the packaged workflow on Linux, macOS and Windows.
+
+**Verification.** The test suite covers locked offline installs, simulated cold-cache downloads, integrity failures, isolation failures, steering during inference, pause and restart, stale revisions, retry limits, test changes and manual reruns. The packaged workflow exercises real Git and npm commands against disposable data with simulated model and host responses.
+
 ## Build order and exit tests
 
 | Milestone | Demonstration required to move on |
@@ -167,5 +202,25 @@ CI and PR feedback refresh on demand. Selected items return to the same task for
 | 4 · Extend the inbox | Connect Linear and run the same workflow without changing the task or review UI. Test pagination, expired credentials, duplicate display keys, and unavailable providers. Support standalone local tasks. |
 | 5 · Deliver and follow up | Preview and explicitly approve commit, push, draft PR, and tracker updates. Bring CI failures and PR comments back into the task. Confirm retries cannot duplicate a PR or comment. |
 | 6 · Extend the lifecycle | Link merge and release status to the task. Turn regressions into linked follow-up work. Add paired web or mobile control, starting with status and interruption, then scoped approvals. |
+| 7 · Guided coding runs | Prepare an isolated worktree, repair a failed check within the approved budget, apply developer guidance and stop for review. Preserve evidence through cancellation and restart. |
 
 **Remote control boundaries** — Keep the desktop responsible for execution and credentials. Require authenticated, revocable device pairing and encrypted transport. Reject stale approvals against changed revisions. Keep raw shell access and the Codex server off the network.
+
+## Backlog · A daily workspace
+
+**What needs my attention, and where did I leave off?** Open Cheesesauce after a night away. One repository has a failed check, a second has a plan ready to review, and a Linear draft still needs a decision. Open the failure, inspect its output, then return to the same place in the list. A day spent on issue triage should work just as well as a day spent on code.
+
+### First usable version
+
+1. **Home** groups work under **Needs you**, **Running** and **Recent**. Each row shows its project, title, reason and one specific next action. For example, “Restore sessions · 1 check failed · Inspect failure” opens the failed check on that revision. A related draft or PR appears with its task when a durable link exists. Never infer a link from matching titles or issue numbers.
+2. **Resume in context.** Open the relevant plan version, check output, unresolved review thread or draft. Back restores the previous filter and position. Switching views preserves unsent work. After restart, restore saved context and flag stale or interrupted work. Opening a row never reruns a command or grants approval.
+3. **Find work anywhere.** One keyboard switcher searches accessible local sessions, tasks, linked issue keys, PR numbers and issue drafts by project. Keep new session, new issue and local task available from every view. A tracker connection must never be required to see local work.
+4. **Refresh deliberately.** Start with local state. Offer a read-only refresh for linked PRs, checks and feedback, showing when each source was checked. A failed refresh retains the last known result with a visible warning. Changes to the remote head require fresh inspection. Acknowledged feedback should resurface only when its content or revision changes.
+
+### Boundaries and delivery order
+
+- First build the local list and navigation. Derive the next action from existing task, review, session and draft records in a provider-independent desktop service. Keep each workflow responsible for its approvals. Expose only account-authorized summaries, keyed by provider, identity and stable record ID. Confirm tracker access before showing a different workspace’s drafts.
+- Next add search, navigation recovery and user-triggered remote refresh. Keep remote reads separate from delivery previews and store only the status, identifiers and timestamps needed for the list. Keep the paired phone’s existing data and permission limits.
+- Defer automatic polling, push notifications, new agent integrations and unattended retries. First establish that the list is accurate, useful offline and safe across account changes.
+
+**Exit demo.** In two disposable repositories, prepare a failed check and a pending plan. Add a local task with no tracker, a saved issue draft and a PR with new feedback. Restart offline. Open each decision directly, move between projects without losing an unsent comment, and verify that interrupted work remains stopped. Reconnect, refresh twice and see the new feedback once. Switch accounts and verify that previous private records and search results disappear. Run this scenario in the packaged desktop tests with simulated services on Linux, macOS and Windows.

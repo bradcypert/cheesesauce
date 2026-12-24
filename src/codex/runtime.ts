@@ -200,7 +200,7 @@ export async function runCodex(
       clientInfo: {
         name: "Cheesesauce",
         title: "Cheesesauce",
-        version: "0.7.0",
+        version: "0.8.0",
       },
     });
     send({ method: "initialized", params: {} });

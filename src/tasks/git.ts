@@ -140,7 +140,7 @@ export function permitted(file: string) {
         (part) =>
           Boolean(part) &&
           !/[. ]$/.test(part) &&
-          !/^(?:\.{1,2}|\.git.*~\d+|\.git|git~\d+|\.codex|\.agents|\.ssh|\.aws|\.env.*|\.netrc|\.npmrc|auth\.json|credentials.*|secrets?\..*|id_rsa.*|id_ed25519.*|.*\.(?:pem|pfx|key|p12)|(?:con|aux|prn|nul|com\d|lpt\d)(?:\..*)?)$/i.test(
+          !/^(?:\.{1,2}|\.git.*~\d+|node_modules|\.git|git~\d+|\.codex|\.agents|\.ssh|\.aws|\.env.*|\.netrc|\.npmrc|auth\.json|credentials.*|secrets?\..*|id_rsa.*|id_ed25519.*|.*\.(?:pem|pfx|key|p12)|(?:con|aux|prn|nul|com\d|lpt\d)(?:\..*)?)$/i.test(
             part,
           ),
       )
@@ -176,7 +176,13 @@ export async function snapshot(t: Task, cwd = t.folder): Promise<Revision> {
       ])
     ).trimEnd();
     await copyFile(index, env.GIT_INDEX_FILE);
-    await git(cwd, ["add", "-A", "--", "."], env);
+    // Exclude only the dependency directory this task restored. Never edit
+    // the repository's ignore rules or a developer's real index.
+    const excluded =
+      t.installed?.modules && cwd === t.folder
+        ? [":(top,exclude)node_modules"]
+        : [];
+    await git(cwd, ["add", "-A", "--", ".", ...excluded], env);
     const tree = (await git(cwd, ["write-tree"], env)).trim();
     const diff = (mode: string, from = t.base.sha) =>
       git(

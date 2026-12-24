@@ -16,13 +16,33 @@ import { Deliveries } from "../src/delivery/service";
 import { pushCommit } from "../src/delivery/git";
 import type { CodeHost } from "../src/delivery/host";
 import type { Pull, Signal } from "../src/delivery/types";
+import { createHash } from "node:crypto";
+import {
+  NpmToolchain,
+  lockedPackages,
+  contentPath,
+} from "../src/tasks/toolchains";
 import { Tasks, type TaskStore } from "../src/tasks/service";
 import type { Task } from "../src/tasks/types";
 import { permitted, snapshot } from "../src/tasks/git";
-import { IsolatedChecks } from "../src/tasks/checks";
+import { IsolatedChecks, sandboxConfig } from "../src/tasks/checks";
 import { executable } from "../src/codex/runtime";
 import type { AgentProvider, Turn } from "../src/provider";
 import type { Issue, Scope } from "../src/issues/types";
+test("Windows requests the elevated backend without widening the check profile", () => {
+  const rules = {
+    ":minimal": "read",
+    "C:\\repo": "write",
+    "C:\\repo\\.git": "read",
+  };
+  const windows = sandboxConfig(rules, true);
+  assert.match(windows, /\[windows\]\nsandbox = "elevated"/);
+  assert.equal(
+    windows.replace('[windows]\nsandbox = "elevated"\n', ""),
+    sandboxConfig(rules, false),
+  );
+  assert.match(windows, /\[permissions.checks.network\]\nenabled = false/);
+});
 const plan = {
   body: "Return the expected value. Verify with the local check.",
   files: ["main.js", "tests/value.js"],
@@ -37,6 +57,7 @@ function fixture(
   t: import("node:test").TestContext,
   offline = false,
   host?: CodeHost,
+  tools?: NpmToolchain,
 ) {
   const dir = mkdtempSync(path.join(tmpdir(), "task test ü "));
   t.after(() => rmSync(dir, { force: true, recursive: true, maxRetries: 4 }));
@@ -123,6 +144,7 @@ function fixture(
       },
       () => {},
       host ? new Deliveries(host) : undefined,
+      tools,
     );
   const tasks = service();
   async function start() {
@@ -208,7 +230,7 @@ test("plan from the pinned commit, revise, approve once and review real changes 
   const restart = service();
   await restart.recover();
   assert.equal(restart.list()[0].changed, true);
-  if (process.platform === "linux") {
+  {
     assert.equal(result.checks[0].status, "passed", result.checks[0].output);
     assert.match(result.checks[0].output, /running/);
   }
@@ -221,7 +243,7 @@ test("failed check and mixed staged and unstaged changes remain reviewable", asy
     ...plan,
     checks: [
       process.platform === "win32"
-        ? "exit /b 7"
+        ? "echo deliberately-failed & exit /b 7"
         : "echo deliberately-failed; exit 7",
     ],
   };
@@ -240,7 +262,7 @@ test("failed check and mixed staged and unstaged changes remain reviewable", asy
   const done = await settle();
   assert.equal(done.phase, "review");
   assert.equal(done.checks[0].status, "failed");
-  if (process.platform === "linux") {
+  {
     assert.equal(done.checks[0].code, 7, done.checks[0].output);
     assert.match(done.checks[0].output, /deliberately-failed/);
   }
@@ -301,31 +323,36 @@ test("stop preserves partial work and interruption recovery never replays comman
   assert.equal(done.checks[0].status, "skipped");
 });
 
-test(
-  "the runner withholds host credentials, the original checkout and external writes",
-  { skip: process.platform !== "linux" },
-  async (t) => {
-    const { root, runner } = fixture(t);
-    const work = path.join(root, "scratch");
-    mkdirSync(work);
-    writeFileSync(path.join(work, ".git"), "mock metadata");
-    const probe = "CHEESESAUCE_CHECK_PROBE";
-    process.env[probe] = "local-only";
-    try {
-      let output = "";
-      const result = await runner.run(
-        work,
-        'test -z "$CHEESESAUCE_CHECK_PROBE" && test ! -r ../main.js && test ! -w .. && test ! -w .git && echo restricted',
-        new AbortController().signal,
-        (s) => (output += s),
-      );
-      assert.equal(result.code, 0, output);
-      assert.match(output, /restricted/);
-    } finally {
-      delete process.env[probe];
-    }
-  },
-);
+test("the runner withholds host credentials, the original checkout and external writes", async (t) => {
+  const { root, runner } = fixture(t);
+  const work = path.join(root, "scratch");
+  mkdirSync(work);
+  writeFileSync(path.join(work, ".git"), "mock metadata");
+  const probe = "CHEESESAUCE_CHECK_PROBE";
+  process.env[probe] = "local-only";
+  try {
+    let output = "";
+    writeFileSync(
+      path.join(work, "probe.cjs"),
+      `const fs=require('node:fs');
+       if(process.env.CHEESESAUCE_CHECK_PROBE)process.exit(2);
+       for(const [name,mode] of [['../main.js','r'],['../outside','wx'],['.git','r+']]){
+         try{fs.closeSync(fs.openSync(name,mode));process.exit(3)}catch(e){if(!['EPERM','EACCES','ENOENT','EROFS'].includes(e.code))throw e}
+       }
+       fs.writeFileSync("inside","ok");console.log("restricted")`,
+    );
+    const result = await runner.run(
+      work,
+      "node probe.cjs",
+      new AbortController().signal,
+      (s) => (output += s),
+    );
+    assert.equal(result.code, 0, output);
+    assert.match(output, /restricted/);
+  } finally {
+    delete process.env[probe];
+  }
+});
 test("an ambiguous replacement is corrected before the single approved edit", async (t) => {
   const { tasks, start, settle, responses } = fixture(t);
   const d = await start();
@@ -403,8 +430,7 @@ test("selected feedback uses current files, preserves unsent comments, reruns te
     second.events.filter((e) => e === "$ node tests/value.js").length,
     2,
   );
-  if (process.platform === "linux")
-    assert.equal(second.checks[0].status, "passed");
+  assert.equal(second.checks[0].status, "passed");
   await tasks.handle({
     type: "resolve",
     ...at(second),
@@ -944,4 +970,404 @@ test("a verified release survives restart and a later partial lookup preserves i
   });
   assert.equal(state.pushes, 1);
   assert.equal(state.drafts, 1);
+});
+
+function lockedFixture(t: import("node:test").TestContext, cached: boolean) {
+  const cache = mkdtempSync(path.join(tmpdir(), "test npm cache "));
+  t.after(() => rmSync(cache, { recursive: true, force: true, maxRetries: 4 }));
+  const pkg = {
+    name: "test-value",
+    version: "1.0.0",
+    scripts: { postinstall: 'node -e "process.exit(11)"' },
+  };
+  mkdirSync(path.join(cache, "package"));
+  writeFileSync(
+    path.join(cache, "package", "package.json"),
+    JSON.stringify(pkg),
+  );
+  writeFileSync(path.join(cache, "package", "index.js"), "module.exports=42;");
+  const tar = execFileSync("tar", ["-czf", "-", "package"], { cwd: cache });
+  const hash = createHash("sha512").update(tar).digest();
+  const file = path.join(cache, contentPath(hash.toString("hex")));
+  if (cached) {
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, tar);
+  }
+  const requests: string[] = [];
+  const tools = new NpmToolchain(cache, async (url) => {
+    requests.push(url);
+    return tar;
+  });
+  const f = fixture(t, false, undefined, tools);
+  const obj = {
+    name: "app",
+    version: "1.0.0",
+    dependencies: { "test-value": "1.0.0" },
+    scripts: { postinstall: 'node -e "process.exit(13)"' },
+  };
+  const lock = {
+    name: "app",
+    version: "1.0.0",
+    lockfileVersion: 3,
+    packages: {
+      "": obj,
+      "node_modules/test-value": {
+        version: pkg.version,
+        resolved:
+          "https://registry.npmjs.org/test-value/-/test-value-1.0.0.tgz",
+        integrity: "sha512-" + hash.toString("base64"),
+      },
+    },
+  };
+  for (const [name, body] of [
+    ["package.json", JSON.stringify(obj)],
+    ["package-lock.json", JSON.stringify(lock)],
+  ]) {
+    writeFileSync(path.join(f.root, name), body);
+    f.git(f.root, "add", name);
+  }
+  f.git(
+    f.root,
+    "-c",
+    "user.name=Test",
+    "-c",
+    "user.email=test@example.invalid",
+    "commit",
+    "-m",
+    "locked",
+  );
+  f.responses.splice(2, 2, {
+    edits: [
+      { path: "main.js", find: "= 1", replace: "= require('test-value')" },
+      {
+        path: "tests/value.js",
+        create: "require('node:assert/strict').equal(require('../main'),42);",
+      },
+    ],
+  });
+  return { ...f, requests, lock, file };
+}
+for (const cached of [true, false])
+  test(
+    "locked npm restore with scripts disabled and " +
+      (cached ? "offline cache" : "separate download approval"),
+    async (t) => {
+      const { requests, start, tasks, settle, root } = lockedFixture(t, cached);
+      const d = await start();
+      assert.equal(d.recipe?.packages, 1, d.setupIssue);
+      await tasks.handle({
+        type: "approve",
+        id: d.id,
+        version: 1,
+        plan,
+        options: { setup: "offline", repairs: 0 },
+      });
+      let result = await settle();
+      assert.equal(requests.length, 0);
+      if (!cached) {
+        assert.equal(result.phase, "paused", result.error);
+        assert.match(result.run!.reason!, /Missing from/);
+        assert.equal(
+          readFileSync(path.join(result.folder, "main.js"), "utf8").trim(),
+          "module.exports = 1;",
+        );
+        await tasks.handle({
+          type: "resume",
+          id: d.id,
+          run: result.run!.id,
+          download: true,
+        });
+        result = await settle();
+        assert.equal(requests.length, 1);
+      }
+      assert.equal(
+        result.phase,
+        "review",
+        result.error ?? result.run?.reason + " " + result.run?.setupOutput,
+      );
+      assert.equal(
+        result.checks[0].status,
+        "passed",
+        result.error ?? result.checks[0].output,
+      );
+      assert.doesNotMatch(result.revision!.patch, /node_modules/);
+      assert.equal(existsSync(path.join(root, "node_modules")), false);
+    },
+  );
+test("untrusted npm sources and altered cache contents block setup before edits", async (t) => {
+  const { lock, file, tasks, start, settle, requests } = lockedFixture(t, true);
+  for (const url of [
+    "file:../test",
+    "https://evil.invalid/a.tgz",
+    "https://registry.npmjs.org@other.invalid/x/-/y.tgz",
+    "https://registry.npmjs.org/test-value/-/test.tgz?key=x",
+  ]) {
+    lock.packages["node_modules/test-value"].resolved = url;
+    assert.throws(() => lockedPackages(JSON.stringify(lock)), /pinned/);
+  }
+  writeFileSync(file, "corrupt");
+  const d = await start();
+  await tasks.handle({
+    type: "approve",
+    id: d.id,
+    plan,
+    version: 1,
+    options: { repairs: 0, setup: "offline" },
+  });
+  const result = await settle();
+  assert.equal(result.phase, "paused");
+  assert.match(result.run!.reason!, /integrity/);
+  assert.equal(requests.length, 0);
+});
+
+const broken = {
+  message: "First try",
+  edits: [
+    { path: "main.js", find: "= 1", replace: "= 41" },
+    {
+      path: "tests/value.js",
+      create:
+        "if(require('../main')!==42){console.error('wrong value'); console.error('password=masked-example');process.exit(7)}",
+    },
+  ],
+};
+const repair = {
+  message: "Adjusted the value",
+  edits: [{ path: "main.js", find: "41", replace: "42" }],
+};
+test("a repair uses the tested tree, redacts failure output and reruns the failing check then the full suite", async (t) => {
+  const { tasks, start, responses, settle, prompts, service } = fixture(t);
+  const d = await start();
+  const revised = { ...plan, checks: ["node --version", ...plan.checks] };
+  await tasks.handle({ type: "save", id: d.id, version: 1, plan: revised });
+  responses.splice(0, 2, broken, repair);
+  await tasks.handle({
+    type: "approve",
+    id: d.id,
+    version: 2,
+    plan: revised,
+    options: { repairs: 1 },
+  });
+  const done = await settle();
+  assert.equal(done.error, undefined);
+  assert.deepEqual(
+    done.checks.map((c) => c.command),
+    [...plan.checks, "node --version"],
+  );
+  assert.ok(done.checks.every((c) => c.status === "passed"));
+  const prompt = JSON.parse(prompts.at(-1)!.split("\n").at(-1)!);
+  assert.match(prompt.contents["main.js"], /41/);
+  assert.match(prompt.failedChecks[0].output, /wrong value/);
+  assert.doesNotMatch(prompt.failedChecks[0].output, /masked-example/);
+  const saved = service().list()[0];
+  assert.equal(saved.run!.attempts[0].checks[1].code, 7);
+  assert.match(saved.run!.attempts[1].delta, /-module.exports = 41/);
+  assert.equal(saved.review!.history.length, 0);
+  assert.equal(saved.phase, "review");
+  assert.match(saved.revision!.patch, /\+module.exports = 42/);
+});
+test("repeated failures stop early and manual retries are bound to the reviewed revision", async (t) => {
+  const { tasks, start, responses, settle } = fixture(t);
+  const d = await start();
+  responses.splice(0, 2, broken, {
+    edits: [{ path: "main.js", find: "41", replace: "40" }],
+  });
+  await tasks.handle({
+    type: "approve",
+    id: d.id,
+    version: 1,
+    plan,
+    options: { repairs: 2 },
+  });
+  const result = await settle();
+  assert.match(result.run!.reason!, /repeated/);
+  assert.equal(result.run!.remaining, 1);
+  const action = {
+    type: "fix" as const,
+    id: d.id,
+    tree: result.revision!.tree,
+    reviewSerial: result.review!.serial,
+    instruction: "Fix the constant",
+  };
+  responses.push({ edits: [{ path: "main.js", find: "40", replace: "42" }] });
+  await tasks.handle(action);
+  const fixed = await settle();
+  assert.equal(fixed.checks[0].status, "passed");
+  assert.equal(fixed.review!.history.length, 1);
+  await assert.rejects(tasks.handle(action), /review changed/);
+  await tasks.handle({
+    ...action,
+    type: "rerun",
+    tree: fixed.revision!.tree,
+    reviewSerial: fixed.review!.serial,
+  });
+  const checked = await settle();
+  assert.equal(checked.checks[0].status, "passed");
+  assert.equal(checked.run!.attempts[0].kind, "checks");
+  assert.equal(checked.pastRuns!.length, 2);
+});
+test("pause survives restart, steering supersedes an in-flight edit and a stale run cannot steer its successor", async (t) => {
+  const { start, tasks, responses, settle, service, prompts } = fixture(t);
+  const d = await start();
+  let run = "";
+  responses.splice(0, 1, async (turn: Turn) => {
+    run = tasks.list()[0].run!.id;
+    await tasks.handle({
+      type: "steer",
+      id: d.id,
+      run,
+      instruction: "Return exactly 42",
+    });
+    await tasks.handle({ type: "pause", id: d.id, run });
+    turn.onText(JSON.stringify(broken));
+  });
+  await tasks.handle({ type: "approve", id: d.id, version: 1, plan });
+  const paused = await settle();
+  assert.equal(paused.phase, "paused", paused.error);
+  assert.equal(paused.run!.attempts.length, 0);
+  assert.equal(
+    readFileSync(path.join(paused.folder, "main.js"), "utf8").trim(),
+    "module.exports = 1;",
+  );
+  const restarted = service();
+  await restarted.recover();
+  assert.equal(restarted.list()[0].phase, "paused");
+  await restarted.handle({ type: "resume", id: d.id, run });
+  for (let i = 0; i < 1000 && restarted.busy; i++) await wait(20);
+  const last = restarted.list()[0];
+  assert.equal(last.phase, "review");
+  assert.equal(last.checks[0].status, "passed");
+  assert.match(prompts.at(-1)!, /Return exactly 42/);
+  assert.equal(last.run!.used, 1);
+  await assert.rejects(
+    restarted.handle({ type: "steer", id: d.id, run, instruction: "later" }),
+    /ended/,
+  );
+});
+test("a repair cannot expand scope or continue after a test changes files", async (t) => {
+  const { start, tasks, responses, settle } = fixture(t);
+  const d = await start();
+  const approval = { type: "approve" as const, id: d.id, version: 1, plan };
+  await assert.rejects(
+    tasks.handle({ ...approval, options: { repairs: 3 as 2 } }),
+    /limits/,
+  );
+  responses.splice(0, 2, broken, {
+    edits: [{ path: "extra.js", create: "outside" }],
+  });
+  await tasks.handle({ ...approval, options: { repairs: 2 } });
+  const done = await settle();
+  assert.match(done.error!, /outside/);
+  assert.equal(done.checks[0].status, "failed");
+  assert.equal(existsSync(path.join(done.folder, "extra.js")), false);
+  assert.equal(done.run!.attempts.length, 1);
+});
+test("check side effects stop repairs and mark results stale", async (t) => {
+  const { start, tasks, responses, settle } = fixture(t);
+  const d = await start();
+  responses.splice(0, 1, {
+    edits: [
+      broken.edits[0],
+      {
+        path: "tests/value.js",
+        create:
+          "require('node:fs').writeFileSync('side.txt','keep');process.exit(2)",
+      },
+    ],
+  });
+  await tasks.handle({
+    type: "approve",
+    id: d.id,
+    version: 1,
+    plan,
+    options: { repairs: 2 },
+  });
+  const done = await settle();
+  assert.match(done.error!, /worktree changed/);
+  assert.equal(done.changed, true);
+  assert.match(done.revision!.patch, /side.txt/);
+  assert.equal(responses.length, 1);
+});
+
+test("isolation failure pauses before editing and never falls back to the host", async (t) => {
+  const { runner, start, tasks, responses, settle } = fixture(t);
+  const d = await start();
+  responses.shift();
+  const run = runner.run.bind(runner);
+  const called: string[] = [];
+  runner.run = async (_, command) => {
+    called.push(command);
+    throw Error("Sandbox unavailable");
+  };
+  await tasks.handle({
+    type: "approve",
+    id: d.id,
+    plan,
+    version: 1,
+    options: { repairs: 2 },
+  });
+  const paused = await settle();
+  assert.equal(paused.phase, "paused");
+  assert.equal(responses.length, 1);
+  assert.deepEqual(called, [""]);
+  assert.equal(
+    readFileSync(path.join(paused.folder, "main.js"), "utf8").trim(),
+    "module.exports = 1;",
+  );
+  runner.run = run;
+  await tasks.handle({ type: "resume", id: d.id, run: paused.run!.id });
+  assert.equal((await settle()).checks[0].status, "passed");
+});
+test("automatic repair can't replace the test that failed", async (t) => {
+  const { start, tasks, responses, settle } = fixture(t);
+  const d = await start();
+  responses.splice(0, 2, broken, {
+    edits: [{ path: "tests/value.js", find: "exit(7)", replace: "exit(0)" }],
+  });
+  await tasks.handle({
+    type: "approve",
+    id: d.id,
+    plan,
+    version: 1,
+    options: { repairs: 1 },
+  });
+  const result = await settle();
+  assert.match(result.error!, /changing tests/);
+  assert.equal(result.checks[0].code, 7);
+  assert.match(
+    readFileSync(path.join(result.folder, "tests/value.js"), "utf8"),
+    /exit\(7\)/,
+  );
+});
+test("the repair allowance is a hard stop even if the error changes", async (t) => {
+  const { start, tasks, responses, settle } = fixture(t);
+  const d = await start();
+  responses.splice(
+    0,
+    2,
+    {
+      edits: [
+        broken.edits[0],
+        {
+          path: "tests/value.js",
+          create: "console.error(require('../main'));process.exit(2)",
+        },
+      ],
+    },
+    repair,
+    { message: "not authorized" },
+  );
+  await tasks.handle({
+    type: "approve",
+    id: d.id,
+    plan,
+    version: 1,
+    options: { repairs: 1 },
+  });
+  const result = await settle();
+  assert.equal(result.run!.remaining, 0);
+  assert.equal(result.run!.attempts.length, 2);
+  assert.equal(result.phase, "review");
+  assert.equal(result.checks[0].status, "failed");
+  assert.equal(responses.length, 1);
 });

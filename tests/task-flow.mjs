@@ -75,6 +75,40 @@ export function taskResponse(input) {
       ],
     };
   }
+  if (
+    text.includes("Handle the first launch safely.") &&
+    text.includes("Implement only the approved plan")
+  ) {
+    if (text.includes("Repair the failed project checks")) {
+      assert.match(text, /Honor the original saved value/);
+      assert.match(text, /Value was lost/);
+      return {
+        message: "Kept the original value.",
+        edits: [
+          {
+            path: "session.js",
+            find: "return undefined;",
+            replace: "return saved ?? null;",
+          },
+        ],
+      };
+    }
+    return {
+      message: "First guided attempt.",
+      edits: [
+        {
+          path: "session.js",
+          find: "return null;",
+          replace: "return undefined;",
+        },
+        {
+          path: "session.test.js",
+          create:
+            "const restore=require('./session'); if (restore('saved') !== 'saved') throw Error('Value was lost');\n",
+        },
+      ],
+    };
+  }
   if (text.includes("Implement only the approved plan")) {
     assert.match(text, /Preserve the empty state/);
     return {
@@ -191,7 +225,7 @@ export async function testTask(app, win) {
     .getByText(/\+  return saved/)
     .first()
     .waitFor({ timeout: 20000 });
-  if (process.platform === "linux") await win.getByText("1/1 passed").waitFor();
+  await win.getByText("1/1 passed").waitFor();
   await win.screenshot({ path: "release/task-review.png", scale: "css" });
   assert.equal(
     await readFile(path.join(repo, "session.js"), "utf8"),
@@ -260,6 +294,15 @@ export async function testTask(app, win) {
     .first()
     .waitFor();
   await click("Back to session");
+  const pkg = { name: "demo", version: "1.0.0" };
+  await writeFile(path.join(repo, "package.json"), JSON.stringify(pkg));
+  await writeFile(
+    path.join(repo, "package-lock.json"),
+    JSON.stringify({ ...pkg, lockfileVersion: 3, packages: { "": pkg } }),
+  );
+  await writeFile(path.join(repo, ".gitignore"), "node_modules/\n");
+  git("add", "package.json", "package-lock.json", ".gitignore");
+  git("commit", "-m", "Test locked setup");
   await click("New local task");
   await win.getByLabel("Task title").fill("Restore saved sessions");
   await win
@@ -271,6 +314,58 @@ export async function testTask(app, win) {
   await click("Draft plan");
   await win.getByText("v1", { exact: true }).waitFor({ timeout: 15000 });
   await win.getByText("Task description", { exact: true }).waitFor();
+  await click("Review & run");
+  await win.getByLabel("Dependencies", { exact: true }).selectOption("offline");
+  await win.getByLabel("Automatic repairs").selectOption("1");
+  await win.getByLabel("Automatic repairs").scrollIntoViewIfNeeded();
+  await win.screenshot({ path: "release/guided-settings.png", scale: "css" });
+  await click("Approve & implement");
+  await win
+    .getByText("Implementing the approved plan", { exact: true })
+    .first()
+    .waitFor({ timeout: 30000 });
+  await click("Pause");
+  await win
+    .locator(".g-controls")
+    .getByRole("button", { name: "Resume", exact: true })
+    .last()
+    .waitFor({ timeout: 15000 });
+  await win.getByLabel("Steer agent").fill("Honor the original saved value");
+  await click("Send guidance");
+  await win.getByText(/Queued for the next agent step/).waitFor();
+  await win
+    .locator(".t-checks")
+    .getByText("pending", { exact: true })
+    .waitFor();
+  await win.screenshot({ path: "release/guided-paused.png", scale: "css" });
+  await win
+    .locator(".g-controls")
+    .getByRole("button", { name: "Resume", exact: true })
+    .click();
+  await win
+    .locator(".r-title")
+    .getByText("1/1 passed")
+    .waitFor({ timeout: 30000 });
+  await win
+    .locator(".r-title")
+    .getByText(/2 attempts/)
+    .click();
+  await win.getByText(/2 · Repair/).click();
+  await win.getByText(/Guidance · Honor the original saved value/).waitFor();
+  await win.screenshot({ path: "release/guided-review.png", scale: "css" });
+  await click("Rerun checks");
+  await click("Run checks");
+  await win
+    .locator(".r-title")
+    .getByText("1/1 passed")
+    .waitFor({ timeout: 15000 });
+  assert.equal(
+    await readFile(path.join(repo, "session.js"), "utf8"),
+    "This unsaved edit must survive.",
+  );
+  console.log(
+    "Offline setup, pause, steering, repair, attempt history and independent rerun passed.",
+  );
   await click("Back to session");
   await click("Issues");
   await win.getByText("What happened").waitFor();

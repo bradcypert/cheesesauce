@@ -33,6 +33,8 @@ import {
   type TaskAction,
   type Result,
 } from "./types";
+import { Policy, RunControls, History } from "./controls";
+import type { RunOptions } from "./types";
 import { SharePlan } from "../phone/share";
 import { regressionContext } from "../delivery/status";
 type Start = { parent: Task } | { scope: Scope; issue: Issue } | "local";
@@ -316,7 +318,9 @@ function Checks({ task: t }: { task: Task }) {
             )}
             <code>{c.command}</code>
             <span>
-              {c.status}
+              {c.status === "skipped" && t.phase !== "review"
+                ? "pending"
+                : c.status}
               {c.code !== undefined ? " · " + c.code : ""}
             </span>
           </summary>
@@ -344,6 +348,7 @@ export function TaskView({
   toggle,
   capture,
 }: Props) {
+  const [policy, configure] = useState<RunOptions>({ repairs: 0 });
   const saved = drafts.get(t.id);
   const [edit, set] = useState<Plan | undefined>(
       saved?.version === t.version ? saved.edit : undefined,
@@ -387,6 +392,7 @@ export function TaskView({
           version: t.version,
           plan,
           instruction: text,
+          options: type === "approve" ? policy : undefined,
         });
         set(undefined);
         review(false);
@@ -600,6 +606,7 @@ export function TaskView({
               </button>
             </form>
           )}
+          {approved && t.run && !done && <RunControls task={t} act={act} />}
           {approved && (
             <div className="t-location">
               <FolderOpen />
@@ -690,7 +697,10 @@ export function TaskView({
                         !plan.body.trim() ||
                         !plan.files.length
                       }
-                      onClick={() => review(true)}
+                      onClick={() => {
+                        configure({ repairs: 0 });
+                        review(true);
+                      }}
                     >
                       <Play />
                       Review & run
@@ -728,6 +738,7 @@ export function TaskView({
                   details
                 ) : (
                   <>
+                    <History task={t} />
                     {t.events.map((line, i) => (
                       <div className="t-step" key={i}>
                         <Check />
@@ -757,11 +768,17 @@ export function TaskView({
               <GitCommitHorizontal />
               {t.base.name} · {t.base.sha}
             </code>
+            <Policy task={t} value={policy} change={configure} />
             {details}
-            <SharePlan task={t} />
+            {!policy.repairs && !policy.setup && <SharePlan task={t} />}
             <p>
-              Approval covers one local pass. Changes stay uncommitted for your
-              review.
+              Approval covers one local pass
+              {policy.repairs > 0
+                ? " and up to " +
+                  policy.repairs +
+                  (policy.repairs === 1 ? " repair" : " repairs")
+                : ""}
+              . Changes stay uncommitted for your review.
             </p>
           </div>
           <div className="i-line i-bottom">
