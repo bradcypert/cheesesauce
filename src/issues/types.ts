@@ -44,6 +44,7 @@ export type Change = {
   before?: Issue;
 };
 export type Source = {
+  pull?: string;
   session?: string;
   message?: number;
   excerpt?: string;

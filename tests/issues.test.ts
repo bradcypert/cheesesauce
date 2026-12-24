@@ -308,3 +308,17 @@ test("an unconfirmed create can only be retried after explicit reconciliation an
   );
   assert.equal(count, 2);
 });
+test("PR update drafts cannot be duplicated before or after publishing", async () => {
+  const { save, desk, sent } = fixture();
+  const update = {
+    ...comment,
+    source: { pull: "https://github.com/example/test/pull/4" },
+  };
+  await assert.rejects(save(update, update), /already/);
+  const [draft] = await save(update);
+  await assert.rejects(save(update), /already/);
+  assert.equal(sent.length, 0);
+  await desk.handle("publish", [draft], scope);
+  await assert.rejects(save(update), /already/);
+  assert.equal(sent.length, 1);
+});

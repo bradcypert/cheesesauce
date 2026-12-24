@@ -39,9 +39,10 @@ import { TaskLinks } from "./tasks/links";
 import { Setup, TaskView, useTasks } from "./tasks/view";
 import { ImportReview } from "./review/import";
 import { Review } from "./review/view";
+import { nextStep } from "./delivery/types";
 import { phaseName } from "./tasks/types";
 import { IssueWorkspace, type Intent } from "./issues/workspace";
-import { pending, type Draft, type Source } from "./issues/types";
+import { sameScope, pending, type Draft, type Source } from "./issues/types";
 import { Logo, Mascot } from "./art";
 const ideas = [
   {
@@ -430,7 +431,12 @@ function App() {
                   <small>
                     {item.local && "Local · "}
                     {item.review?.accepted
-                      ? "Accepted locally"
+                      ? {
+                          commit: "Accepted locally",
+                          push: "Committed",
+                          draft: "Pushed",
+                          feedback: "PR #" + item.delivery?.pull?.number,
+                        }[nextStep(item.review.accepted, item.delivery)]
                       : item.phase === "review"
                         ? "Review · R" +
                           ((item.review?.history.length ?? 0) + 1)
@@ -862,6 +868,45 @@ function App() {
           back={leaveTask}
           toggle={() => toggle(!panel)}
           capture={(text) => capture("create", undefined, text)}
+          update={async () => {
+            const pull = task.delivery!.pull!.url;
+            const desk = await window.desktop.issues("state", undefined);
+            if (!sameScope(desk.scope, task.scope))
+              throw Error(
+                "Select " +
+                  task.scope.project.name +
+                  " in Issues with the original account first.",
+              );
+            if (
+              desk.drafts.some(
+                (d) =>
+                  d.source?.pull === pull && d.before?.id === task.issue.id,
+              )
+            )
+              throw Error("This update is already in Drafts or Activity.");
+            const before = await window.desktop.issues(
+              "detail",
+              { key: task.issue.key },
+              task.scope,
+            );
+            if (before.id !== task.issue.id)
+              throw Error("The original issue changed. Check the tracker.");
+            request({
+              type: "create",
+              update: {
+                scope: task.scope,
+                proposal: {
+                  kind: "comment",
+                  before,
+                  source: { pull },
+                  fields: {
+                    body:
+                      "I opened a draft pull request for this issue. " + pull,
+                  },
+                },
+              },
+            });
+          }}
         />
       ) : (
         task && (

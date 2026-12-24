@@ -12,6 +12,10 @@ import {
 import path from "node:path";
 import { tmpdir } from "node:os";
 import { setTimeout as wait } from "node:timers/promises";
+import { Deliveries } from "../src/delivery/service";
+import { pushCommit } from "../src/delivery/git";
+import type { CodeHost } from "../src/delivery/host";
+import type { Pull, Signal } from "../src/delivery/types";
 import { Tasks, type TaskStore } from "../src/tasks/service";
 import type { Task } from "../src/tasks/types";
 import { permitted, snapshot } from "../src/tasks/git";
@@ -29,7 +33,11 @@ const scope = {
   project: { id: "p", name: "team", private: true },
   user: { id: "u", name: "u" },
 } satisfies Scope;
-function fixture(t: import("node:test").TestContext, offline = false) {
+function fixture(
+  t: import("node:test").TestContext,
+  offline = false,
+  host?: CodeHost,
+) {
   const dir = mkdtempSync(path.join(tmpdir(), "task test ü "));
   t.after(() => rmSync(dir, { force: true, recursive: true, maxRetries: 4 }));
   const root = path.join(dir, "original");
@@ -114,6 +122,7 @@ function fixture(t: import("node:test").TestContext, offline = false) {
         } as Issue;
       },
       () => {},
+      host ? new Deliveries(host) : undefined,
     );
   const tasks = service();
   async function start() {
@@ -331,8 +340,11 @@ test("an ambiguous replacement is corrected before the single approved edit", as
 });
 
 import { anchor, locate, parsePatch } from "../src/review/diff";
-async function implemented(t: import("node:test").TestContext) {
-  const f = fixture(t);
+async function implemented(
+  t: import("node:test").TestContext,
+  host?: CodeHost,
+) {
+  const f = fixture(t, false, host);
   const d = await f.start();
   f.responses.shift();
   await f.tasks.handle({ type: "approve", id: d.id, version: 1, plan });
@@ -621,4 +633,230 @@ test("links are scoped, reversible local metadata and cannot replace the plan or
   assert.equal(service().list()[0].links?.length, 1);
   await tasks.handle({ ...link, type: "unlinkIssue" });
   assert.deepEqual(service().list()[0].links, []);
+});
+
+async function deliveryFixture(t: import("node:test").TestContext) {
+  const remote = mkdtempSync(path.join(tmpdir(), "test bare ü "));
+  t.after(() =>
+    rmSync(remote, { force: true, recursive: true, maxRetries: 4 }),
+  );
+  const state: {
+    pushes: number;
+    drafts: number;
+    head?: string;
+    pull?: Pull;
+    visibility: string;
+    lost?: boolean;
+    lostPush?: boolean;
+  } = { pushes: 0, drafts: 0, visibility: "public" };
+  const items: Signal[] = [
+    { id: "ci", title: "Node tests", kind: "check", text: "Expected 43" },
+    {
+      id: "inline",
+      title: "@sam",
+      kind: "comment",
+      text: "Update the return value",
+      path: "main.js",
+      line: 1,
+    },
+    {
+      id: "other",
+      title: "@alex",
+      kind: "review",
+      text: "Leave this unselected",
+    },
+  ];
+  const host: CodeHost = {
+    async inspect(target) {
+      return {
+        baseHead: target.start,
+        destination: {
+          host: "test",
+          account: "test",
+          repositoryId: "id",
+          repository: target.repository,
+          base: target.base,
+          visibility: state.visibility,
+        },
+        remoteHead: state.head,
+        existing: state.pull,
+      };
+    },
+    async push(target, folder) {
+      state.pushes++;
+      await pushCommit(folder, target.head, target.branch, remote, "");
+      state.head = target.head;
+      if (state.lostPush) throw Error("Disconnected");
+    },
+    async draft() {
+      state.drafts++;
+      state.pull = { number: 8, url: "https://github.com/example/test/pull/8" };
+      if (state.lost) throw Error("Disconnected");
+      return state.pull;
+    },
+    async feedback(target) {
+      return {
+        passed: 2,
+        running: 1,
+        head: target.head,
+        items: structuredClone(items),
+        fetched: Date.now(),
+      };
+    },
+    async open() {
+      assert.fail("Unexpected open");
+    },
+  };
+  const f = await implemented(t, host);
+  const { tasks, git, root } = f;
+  git(root, "config", "user.name", "Test");
+  git(root, "config", "user.email", "test@example.invalid");
+  git(root, "remote", "add", "origin", "git@github.com:example/test.git");
+  git(remote, "init", "--bare");
+  const cur = () => structuredClone(tasks.list()[0]);
+  const accept = () => tasks.handle({ type: "accept", ...at(cur()) });
+  const prepare = async () =>
+    (await tasks.handle({ type: "prepareDelivery", ...at(cur()) })).preview!;
+  const approve = (token: string, selection: string[] = []) =>
+    tasks.handle({
+      type: "confirmDelivery",
+      ...at(cur()),
+      token,
+      title: "Fix the value",
+      body: "Check the result",
+      selection,
+    });
+  return { ...f, cur, accept, prepare, approve, remote, state, items };
+}
+test("commit, push and draft each require a separate approval, selected CI and PR feedback returns for re-review", async (t) => {
+  const {
+    first,
+    git,
+    root,
+    cur,
+    accept,
+    prepare,
+    approve,
+    remote,
+    state,
+    items,
+    settle,
+    responses,
+    prompts,
+    service,
+  } = await deliveryFixture(t);
+  await assert.rejects(prepare(), /Accept/);
+  await accept();
+  const preview = await prepare();
+  assert.equal(preview.step, "commit");
+  assert.match(preview.patch!, /module.exports = 42/);
+  assert.equal(git(first.folder, "rev-parse", "HEAD"), first.base.sha);
+  await approve(preview.token);
+  const head = git(first.folder, "rev-parse", "HEAD");
+  assert.equal(
+    git(first.folder, "rev-parse", "HEAD^{tree}"),
+    first.revision!.tree,
+  );
+  assert.equal(git(first.folder, "status", "--porcelain"), "");
+  assert.equal(git(root, "rev-parse", "HEAD"), first.base.sha);
+  assert.equal(
+    readFileSync(path.join(root, "main.js"), "utf8"),
+    "Keep my edits",
+  );
+  await assert.rejects(approve(preview.token), /expired/);
+  const push = await prepare();
+  assert.equal(push.step, "push");
+  assert.equal(state.pushes, 0);
+  await approve(push.token);
+  assert.equal(git(remote, "rev-parse", "refs/heads/" + first.branch), head);
+  assert.equal(
+    git(remote, "for-each-ref", "--format=%(refname)"),
+    "refs/heads/" + first.branch,
+  );
+  const draft = await prepare();
+  assert.equal(draft.step, "draft");
+  assert.equal(state.drafts, 0);
+  await approve(draft.token);
+  assert.equal(state.drafts, 1);
+  const inbox = await prepare();
+  assert.equal(inbox.step, "feedback");
+  items[0].text = "Changed diagnostics";
+  await assert.rejects(approve(inbox.token, ["ci"]), /feedback changed/);
+  responses.push({
+    message: "Updated value",
+    edits: [
+      { path: "main.js", find: "42", replace: "43" },
+      { path: "tests/value.js", find: "42", replace: "43" },
+    ],
+    replies: [
+      { id: "ci", text: "Updated the test." },
+      { id: "inline", text: "Updated code." },
+    ],
+  });
+  await approve((await prepare()).token, ["ci", "inline"]);
+  const revised = await settle();
+  assert.equal(revised.error, undefined);
+  assert.equal(revised.phase, "review");
+  assert.equal(revised.review?.accepted, undefined);
+  assert.match(prompts.at(-1)!, /Changed diagnostics/);
+  assert.match(prompts.at(-1)!, /Update the return value/);
+  assert.doesNotMatch(prompts.at(-1)!, /Leave this unselected/);
+  assert.equal(revised.delivery!.replies!.length, 2);
+  assert.equal(revised.checks[0].status, "passed");
+  assert.equal(git(first.folder, "rev-parse", "HEAD"), head);
+  assert.equal(state.pushes, 1);
+  await assert.rejects(prepare(), /Accept/);
+  await accept();
+  const second = await prepare();
+  assert.match(second.patch!, /-module.exports = 42/);
+  await approve(second.token);
+  await approve((await prepare()).token);
+  assert.equal((await prepare()).step, "feedback");
+  assert.equal(state.drafts, 1);
+  assert.equal(state.pushes, 2);
+  assert.equal(service().list()[0].delivery!.commits.length, 2);
+  assert.equal(cur().delivery?.pull?.number, 8);
+});
+test("delivery refuses changed files, restricted paths, stale accounts and remote divergence", async (t) => {
+  const { accept, prepare, approve, state, first, tasks, cur } =
+    await deliveryFixture(t);
+  await accept();
+  const preview = await prepare();
+  writeFileSync(path.join(first.folder, ".env.test"), "synthetic");
+  await assert.rejects(approve(preview.token), /Files changed/);
+  await tasks.handle({ type: "refresh", id: first.id });
+  await accept();
+  await assert.rejects(prepare(), /restricted/);
+  assert.equal(cur().delivery?.commits.length, 0);
+  rmSync(path.join(first.folder, ".env.test"));
+  await tasks.handle({ type: "refresh", id: first.id });
+  await accept();
+  await approve((await prepare()).token);
+  const push = await prepare();
+  state.visibility = "private";
+  await assert.rejects(approve(push.token), /Remote state changed/);
+  state.head = "unexpected";
+  await assert.rejects(prepare(), /remote task branch/);
+  assert.equal(state.pushes, 0);
+});
+test("lost push and draft responses reconcile across restart without duplicate writes", async (t) => {
+  const { accept, prepare, approve, state, service } = await deliveryFixture(t);
+  await accept();
+  await approve((await prepare()).token);
+  state.lostPush = true;
+  await assert.rejects(approve((await prepare()).token), /Disconnected/);
+  const draft = await prepare();
+  assert.equal(draft.step, "draft");
+  state.lost = true;
+  await assert.rejects(approve(draft.token), /unconfirmed/);
+  const restarted = service();
+  const refresh = () =>
+    restarted.handle({ type: "prepareDelivery", ...at(restarted.list()[0]) });
+  const existing = state.pull;
+  state.pull = undefined;
+  await assert.rejects(refresh(), /unconfirmed/);
+  state.pull = existing;
+  assert.equal((await refresh()).preview?.step, "feedback");
+  assert.equal(state.drafts, 1);
+  assert.equal(state.pushes, 1);
 });

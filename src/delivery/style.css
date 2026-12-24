@@ -1,0 +1,99 @@
+.d-panel {
+  flex: 1;
+  padding: 20px 24px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.d-panel h3 {
+  margin: 18px 0 6px;
+  font-size: 16px;
+}
+.d-panel p {
+  margin: 8px 0 14px;
+  font-size: 13px;
+  color: #c1c2d2;
+}
+.d-panel code,
+.d-route {
+  font: 12px/1.6 Jet;
+  color: #c7b7ed;
+}
+.d-route,
+.d-destination {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.d-destination {
+  padding: 10px 0 16px;
+  border-bottom: 1px solid var(--edge);
+}
+.d-destination span {
+  color: var(--amber);
+  font-size: 12px;
+}
+.d-destination small {
+  margin-left: auto;
+  color: var(--muted);
+}
+.d-panel > label {
+  display: grid;
+  gap: 6px;
+  margin: 15px 0;
+  font-weight: 550;
+}
+.d-panel input:not([type="checkbox"]),
+.d-panel textarea,
+.d-patch {
+  background: #17181f;
+  border: 1px solid #393a47;
+  border-radius: 9px;
+  padding: 10px 12px;
+  width: 100%;
+  resize: vertical;
+  font-weight: 400;
+}
+.d-panel summary {
+  cursor: pointer;
+  font-size: 13px;
+}
+.d-panel pre,
+.d-commit {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 12px/1.65 Jet;
+}
+.d-commit {
+  border-bottom: 1px solid var(--edge);
+  padding: 10px 0;
+}
+.d-pr {
+  margin: 14px 0 6px;
+}
+.d-pr button:first-child {
+  color: var(--amber);
+}
+.d-item {
+  border-top: 1px solid var(--edge);
+  padding-top: 14px;
+}
+.d-item label {
+  cursor: pointer;
+  font-weight: 550;
+}
+.d-item svg {
+  flex-shrink: 0;
+  color: var(--amber);
+}
+.d-item input {
+  accent-color: var(--amber);
+}
+.d-item pre {
+  color: #cecfde;
+  max-height: 260px;
+  overflow: auto;
+}
+.d-item:has(:checked) label {
+  color: var(--amber);
+}

@@ -24,6 +24,7 @@ import {
   Terminal,
   X,
 } from "lucide-react";
+import { DeliveryButton, DeliveryPanel } from "../delivery/view";
 import { Modal, Note, Rich, message } from "../issues/components";
 import type { Task, Result, TaskAction } from "../tasks/types";
 import { anchor, label, locate, parsePatch, type Point } from "./diff";
@@ -38,9 +39,10 @@ type Props = {
   toggle: () => void;
   back: () => void;
   capture: (text?: string) => void;
+  update: () => Promise<void>;
 };
 
-export function Review({ task: t, act, back, toggle, capture }: Props) {
+export function Review({ task: t, act, back, toggle, capture, update }: Props) {
   const r = t.review ?? emptyReview(),
     number = r.history.length + 1;
   const key = "review:" + t.id + ":" + number;
@@ -66,7 +68,9 @@ export function Review({ task: t, act, back, toggle, capture }: Props) {
     );
   const [busy, wait] = useState(false),
     [error, warn] = useState(""),
-    [modal, show] = useState<"send" | "accept" | "report" | "analyze">();
+    [modal, show] = useState<
+      "send" | "accept" | "report" | "analyze" | "delivery"
+    >();
   const [panel, open] = useState<"threads" | "files">();
   const body = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -278,6 +282,41 @@ export function Review({ task: t, act, back, toggle, capture }: Props) {
             {t.branch}
           </span>
           <div className="spacer" />
+          {!past && t.delivery?.pull && (
+            <>
+              <button
+                disabled={locked}
+                onClick={() =>
+                  perform({
+                    type: "openPull",
+                    id: t.id,
+                    tree: t.revision!.tree,
+                    serial: r.serial,
+                  })
+                }
+              >
+                PR #{t.delivery.pull.number} ↗
+              </button>
+              {!t.local && (
+                <button
+                  disabled={locked}
+                  onClick={async () => {
+                    wait(true);
+                    warn("");
+                    try {
+                      await update();
+                    } catch (e) {
+                      warn(message(e));
+                    } finally {
+                      wait(false);
+                    }
+                  }}
+                >
+                  Draft issue update
+                </button>
+              )}
+            </>
+          )}
           <button
             className={
               passed === checks.length && !t.changed ? "r-pass" : "r-fail"
@@ -344,6 +383,12 @@ export function Review({ task: t, act, back, toggle, capture }: Props) {
         <Note clear={error ? () => warn("") : undefined}>
           {error || t.error}
         </Note>
+      )}
+      {!past && t.delivery?.replies?.some((r) => r.revision === current) && (
+        <button className="r-analysis" onClick={() => show("report")}>
+          <MessageSquare />
+          View agent replies to PR feedback · R{current}
+        </button>
       )}
       {panel && (
         <div className="r-pop">
@@ -535,152 +580,180 @@ export function Review({ task: t, act, back, toggle, capture }: Props) {
           </button>
         ) : (
           <>
-            <button
-              disabled={locked || !!draft || approval}
-              onClick={() => show("accept")}
-            >
-              <Check />
-              {approval ? "Accepted" : "Accept locally"}
-            </button>
-            <button
-              disabled={locked || !!draft || !chosen.length}
-              className="i-primary"
-              onClick={() => show("send")}
-            >
-              <Send />
-              Send feedback{chosen.length ? " (" + chosen.length + ")" : ""}
-            </button>
+            {approval && (
+              <DeliveryButton
+                task={t}
+                disabled={locked || !!draft}
+                open={() => show("delivery")}
+              />
+            )}
+            {!approval && (
+              <button
+                disabled={locked || !!draft || approval}
+                onClick={() => show("accept")}
+              >
+                <Check />
+                Accept locally
+              </button>
+            )}
+            {(!approval || !!chosen.length) && (
+              <button
+                disabled={locked || !!draft || !chosen.length}
+                className="i-primary"
+                onClick={() => show("send")}
+              >
+                <Send />
+                Send feedback{chosen.length ? " (" + chosen.length + ")" : ""}
+              </button>
+            )}
           </>
         )}
       </div>
-      {modal && (
-        <Modal
-          narrow={modal !== "report"}
-          title={
-            modal === "report"
-              ? "Review details"
-              : modal === "accept"
-                ? "Accept revision " + number + " locally"
-                : modal === "analyze"
-                  ? "Request AI review"
-                  : "Send feedback to agent"
-          }
-          close={() => show(undefined)}
-        >
-          <div className="i-scroll t-confirm">
-            {modal === "report" ? (
-              <>
-                <h3>
-                  Revision {current} · {status}
-                </h3>
-                <div className="t-checks">
-                  {checks.map((c) => (
-                    <details key={c.command} open>
-                      <summary className={c.status}>
-                        <code>{c.command}</code>
-                        <span>
-                          {c.status} {c.code}
-                        </span>
-                      </summary>
-                      <pre>{c.output || "No output recorded"}</pre>
-                    </details>
-                  ))}
-                </div>
-                <h3>Plan</h3>
-                <Rich text={t.plan.body} />
-                <h3>Folder</h3>
-                <p>{t.folder}</p>
-                <h3>Activity</h3>
-                {t.events.map((e, i) => (
-                  <code key={i} className="t-path">
-                    {e}
-                  </code>
-                ))}
-              </>
-            ) : modal === "accept" ? (
-              <>
-                <p>
-                  Mark this exact revision as reviewed. Files stay uncommitted
-                  in the local worktree. No issues or pull requests will change.
-                </p>
-                <h3>
-                  {status} · {pending.length} unresolved
-                </h3>
-                <code>{t.branch}</code>
-              </>
-            ) : modal === "analyze" ? (
-              <p>
-                The agent will receive the current diff, plan and check status
-                in a fresh read-only session. Findings stay local and unselected
-                until you choose them.
-              </p>
-            ) : (
-              <>
-                <p>
-                  One more local pass on revision {number}. Only the selected
-                  threads go to the agent, along with the plan and relevant
-                  source files.
-                </p>
-                {chosen.map((th) => (
-                  <div className="r-preview" key={th.id}>
-                    <code>{label(th.anchor)}</code>
-                    <p>{th.text}</p>
-                    {th.replies.map((x, i) => (
-                      <p key={i}>
-                        {x.author} · {x.text}
-                      </p>
+      {modal === "delivery" ? (
+        <DeliveryPanel task={t} act={act} close={() => show(undefined)} />
+      ) : (
+        modal && (
+          <Modal
+            narrow={modal !== "report"}
+            title={
+              modal === "report"
+                ? "Review details"
+                : modal === "accept"
+                  ? "Accept revision " + number + " locally"
+                  : modal === "analyze"
+                    ? "Request AI review"
+                    : "Send feedback to agent"
+            }
+            close={() => show(undefined)}
+          >
+            <div className="i-scroll t-confirm">
+              {modal === "report" ? (
+                <>
+                  <h3>
+                    Revision {current} · {status}
+                  </h3>
+                  <div className="t-checks">
+                    {checks.map((c) => (
+                      <details key={c.command} open>
+                        <summary className={c.status}>
+                          <code>{c.command}</code>
+                          <span>
+                            {c.status} {c.code}
+                          </span>
+                        </summary>
+                        <pre>{c.output || "No output recorded"}</pre>
+                      </details>
                     ))}
                   </div>
-                ))}
-                <h3>Editable files</h3>
-                {t.plan.files.map((f) => (
-                  <code key={f} className="t-path">
-                    {f}
-                  </code>
-                ))}
-                <h3>Rerun checks</h3>
-                {t.plan.checks.length ? (
-                  t.plan.checks.map((c) => (
-                    <code className="t-path" key={c}>
-                      $ {c}
+                  {t.delivery?.replies?.map((reply) => (
+                    <div
+                      className="r-preview"
+                      key={reply.item.id + ":" + reply.revision}
+                    >
+                      <strong>
+                        R{reply.revision} · {reply.item.title}
+                      </strong>
+                      <p>{reply.item.text}</p>
+                      <p>Agent · {reply.text}</p>
+                    </div>
+                  ))}
+                  <h3>Plan</h3>
+                  <Rich text={t.plan.body} />
+                  <h3>Folder</h3>
+                  <p>{t.folder}</p>
+                  <h3>Activity</h3>
+                  {t.events.map((e, i) => (
+                    <code key={i} className="t-path">
+                      {e}
                     </code>
-                  ))
-                ) : (
-                  <p>No checks configured.</p>
-                )}
+                  ))}
+                </>
+              ) : modal === "accept" ? (
+                <>
+                  <p>
+                    Mark this exact revision as reviewed. New edits stay
+                    uncommitted in the local worktree. No issues or pull
+                    requests will change.
+                  </p>
+                  <h3>
+                    {status} · {pending.length} unresolved
+                  </h3>
+                  <code>{t.branch}</code>
+                </>
+              ) : modal === "analyze" ? (
                 <p>
-                  Commands can run project code throughout the isolated
-                  worktree. Changes stay local for your next review.
+                  The agent will receive the current diff, plan and check status
+                  in a fresh read-only session. Findings stay local and
+                  unselected until you choose them.
                 </p>
-              </>
-            )}
-          </div>
-          {modal !== "report" && (
-            <div className="i-line i-bottom">
-              <button onClick={() => show(undefined)}>Cancel</button>
-              <div className="spacer" />
-              <button
-                disabled={locked}
-                className="i-primary"
-                onClick={() =>
-                  send(
-                    modal === "send"
-                      ? { type: "revise", threads: chosen.map((x) => x.id) }
-                      : modal === "analyze"
-                        ? { type: "analyze" }
-                        : { type: "accept" },
-                  )
-                }
-              >
-                {modal === "send"
-                  ? "Revise & rerun checks"
-                  : modal === "analyze"
-                    ? "Start review"
-                    : "Accept revision"}
-              </button>
+              ) : (
+                <>
+                  <p>
+                    One more local pass on revision {number}. Only the selected
+                    threads go to the agent, along with the plan and relevant
+                    source files.
+                  </p>
+                  {chosen.map((th) => (
+                    <div className="r-preview" key={th.id}>
+                      <code>{label(th.anchor)}</code>
+                      <p>{th.text}</p>
+                      {th.replies.map((x, i) => (
+                        <p key={i}>
+                          {x.author} · {x.text}
+                        </p>
+                      ))}
+                    </div>
+                  ))}
+                  <h3>Editable files</h3>
+                  {t.plan.files.map((f) => (
+                    <code key={f} className="t-path">
+                      {f}
+                    </code>
+                  ))}
+                  <h3>Rerun checks</h3>
+                  {t.plan.checks.length ? (
+                    t.plan.checks.map((c) => (
+                      <code className="t-path" key={c}>
+                        $ {c}
+                      </code>
+                    ))
+                  ) : (
+                    <p>No checks configured.</p>
+                  )}
+                  <p>
+                    Commands can run project code throughout the isolated
+                    worktree. Changes stay local for your next review.
+                  </p>
+                </>
+              )}
             </div>
-          )}
-        </Modal>
+            {modal !== "report" && (
+              <div className="i-line i-bottom">
+                <button onClick={() => show(undefined)}>Cancel</button>
+                <div className="spacer" />
+                <button
+                  disabled={locked}
+                  className="i-primary"
+                  onClick={() =>
+                    send(
+                      modal === "send"
+                        ? { type: "revise", threads: chosen.map((x) => x.id) }
+                        : modal === "analyze"
+                          ? { type: "analyze" }
+                          : { type: "accept" },
+                    )
+                  }
+                >
+                  {modal === "send"
+                    ? "Revise & rerun checks"
+                    : modal === "analyze"
+                      ? "Start review"
+                      : "Accept revision"}
+                </button>
+              </div>
+            )}
+          </Modal>
+        )
       )}
     </section>
   );

@@ -69,6 +69,20 @@ Open a task awaiting review, or choose **Review local diff** to start from your 
 
 Review history, saved comments, agent replies and check logs are stored locally without encryption. Only review repositories you are comfortable sharing with your provider. File-name filters cannot detect secrets inside source or test commands. The [review service](src/review/service.ts) owns thread state and the [diff parser](src/review/diff.ts) locates comments across revisions.
 
+## Deliver a reviewed change
+
+After **Accept locally**, use the next action at the bottom of the review. Each button opens a separate preview. Closing a preview leaves the next action unapproved.
+
+1. **Review commit** shows the task worktree, Git identity, parent, reviewed tree, local check status and exact patch since the last commit. Edit the subject and optional body. **Approve commit** records that tree on the task branch. The original checkout and its index stay untouched. Set your Git user name and email first. Use a no-reply email for public work if desired.
+2. **Review push** checks the GitHub CLI account, repository visibility, published base branch and remote task branch. **Approve push** sends the listed commits over HTTPS. This can trigger CI. The app sends one branch without force or tags. It rejects unexpected remote history and unpublished base commits.
+3. **Draft PR** previews the title, description, source branch, destination and commit. **Open draft PR** creates the pull request. Use the PR number to open it in your browser. A subsequent approved push updates the same PR. For a task started from GitHub or Linear, **Draft issue update** opens an editable comment with the PR link. Review and publish it separately through the original issue account and destination.
+4. **CI & feedback** fetches GitHub check results, annotations, commit statuses, review summaries, inline comments and PR discussion. It requests bounded [failed step logs](https://cli.github.com/manual/gh_run_view) for identifiable GitHub Actions jobs. Use **Refresh** to check for new results. Old or resolved comments may still be listed. Review excerpts for private details before selecting up to 30 items.
+5. **Review selected** shows the exact feedback, allowed files and commands. **Revise & rerun checks** authorizes one local pass. The agent gets the selected items with the existing task context. Check the replies and diff, then accept, commit and push again if satisfied. Remote CI runs according to the repository’s workflow configuration. The app never automatically replies to reviewers, resolves conversations, merges a PR or reruns remote jobs.
+
+Local commits work without a code host. Publishing supports a single GitHub.com `origin` with a same-repository PR targeting the task’s named base branch. Use `gh auth login --hostname github.com` with an account that can push, open pull requests and read checks. Delivery uses the saved CLI account and ignores token environment overrides. GitHub may restrict workflow changes or Actions logs separately. Fork PRs, custom Git hooks and signed commits are outside this workflow. Git operations disable checkout hooks. Delivery uses a temporary bare repository to keep local push configuration from changing the approved destination.
+
+Inspect the entire patch before approval. Checks for restricted filenames, binary files and common credential patterns are incomplete safeguards. Only use trusted repositories. Commits and pushes can expose author information, private source and embedded credentials. GitHub may change between a preflight read and a write. If a write is interrupted, refresh the preview. The app reconciles confirmed commits, published heads and existing PRs before proceeding. If GitHub cannot confirm a draft request, automatic resubmission stays blocked. Check GitHub directly.
+
 ## Run from source
 
 Use Node.js 24 and npm on Linux, macOS, or Windows. Keep optional dependencies enabled so npm installs the correct native Codex runtime.
@@ -101,9 +115,15 @@ Electron’s per-user application data directory contains `desktop.sqlite` and a
 
 The local SQLite database also retains the chosen issue destination, saved drafts, issue snapshots, source excerpts and publication results without encryption. Drafts and activity are grouped by tracker, account and project.
 
+Delivery records retain commit messages and IDs, destination and PR metadata, selected CI or review excerpts and agent replies locally without encryption. Unselected feedback stays in the preview.
+
 Task records include the local description or issue snapshot, any links, local paths, discussion, plan, check output and diff. These records are local and unencrypted. Git worktrees remain on disk after sign-out and share Git metadata with the original checkout. Preserve any desired changes before removing a worktree. Restart recovery checks the worktree and never automatically reruns interrupted commands.
 
 The [task service](src/tasks/service.ts) owns the approval boundary. [Agent requests](src/tasks/agent.ts) use the existing provider interface, while [Git operations](src/tasks/git.ts) and the [isolated check runner](src/tasks/checks.ts) are separate from model inference. The current check runner uses the sandbox executable bundled with Codex. [Task tests](tests/tasks.test.ts) use disposable repositories and a simulated agent. [The desktop test](tests/task-flow.mjs) exercises the packaged UI and native runtime against a loopback model fixture.
+
+## Adding a code host
+
+Implement [CodeHost](src/delivery/host.ts) and connect it to the [delivery service](src/delivery/service.ts). The [GitHub adapter](src/delivery/github.ts) handles the remote branch, PR, CI and conversation APIs independently of the issue tracker. [Delivery tests](tests/delivery.test.ts) simulate those APIs. The [task tests](tests/tasks.test.ts) also use real commits and pushes to disposable local bare repositories.
 
 ## Adding an issue tracker
 

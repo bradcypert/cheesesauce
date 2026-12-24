@@ -1,3 +1,4 @@
+import { Deliveries } from "../delivery/service";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import type { AgentProvider } from "../provider";
@@ -9,6 +10,7 @@ import {
   change,
   recordReplies,
   startRound,
+  archiveRound,
   verify,
 } from "../review/service";
 import { parsePatch } from "../review/diff";
@@ -46,6 +48,7 @@ export class Tasks {
     private runner: CheckRunner,
     private issue: (scope: Scope, key: string) => Promise<Issue>,
     private notify: () => void,
+    private deliveries?: Deliveries,
   ) {
     this.tasks = store.list();
     for (const t of this.tasks) {
@@ -325,7 +328,32 @@ export class Tasks {
     if (!("id" in a)) return { tasks: this.list() };
     const t = this.list().find((t) => t.id === a.id);
     if (!t) throw Error("This task is unavailable for the current account.");
-    if ("serial" in a) {
+    if (
+      a.type === "prepareDelivery" ||
+      a.type === "confirmDelivery" ||
+      a.type === "openPull"
+    ) {
+      if (!this.deliveries) throw Error("Delivery is unavailable.");
+      verify(t, a);
+      if (this.checking.has(t.id) || this.runs.has(t.id))
+        throw Error("Wait for the current task operation.");
+      this.checking.add(t.id);
+      try {
+        const preview = await this.deliveries.act(
+          t,
+          a,
+          () => this.persist(t),
+          () => {
+            this.agent(t);
+            archiveRound(t, []);
+            this.begin(t, true);
+          },
+        );
+        return { tasks: this.list(), preview };
+      } finally {
+        this.checking.delete(t.id);
+      }
+    } else if ("serial" in a) {
       await this.reviewAction(t, a);
     } else if (a.type === "linkIssue" || a.type === "unlinkIssue") {
       if (!t.local) throw Error("Choose a local task.");
@@ -410,8 +438,8 @@ export class Tasks {
         if (t.review?.pending)
           log(
             "Addressing " +
-              t.review.pending.length +
-              " selected threads from revision " +
+              (t.delivery?.selected?.length ?? t.review.pending.length) +
+              " selected feedback items from revision " +
               t.review.history.length,
           );
         else {

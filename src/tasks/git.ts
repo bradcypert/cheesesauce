@@ -19,7 +19,11 @@ const gitExe =
       ]
     : ["/opt/homebrew/bin/git", "/usr/local/bin/git", "/usr/bin/git"]
   ).find(existsSync) ?? "git";
-async function git(cwd: string, args: string[], env: NodeJS.ProcessEnv = {}) {
+export async function git(
+  cwd: string,
+  args: string[],
+  env: NodeJS.ProcessEnv = {},
+) {
   const vars = { ...process.env };
   for (const name of Object.keys(vars))
     if (name.startsWith("GIT_") || /TOKEN|SECRET|PASSWORD|API_KEY/i.test(name))

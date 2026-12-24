@@ -48,6 +48,7 @@ export type Task = {
   revision?: Revision;
   reviewedSnapshot?: Revision;
   review?: import("../review/types").ReviewState;
+  delivery?: import("../delivery/types").Delivery;
   local?: boolean;
   links?: TaskLink[];
   changed?: boolean;
@@ -56,6 +57,7 @@ export type Task = {
   updated: number;
 };
 export type TaskAction =
+  | import("../delivery/types").DeliveryAction
   | import("../review/types").ReviewAction
   | {
       type: "import";
@@ -92,6 +94,7 @@ export type TaskAction =
     }
   | { type: "stop" | "refresh" | "open"; id: string };
 export type Result = {
+  preview?: import("../delivery/types").Preview;
   tasks: Task[];
   repository?: Repository;
   id?: string;

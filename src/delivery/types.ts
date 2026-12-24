@@ -1,0 +1,66 @@
+export type Destination = {
+  host: string;
+  repository: string;
+  repositoryId: string;
+  account: string;
+  visibility: string;
+  base: string;
+};
+export type Pull = { number: number; url: string };
+export type Commit = { sha: string; tree: string; message: string };
+export type Signal = {
+  id: string;
+  kind: "check" | "review" | "comment";
+  title: string;
+  text: string;
+  path?: string;
+  line?: number;
+};
+export type Inbox = {
+  head: string;
+  items: Signal[];
+  passed: number;
+  running: number;
+  skipped?: number;
+  fetched: number;
+};
+export type Delivery = {
+  commits: Commit[];
+  destination?: Destination;
+  pushed?: string;
+  pull?: Pull;
+  pendingCommit?: Commit;
+  pendingDraft?: boolean;
+  selected?: Signal[];
+  replies?: { item: Signal; text: string; revision: number }[];
+};
+export type Step = "commit" | "push" | "draft" | "feedback";
+export type Preview = {
+  token: string;
+  step: Step;
+  head: string;
+  author?: string;
+  patch?: string;
+  destination?: Destination;
+  baseHead?: string;
+  remoteHead?: string;
+  existing?: Pull;
+  inbox?: Inbox;
+};
+export type DeliveryAction = { id: string; tree: string; serial: number } & (
+  | { type: "prepareDelivery" }
+  | {
+      type: "confirmDelivery";
+      token: string;
+      title: string;
+      body: string;
+      selection: string[];
+    }
+  | { type: "openPull" }
+);
+export function nextStep(tree: string, d?: Delivery): Step {
+  const last = d?.commits.at(-1);
+  if (!last || last.tree !== tree) return "commit";
+  if (last.sha !== d?.pushed) return "push";
+  return d.pull ? "feedback" : "draft";
+}

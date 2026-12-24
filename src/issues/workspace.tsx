@@ -58,6 +58,7 @@ export type Intent = {
   source?: Source;
   text?: string;
   draftId?: string;
+  update?: { scope: Scope; proposal: Proposal };
 };
 type Tab = "Inbox" | "Drafts" | "Activity";
 type Editing = { proposal: Proposal; draft?: Draft; seed?: string };
@@ -185,6 +186,12 @@ export function IssueWorkspace({
     if (locked || editing || confirmation) return;
     warn("");
     tell("");
+    if (intent.update) {
+      if (sameScope(intent.update.scope, scope))
+        edit({ proposal: intent.update.proposal });
+      else tell("Select the original issue destination to draft a PR update.");
+      return;
+    }
     if (intent.type === "create") {
       const source =
         active && tab === "Inbox" ? { ...intent.source, issue } : intent.source;

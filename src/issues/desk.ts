@@ -84,6 +84,7 @@ export class IssueDesk {
     return d;
   }
   private save(items: Requests["save"][0]["items"], scope: Scope) {
+    const updates = new Set<string>();
     const drafts = items.map(({ proposal, ref }): Draft => {
       if (
         !this.tracker(scope.provider).info.capabilities.includes(proposal.kind)
@@ -92,6 +93,24 @@ export class IssueDesk {
       if (ref && !editable(this.find(ref)))
         throw Error("This change cannot be edited.");
       const { kind, fields, before, reason, source } = validate(proposal);
+      if (source?.pull && before && kind === "comment") {
+        const key = JSON.stringify([before.id, source.pull]);
+        if (
+          updates.has(key) ||
+          this.data.drafts.some(
+            (d) =>
+              d.id !== ref?.id &&
+              d.kind === "comment" &&
+              d.before?.id === before.id &&
+              d.source?.pull === source.pull &&
+              sameScope(d.scope, scope),
+          )
+        )
+          throw Error(
+            "This PR update is already in Drafts or Activity. Check the existing entry.",
+          );
+        updates.add(key);
+      }
       if (
         this.tracker(scope.provider).info.singleAssignee &&
         (fields.assignees?.length ?? 0) > 1

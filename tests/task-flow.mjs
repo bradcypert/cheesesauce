@@ -1,3 +1,4 @@
+import { testDelivery } from "./delivery-flow.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdir, writeFile, readFile } from "node:fs/promises";
@@ -22,6 +23,33 @@ export function taskResponse(input) {
     const prompt = input.findLast((item) => item.role === "user").content[0]
       .text;
     const data = JSON.parse(prompt.split("\n").at(-1));
+    if (data.feedback.some((x) => x.kind === "check")) {
+      assert.equal(data.feedback.length, 2);
+      assert.doesNotMatch(
+        text,
+        /separate discussion about configuration|Please cover whitespace too/,
+      );
+      return {
+        message: "Handled whitespace.",
+        edits: [
+          {
+            path: "session.js",
+            find: "return saved || null;",
+            replace: "return saved?.trim() || null;",
+          },
+          {
+            path: "session.test.js",
+            find: "if (restore('')",
+            replace:
+              "if (restore(' ') !== null) process.exit(1);\nif (restore('')",
+          },
+        ],
+        replies: data.feedback.map((f) => ({
+          id: f.id,
+          text: "Added a whitespace regression test.",
+        })),
+      };
+    }
     assert.equal(data.feedback.length, 1);
     assert.match(data.feedback[0].text, /empty string/);
     return {
@@ -95,6 +123,8 @@ export async function testTask(app, win) {
     path.join(repo, "session.js"),
     "module.exports = function restore(saved) {\n  return null;\n};\n",
   );
+  git("config", "user.name", "Fixture");
+  git("config", "user.email", "fixture@example.invalid");
   git("add", ".");
   git(
     "-c",
@@ -214,6 +244,7 @@ export async function testTask(app, win) {
   await click("Accept locally");
   await click("Accept revision");
   await win.getByText("Accepted locally", { exact: true }).first().waitFor();
+  await testDelivery(app, win, git);
   await click("New issue");
   await win
     .getByRole("dialog")

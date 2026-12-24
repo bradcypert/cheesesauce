@@ -144,6 +144,12 @@ Packaged Linux tests used disposable repositories, a temporary application profi
 
 The GraphQL operations were validated offline against [Linear’s schema](https://github.com/linear/linear/blob/master/packages/sdk/src/schema.graphql). Automated tests use simulated services and disposable repositories. Live Linear access, real subscription-backed task execution and native Windows and macOS verification remain outstanding.
 
+## Milestone 5 status
+
+[Delivery](README.md#deliver-a-reviewed-change) separates local acceptance, commit, push and draft PR approvals. The [code host interface](src/delivery/host.ts) is independent of the issue source. GitHub.com is the first host. The task can start locally, from Linear or from GitHub. Issue-backed tasks can prepare an optional PR link comment for separate tracker approval.
+
+CI and PR feedback refresh on demand. Selected items return to the same task for a local revision, checks and another review. New commits and pushes require fresh approval. Tests exercise real local bare repositories, simulated GitHub delivery, lost responses, conflicting remote state and selected feedback. Live GitHub writes from the app, subscription-backed feedback and native macOS and Windows execution remain unverified.
+
 ## Build order and exit tests
 
 | Milestone | Demonstration required to move on |

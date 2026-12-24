@@ -1,0 +1,164 @@
+import assert from "node:assert/strict";
+
+export async function testDelivery(app, win, git) {
+  const click = (name) =>
+    win.getByRole("button", { name, exact: true }).click({ timeout: 8000 });
+  const dialog = win.getByRole("dialog");
+  await click("Review commit");
+  await dialog
+    .getByLabel("Commit subject")
+    .fill("Restore saved sessions after restart");
+  await dialog
+    .getByLabel("Commit body")
+    .fill("Cover the first launch and empty values.");
+  await win.screenshot({ path: "release/delivery-commit.png", scale: "css" });
+  await click("Approve commit");
+  await dialog.waitFor({ state: "hidden" });
+  const branch = git(
+    "for-each-ref",
+    "--format=%(refname:short)",
+    "refs/heads/cheesesauce",
+  )
+    .toString()
+    .trim();
+  const sha = git("rev-parse", branch).toString().trim();
+  const base = git("rev-parse", "HEAD").toString().trim();
+  assert.notEqual(sha, base);
+  await app.evaluate(
+    (_, { sha, base, branch }) => {
+      const cp = process.getBuiltinModule("node:child_process");
+      const prev = cp.execFile;
+      globalThis.restoreGitHub = () => {
+        cp.execFile = prev;
+      };
+      globalThis.prWrites = [];
+      globalThis.remotePublished = false;
+      const pull = {
+        number: 91,
+        draft: true,
+        state: "open",
+        head: { ref: branch, sha, repo: { full_name: "northstar/orbit" } },
+        base: { ref: "main" },
+      };
+      cp.execFile = (bin, args, opts, callback) => {
+        if (!/(^|[\\/])gh(\.exe)?$/.test(bin))
+          return prev(bin, args, opts, callback);
+        const target = args[5]
+          .split("?")[0]
+          .replace("repos/northstar/orbit/", "");
+        const fixtures = {
+          "repos/northstar/orbit": {
+            id: 451,
+            visibility: "public",
+            has_issues: true,
+            private: false,
+            full_name: "northstar/orbit",
+          },
+          "branches/main": { commit: { sha: base } },
+          ["git/matching-refs/heads/" + branch]: globalThis.remotePublished
+            ? [{ ref: "refs/heads/" + branch, object: { sha } }]
+            : [],
+          pulls: globalThis.prWrites.length ? [pull] : [],
+          ["commits/" + sha + "/check-runs"]: {
+            check_runs: [
+              {
+                id: 22,
+                name: "Regression tests",
+                conclusion: "failure",
+                output: {
+                  summary: "Expected null for a whitespace-only session.",
+                },
+              },
+              { id: 23, name: "Type check", conclusion: "success" },
+            ],
+          },
+          ["commits/" + sha + "/status"]: { statuses: [] },
+          "pulls/91/reviews": [
+            {
+              id: 78,
+              user: { login: "harper" },
+              state: "CHANGES_REQUESTED",
+              body: "Please cover whitespace too.",
+            },
+          ],
+          "pulls/91/comments": [
+            {
+              id: 79,
+              user: { login: "sam" },
+              path: "session.js",
+              line: 2,
+              body: "Treat an all-space value as empty.",
+            },
+          ],
+          "issues/91/comments": [
+            {
+              id: 80,
+              user: { login: "lee" },
+              body: "A separate discussion about configuration.",
+            },
+          ],
+        };
+        if (!Object.hasOwn(fixtures, target))
+          return prev(bin, args, opts, callback);
+        return {
+          stdin: {
+            on() {},
+            end(input) {
+              if (input) globalThis.prWrites.push(JSON.parse(input));
+              callback(
+                null,
+                JSON.stringify(input ? pull : fixtures[target]),
+                "",
+              );
+            },
+          },
+        };
+      };
+    },
+    { sha, base, branch },
+  );
+  await click("Review push");
+  await dialog.getByRole("button", { name: "Approve push" }).waitFor();
+  await win.screenshot({ path: "release/delivery-push.png", scale: "css" });
+  await click("Cancel");
+  // Simulate an already published head. Never send the desktop fixture to a network remote.
+  await app.evaluate(() => {
+    globalThis.remotePublished = true;
+  });
+  await click("Review push");
+  await dialog
+    .getByLabel("PR description")
+    .fill("Restore session history and cover the empty state.");
+  await win.screenshot({ path: "release/delivery-pr.png", scale: "css" });
+  await click("Open draft PR");
+  await dialog.waitFor({ state: "hidden" });
+  await click("CI & feedback");
+  await dialog.getByText(/Regression tests/).click();
+  await dialog.getByText(/@sam · session.js/).click();
+  await win.screenshot({ path: "release/delivery-feedback.png", scale: "css" });
+  await click("Review selected (2)");
+  await click("Revise & rerun checks");
+  await win
+    .getByText(/View agent replies to PR feedback/)
+    .waitFor({ timeout: 20000 });
+  await win
+    .getByText(/\+  return saved\?\.trim/)
+    .first()
+    .waitFor();
+  assert.equal(git("rev-parse", branch).toString().trim(), sha);
+  const writes = await app.evaluate(() => globalThis.prWrites);
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].draft, true);
+  assert.equal(writes[0].head, branch);
+  await app.evaluate(() => globalThis.restoreGitHub());
+  await click("Draft issue update");
+  assert.match(
+    await dialog.getByLabel("Comment text").inputValue(),
+    /pull\/91/,
+  );
+  await dialog.getByLabel("Close panel").click();
+  await dialog.waitFor({ state: "hidden" });
+  console.log(
+    "Reviewed commit, push preview, recovered remote head, simulated draft PR and selected CI/PR revision passed.",
+  );
+}

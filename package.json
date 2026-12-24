@@ -1,7 +1,7 @@
 {
   "name": "cheesesauce",
   "productName": "Cheesesauce",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Local development sessions powered by Codex and your ChatGPT plan",
   "private": true,
   "main": "dist/main.cjs",

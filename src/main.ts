@@ -1,5 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain, shell, Menu } from "electron";
 import path from "node:path";
+import { Deliveries } from "./delivery/service";
+import { GitHubHost } from "./delivery/github";
 import { Tasks } from "./tasks/service";
 import { IsolatedChecks } from "./tasks/checks";
 import { Linear } from "./issues/linear";
@@ -129,6 +131,7 @@ async function start() {
         }, 60);
       }
     },
+    new Deliveries(new GitHubHost((url) => shell.openExternal(url))),
   );
   taskService = tasks;
   void tasks.recover();

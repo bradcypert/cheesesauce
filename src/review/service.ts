@@ -22,7 +22,7 @@ function thread(where: Anchor, text: string, author: Thread["author"]): Thread {
     sent: [],
   };
 }
-export function verify(t: Task, a: ReviewAction) {
+export function verify(t: Task, a: Pick<ReviewAction, "tree" | "serial">) {
   const r = review(t);
   if (
     t.phase !== "review" ||
@@ -73,6 +73,10 @@ export function startRound(t: Task, ids: string[]) {
     )
   )
     throw Error("Select open threads on eligible files.");
+  archiveRound(t, ids);
+}
+export function archiveRound(t: Task, ids: string[]) {
+  const r = review(t);
   r.history.push({
     revision: t.revision!,
     checks: t.checks,
@@ -81,7 +85,8 @@ export function startRound(t: Task, ids: string[]) {
     changed: t.changed,
   });
   r.pending = ids;
-  for (const th of threads) th!.sent.push(r.history.length);
+  for (const th of r.threads)
+    if (ids.includes(th.id)) th.sent.push(r.history.length);
   r.serial++;
   r.analysis = undefined;
   r.accepted = undefined;
@@ -92,6 +97,14 @@ export function startRound(t: Task, ids: string[]) {
 export function selectedFeedback(t: Task) {
   const r = t.review;
   if (!r?.pending) return;
+  if (t.delivery?.selected)
+    return t.delivery.selected.map(({ id, title, text, path, line, kind }) => ({
+      id,
+      text: title + "\n" + text,
+      path,
+      line,
+      kind,
+    }));
   return r.threads
     .filter((x) => r.pending!.includes(x.id))
     .map(({ id, text, anchor: a, replies }) => ({
@@ -109,6 +122,22 @@ export function selectedFeedback(t: Task) {
 export function recordReplies(t: Task, answers: unknown, reason?: string) {
   const r = t.review;
   if (!r?.pending) return;
+  if (t.delivery?.selected) {
+    for (const item of t.delivery.selected) {
+      const reply = Array.isArray(answers)
+        ? answers.find((x) => x?.id === item.id)?.text
+        : undefined;
+      (t.delivery.replies ??= []).push({
+        item,
+        revision: r.history.length + 1,
+        text:
+          typeof reply === "string" && reply.trim()
+            ? reply.slice(0, 8000)
+            : reason || "No reply. Check the diff.",
+      });
+    }
+    t.delivery.selected = undefined;
+  }
   for (const id of r.pending) {
     const th = r.threads.find((x) => x.id === id)!;
     const answer = Array.isArray(answers)

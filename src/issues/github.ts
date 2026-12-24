@@ -11,7 +11,7 @@ export type Api = (
 ) => Promise<unknown>;
 const setup =
   "Install GitHub CLI and run gh auth login in a terminal, then retry.";
-function binary() {
+export function githubBinary() {
   const paths =
     process.platform === "win32"
       ? [
@@ -26,6 +26,26 @@ function binary() {
 }
 // No token extraction. Pass all user content as JSON on stdin, never as shell arguments.
 export const githubApi: Api = (endpoint, method = "GET", body) =>
+  request(endpoint, method, body, process.env);
+export function cliEnvironment() {
+  const env = { ...process.env };
+  for (const name of Object.keys(env))
+    if (/TOKEN|SECRET|PASSWORD|API_KEY/i.test(name)) delete env[name];
+  return {
+    ...env,
+    GH_PROMPT_DISABLED: "1",
+    GH_NO_UPDATE_NOTIFIER: "1",
+    GH_DEBUG: "",
+  };
+}
+export const profileApi: Api = (endpoint, method = "GET", body) =>
+  request(endpoint, method, body, cliEnvironment());
+const request = (
+  endpoint: string,
+  method: string,
+  body: unknown,
+  env: NodeJS.ProcessEnv,
+): Promise<unknown> =>
   new Promise((resolve, reject) => {
     const args = [
       "api",
@@ -37,7 +57,7 @@ export const githubApi: Api = (endpoint, method = "GET", body) =>
     ];
     if (body !== undefined) args.push("--input", "-");
     const child = execFile(
-      binary(),
+      githubBinary(),
       args,
       {
         windowsHide: true,
@@ -45,7 +65,7 @@ export const githubApi: Api = (endpoint, method = "GET", body) =>
         maxBuffer: 16 * 1024 * 1024,
         encoding: "utf8",
         env: {
-          ...process.env,
+          ...env,
           GH_PROMPT_DISABLED: "1",
           GH_NO_UPDATE_NOTIFIER: "1",
           GH_DEBUG: "",
