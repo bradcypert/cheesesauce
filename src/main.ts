@@ -125,7 +125,13 @@ async function start() {
     taskStore,
     agents,
     path.join(dir, "worktrees"),
-    new IsolatedChecks(executable(vendor), path.join(dir, "checks")),
+    new IsolatedChecks(
+      executable(vendor),
+      path.join(dir, "checks"),
+      app.isPackaged
+        ? path.join(process.resourcesPath, "windows-check.exe")
+        : undefined,
+    ),
     (scope, key) => desk.handle("detail", { key }, scope),
     () => {
       if (!queued) {

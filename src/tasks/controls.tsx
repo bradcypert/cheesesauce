@@ -28,8 +28,7 @@ export function Policy({
       <h3>Run settings</h3>
       {navigator.platform.startsWith("Win") && (
         <p>
-          First use may prompt for Windows administrator approval to configure
-          the isolated sandbox.
+          Windows checks run in an AppContainer with network access disabled.
         </p>
       )}
 

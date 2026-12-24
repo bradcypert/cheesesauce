@@ -6,7 +6,8 @@
   "private": true,
   "main": "dist/main.cjs",
   "scripts": {
-    "build": "node scripts/build.mjs",
+    "build": "node scripts/windows-check.mjs && node scripts/build.mjs",
+    "pretest": "node scripts/windows-check.mjs",
     "start": "npm run build && electron .",
     "check": "tsc --noEmit",
     "test": "tsx --test tests/*.test.ts",

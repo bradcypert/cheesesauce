@@ -3,6 +3,7 @@ import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { createRequire } from "node:module";
 
+import { buildWindowsCheck, helper } from "./windows-check.mjs";
 const require = createRequire(import.meta.url);
 const pkg = JSON.parse(await readFile("package.json", "utf8"));
 const [platform = process.platform, arch = process.arch, root = "."] =
@@ -19,6 +20,11 @@ await mkdir(".stage", { recursive: true });
 await cp("dist", ".stage/dist", { recursive: true });
 const { devDependencies, scripts, ...manifest } = pkg;
 await writeFile(".stage/package.json", JSON.stringify(manifest));
+if (
+  platform === "win32" &&
+  (process.platform !== "win32" || process.arch !== arch)
+)
+  buildWindowsCheck(arch);
 const [dir] = await packager({
   dir: ".stage",
   out: process.env.PACKAGE_OUTPUT || "release",
@@ -30,7 +36,7 @@ const [dir] = await packager({
   overwrite: true,
   prune: false,
   asar: true,
-  extraResource: [vendor],
+  extraResource: platform === "win32" ? [vendor, helper] : [vendor],
   osxSign:
     platform === "darwin" && process.platform === "darwin"
       ? { identity: "-", identityValidation: false }

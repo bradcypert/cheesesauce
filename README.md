@@ -78,7 +78,7 @@ The first adapter supports npm lockfile versions 2 and 3 and public registry tar
 
 ### Windows isolation
 
-Windows checks select the bundled [elevated Windows sandbox](https://developers.openai.com/codex/windows/) for restricted reads. First use can prompt for administrator consent to provision the sandbox account and system isolation rules. The app retains sandbox provisioning state separately from each command’s disposable home. If setup is blocked by local policy, ask an administrator about enabling the sandbox and retry. Cheesesauce does not fall back to running the check directly on the host.
+Windows checks use a fresh [AppContainer](https://learn.microsoft.com/en-us/windows/win32/secauthz/implementing-an-appcontainer) identity per process, with no network capabilities. A bundled helper grants access to the task directory and disposable home, protects the worktree’s Git metadata and ends child processes when the check exits. Installed tools must be accessible to AppContainers. The runner stages Node and npm from PATH in the temporary home. Cheesesauce stops if isolation fails.
 
 ## Review and request changes
 
@@ -127,7 +127,7 @@ Phone control is off by default. Only one device is paired at a time. The mobile
 
 ## Run from source
 
-Use Node.js 24 and npm on Linux, macOS, or Windows. Keep optional dependencies enabled so npm installs the correct native Codex runtime.
+Use Node.js 24 and npm on Linux, macOS, or Windows. Windows source builds and tests also require Clang with the Visual Studio C++ build tools and Windows SDK. Cross-packaging for Windows from Linux requires Zig. Keep optional dependencies enabled so npm installs the correct native Codex runtime.
 
 ```sh
 npm ci
@@ -161,7 +161,7 @@ Delivery records retain commit messages and IDs, destination, PR, merge and rele
 
 Task records include the local description or issue snapshot, any links, local paths, discussion, plan, steering instructions, setup logs, repair attempts, check output and diff. These records are local and unencrypted. Git worktrees remain on disk after sign-out and share Git metadata with the original checkout. Preserve any desired changes before removing a worktree. Restart recovery checks the worktree and never automatically reruns interrupted commands.
 
-The [task service](src/tasks/service.ts) owns the approval boundary. [Agent requests](src/tasks/agent.ts) use the existing provider interface, while [Git operations](src/tasks/git.ts) and the [isolated check runner](src/tasks/checks.ts) are separate from model inference. The [run controller](src/tasks/run.ts) handles checkpoints, retry allowances and test evidence. The [toolchain adapter](src/tasks/toolchains.ts) prepares dependencies separately from agent inference. The current check runner uses the sandbox executable bundled with Codex. [Task tests](tests/tasks.test.ts) use disposable repositories and a simulated agent. [The desktop test](tests/task-flow.mjs) exercises the packaged UI and native runtime against a loopback model fixture.
+The [task service](src/tasks/service.ts) owns the approval boundary. [Agent requests](src/tasks/agent.ts) use the existing provider interface, while [Git operations](src/tasks/git.ts) and the [isolated check runner](src/tasks/checks.ts) are separate from model inference. The [run controller](src/tasks/run.ts) handles checkpoints, retry allowances and test evidence. The [toolchain adapter](src/tasks/toolchains.ts) prepares dependencies separately from agent inference. The check runner uses the [AppContainer helper](native/windows-check.c) on Windows and the sandbox executable bundled with Codex on macOS and Linux. [Task tests](tests/tasks.test.ts) use disposable repositories and a simulated agent. [The desktop test](tests/task-flow.mjs) exercises the packaged UI and native runtime against a loopback model fixture.
 
 ## Adding a code host
 

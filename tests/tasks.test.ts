@@ -10,6 +10,7 @@ import {
   rmSync,
 } from "node:fs";
 import path from "node:path";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { setTimeout as wait } from "node:timers/promises";
 import { Deliveries } from "../src/delivery/service";
@@ -25,24 +26,10 @@ import {
 import { Tasks, type TaskStore } from "../src/tasks/service";
 import type { Task } from "../src/tasks/types";
 import { permitted, snapshot } from "../src/tasks/git";
-import { IsolatedChecks, sandboxConfig } from "../src/tasks/checks";
+import { IsolatedChecks } from "../src/tasks/checks";
 import { executable } from "../src/codex/runtime";
 import type { AgentProvider, Turn } from "../src/provider";
 import type { Issue, Scope } from "../src/issues/types";
-test("Windows requests the elevated backend without widening the check profile", () => {
-  const rules = {
-    ":minimal": "read",
-    "C:\\repo": "write",
-    "C:\\repo\\.git": "read",
-  };
-  const windows = sandboxConfig(rules, true);
-  assert.match(windows, /\[windows\]\nsandbox = "elevated"/);
-  assert.equal(
-    windows.replace('[windows]\nsandbox = "elevated"\n', ""),
-    sandboxConfig(rules, false),
-  );
-  assert.match(windows, /\[permissions.checks.network\]\nenabled = false/);
-});
 const plan = {
   body: "Return the expected value. Verify with the local check.",
   files: ["main.js", "tests/value.js"],
@@ -214,7 +201,7 @@ test("plan from the pinned commit, revise, approve once and review real changes 
   await tasks.handle(approval);
   await assert.rejects(tasks.handle(approval));
   const result = await settle();
-  assert.equal(result.phase, "review");
+  assert.equal(result.phase, "review", result.run?.reason ?? result.error);
   assert.equal(result.error, undefined);
   assert.match(result.revision!.patch, /\+module.exports = 42/);
   assert.match(result.revision!.patch, /new file/);
@@ -352,6 +339,39 @@ test("the runner withholds host credentials, the original checkout and external 
   } finally {
     delete process.env[probe];
   }
+});
+test("checks cannot reach a listening host service", async (t) => {
+  const { root, runner } = fixture(t);
+  const work = path.join(root, "check");
+  mkdirSync(work);
+  const server = createServer((socket) => socket.end());
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  t.after(() => {
+    server.close();
+  });
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  writeFileSync(
+    path.join(work, "network.cjs"),
+    `
+    const socket = require('node:net').connect(${address.port}, '127.0.0.1');
+    socket.on('connect', () => process.exit(2));
+    socket.on('error', () => console.log('blocked'));
+    socket.setTimeout(3000, () => { socket.destroy(); console.log('blocked'); });
+  `,
+  );
+  let output = "";
+  const result = await runner.run(
+    work,
+    "node network.cjs",
+    new AbortController().signal,
+    (s) => (output += s),
+  );
+  assert.equal(result.code, 0, output);
+  assert.match(output, /blocked/);
 });
 test("an ambiguous replacement is corrected before the single approved edit", async (t) => {
   const { tasks, start, settle, responses } = fixture(t);

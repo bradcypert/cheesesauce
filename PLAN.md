@@ -158,7 +158,7 @@ CI and PR feedback refresh on demand. Selected items return to the same task for
 
 ## Milestone 7 · Guided coding runs
 
-[Guided coding runs](README.md#guide-a-coding-run) now support optional npm setup, explicit download approval on a cache miss, bounded repairs, steering, checkpoint pause and resume, and per-attempt review. The task service owns execution and approval. The toolchain and agent adapters stay separate. Windows uses the elevated sandbox profile and retains its provisioning state. Native Windows and macOS verification of these changes is pending.
+[Guided coding runs](README.md#guide-a-coding-run) now support optional npm setup, explicit download approval on a cache miss, bounded repairs, steering, checkpoint pause and resume, and per-attempt review. The task service owns execution and approval. The toolchain and agent adapters stay separate. Windows uses a dedicated AppContainer helper because the elevated Codex backend requires broad filesystem reads.
 
 ### Design and acceptance criteria
 

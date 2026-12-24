@@ -1,5 +1,14 @@
+import { randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
-import { mkdtemp, mkdir, rm, writeFile, realpath } from "node:fs/promises";
+import {
+  copyFile,
+  cp,
+  mkdtemp,
+  mkdir,
+  rm,
+  writeFile,
+  realpath,
+} from "node:fs/promises";
 import { StringDecoder } from "node:string_decoder";
 import { openSync, readSync, closeSync, fstatSync, existsSync } from "node:fs";
 import path from "node:path";
@@ -13,14 +22,9 @@ export interface CheckRunner {
     output: (text: string) => void,
   ): Promise<Pick<Check, "code" | "status">>;
 }
-// The elevated Windows backend keeps its machine provisioning record in
-// CODEX_HOME. Only the sandbox broker may reuse it. Project commands always
-// get a new scratch profile, with no access to that record or app credentials.
-let windowsQueue = Promise.resolve();
-export function sandboxConfig(rules: Record<string, string>, windows: boolean) {
+function sandboxConfig(rules: Record<string, string>) {
   return [
     'default_permissions = "checks"',
-    ...(windows ? ["[windows]", 'sandbox = "elevated"'] : []),
     "[permissions.checks.filesystem]",
     ...Object.entries(rules).map(
       ([k, v]) => JSON.stringify(k) + " = " + JSON.stringify(v),
@@ -37,24 +41,9 @@ export class IsolatedChecks implements CheckRunner {
   constructor(
     private binary: string,
     private temp: string,
+    private windowsHelper = path.resolve("release/native/windows-check.exe"),
   ) {}
   async run(
-    cwd: string,
-    command: string,
-    signal: AbortSignal,
-    output: (text: string) => void,
-  ) {
-    const execute = () => this.execute(cwd, command, signal, output);
-    if (!windows) return execute();
-    // Serialize profile updates while the broker owns the shared ACLs.
-    const job = windowsQueue.then(execute);
-    windowsQueue = job.then(
-      () => {},
-      () => {},
-    );
-    return job;
-  }
-  private async execute(
     cwd: string,
     command: string,
     signal: AbortSignal,
@@ -64,73 +53,88 @@ export class IsolatedChecks implements CheckRunner {
     await mkdir(this.temp, { recursive: true, mode: 0o700 });
     const home = await mkdtemp(path.join(this.temp, "check-"));
     const scratch = path.join(home, "scratch");
-    const broker = windows ? path.join(this.temp, "windows-sandbox") : home;
     try {
       await mkdir(scratch);
-      if (windows) await mkdir(broker, { recursive: true });
-      const roots = new Set(
-        [
-          path.dirname(this.binary),
-          ...(windows
-            ? [process.env.SystemRoot, process.env.ProgramFiles]
-            : [
-                "/usr",
-                "/bin",
-                "/lib",
-                "/lib64",
-                "/etc",
-                "/opt/homebrew",
-                "/System",
-                "/Library/Developer",
-              ]),
-        ].filter((x): x is string => !!x && existsSync(x)),
-      );
+
       const entries = (process.env.PATH ?? "")
         .split(path.delimiter)
         .filter((x) => path.isAbsolute(x));
-      for (const entry of entries) {
-        if (windows && existsSync(path.join(entry, "node.exe"))) {
-          roots.add(await realpath(entry));
-          continue;
-        }
-        if (
-          !/(?:[/\\](?:node|nodejs|go|rust|python|jdk|java|ruby|deno|bun)[/\\][^/\\]+[/\\]bin|[/\\]nodejs)$/i.test(
-            entry,
-          )
-        )
-          continue;
-        const resolved = await realpath(entry).catch(() => "");
-        if (resolved)
-          roots.add(
-            path.basename(resolved) === "bin"
-              ? path.dirname(resolved)
-              : resolved,
-          );
-      }
       const rules: Record<string, string> = { ":minimal": "read" };
-      for (const dir of roots) rules[dir] = "read";
-      rules[cwd] = "write";
-      rules[path.join(cwd, ".git")] = "read";
-      rules[scratch] = "write";
-      const config = sandboxConfig(rules, windows);
-      await writeFile(path.join(broker, "config.toml"), config, {
+      if (windows) {
+        // Per-user and CI installations usually lack AppContainer read access.
+        // Copy only the Node distribution into disposable storage. Do not
+        // change permissions on installed software or copy user npm settings.
+        const node = entries.find((x) => existsSync(path.join(x, "node.exe")));
+        if (command && node) {
+          const bin = path.join(scratch, "runtime");
+          await mkdir(bin);
+          await copyFile(
+            path.join(node, "node.exe"),
+            path.join(bin, "node.exe"),
+          );
+          const npm = path.join(node, "node_modules", "npm");
+          if (existsSync(npm) && existsSync(path.join(node, "npm.cmd"))) {
+            await copyFile(
+              path.join(node, "npm.cmd"),
+              path.join(bin, "npm.cmd"),
+            );
+            await cp(npm, path.join(bin, "node_modules", "npm"), {
+              recursive: true,
+            });
+          }
+          entries.unshift(bin);
+        }
+      } else {
+        const roots = new Set(
+          [
+            path.dirname(this.binary),
+            "/usr",
+            "/bin",
+            "/lib",
+            "/lib64",
+            "/etc",
+            "/opt/homebrew",
+            "/System",
+            "/Library/Developer",
+          ].filter((x): x is string => !!x && existsSync(x)),
+        );
+        for (const entry of entries) {
+          if (
+            !/(?:[/\\](?:node|nodejs|go|rust|python|jdk|java|ruby|deno|bun)[/\\][^/\\]+[/\\]bin|[/\\]nodejs)$/i.test(
+              entry,
+            )
+          )
+            continue;
+          const resolved = await realpath(entry).catch(() => "");
+          if (resolved)
+            roots.add(
+              path.basename(resolved) === "bin"
+                ? path.dirname(resolved)
+                : resolved,
+            );
+        }
+        for (const dir of roots) rules[dir] = "read";
+        rules[cwd] = "write";
+        rules[path.join(cwd, ".git")] = "read";
+        rules[scratch] = "write";
+        entries.push(
+          ...[...roots]
+            .filter((x) => existsSync(path.join(x, "bin", "node")))
+            .map((x) => path.join(x, "bin")),
+        );
+      }
+      const config = windows ? "isolation probe" : sandboxConfig(rules);
+      await writeFile(path.join(home, "config.toml"), config, {
         mode: 0o600,
       });
       const env: NodeJS.ProcessEnv = {
-        CODEX_HOME: broker,
+        CODEX_HOME: home,
         HOME: scratch,
         USERPROFILE: scratch,
         TMPDIR: scratch,
         TEMP: scratch,
         TMP: scratch,
-        PATH: [
-          ...new Set([
-            ...entries,
-            ...[...roots]
-              .filter((x) => existsSync(path.join(x, "bin", "node")))
-              .map((x) => path.join(x, "bin")),
-          ]),
-        ].join(path.delimiter),
+        PATH: [...new Set(entries)].join(path.delimiter),
         LANG: "C.UTF-8",
         CI: "true",
         NO_COLOR: "1",
@@ -170,18 +174,19 @@ export class IsolatedChecks implements CheckRunner {
             }
           };
           const proc = spawn(
-            this.binary,
-            [
-              "sandbox",
-              "-P",
-              "checks",
-              "--",
-              shell,
-              ...(windows ? ["/d", "/s", "/c"] : ["-c"]),
-              line,
-            ],
+            windows ? this.windowsHelper : this.binary,
+            windows
+              ? [
+                  "Cheesesauce." + randomUUID(),
+                  cwd,
+                  path.join(cwd, ".git"),
+                  scratch,
+                  shell,
+                  'cmd.exe /d /s /c "' + line + '"',
+                ]
+              : ["sandbox", "-P", "checks", "--", shell, "-c", line],
             {
-              cwd,
+              cwd: windows ? home : cwd,
               env,
               windowsHide: true,
               detached: !windows,
@@ -223,6 +228,12 @@ export class IsolatedChecks implements CheckRunner {
             signal.removeEventListener("abort", stop);
             if (offset > 32 * 1024 * 1024)
               reject(Error("Output exceeded 32 MB."));
+            else if (windows && code === 125)
+              reject(
+                Error(
+                  "AppContainer could not complete the check. Inspect the isolation log.",
+                ),
+              );
             else if (expired) reject(Error("Check exceeded five minutes."));
             else if (signal.aborted) reject(signal.reason);
             else resolve(code ?? -1);
@@ -234,12 +245,15 @@ export class IsolatedChecks implements CheckRunner {
           ? 'if exist "%CODEX_HOME%\\config.toml" (exit /b 1) else (echo isolated)'
           : 'test ! -r "$CODEX_HOME/config.toml" && test ! -w .git && test -w . && echo isolated',
         (s) => (probe = (probe + s).slice(-1000)),
-      );
+      ).catch((e) => {
+        signal.throwIfAborted();
+        throw Error(String(e) + " " + probe.trim().slice(-800));
+      });
       if (code !== 0 || !probe.includes("isolated"))
         throw Error(
           "Local isolation unavailable. Check was not run. " +
             (windows
-              ? "Allow Windows sandbox setup when prompted and retry. If setup is blocked, ask an administrator to enable the elevated backend. "
+              ? "Check Windows AppContainer support and folder permissions, then retry. "
               : "") +
             probe.trim().slice(-800),
         );
