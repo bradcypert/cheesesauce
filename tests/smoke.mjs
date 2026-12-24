@@ -29,6 +29,35 @@ const launch = () =>
     ],
     timeout: 20000,
   });
+// The UI can enter the signing-in state before the loopback listener is
+// ready. Await this attempt's browser request, including after a restart.
+async function startSignIn(app, button) {
+  await app.evaluate(({ shell }) => {
+    const request = Promise.withResolvers();
+    globalThis.browserRequest = request.promise;
+    shell.openExternal = async (url) => request.resolve(url);
+  });
+  await button.click();
+  const url = await app.evaluate(async () => {
+    let timer;
+    try {
+      return await Promise.race([
+        globalThis.browserRequest,
+        new Promise((_, reject) => {
+          timer = setTimeout(
+            () => reject(Error("No sign-in browser request")),
+            15000,
+          );
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+      delete globalThis.browserRequest;
+    }
+  });
+  return new URL(url);
+}
+
 let app = await launch();
 try {
   const win = await app.firstWindow({ timeout: 15000 });
@@ -42,20 +71,16 @@ try {
     await win.getByRole("textbox", { name: "Message" }).inputValue(),
     /Explain/,
   );
-  await app.evaluate(({ dialog, shell }, file) => {
+  await app.evaluate(({ dialog }, file) => {
     dialog.showOpenDialog = async () => ({
       canceled: false,
       filePaths: [file],
     });
-    shell.openExternal = async (url) => {
-      globalThis.launchURL = url;
-    };
   }, fixture);
   await win.getByLabel("Attach files").click();
   await win.getByText("question.ts").click();
-  await win.getByText("Continue with ChatGPT").click();
+  const url = await startSignIn(app, win.getByText("Continue with ChatGPT"));
   await win.getByText("Cancel sign-in").waitFor();
-  const url = new URL(await app.evaluate(() => globalThis.launchURL));
   assert.equal(url.origin, "https://auth.openai.com");
   const back = new URL(url.searchParams.get("redirect_uri"));
   assert.equal(back.hostname, "127.0.0.1");
@@ -69,13 +94,13 @@ try {
   await win.getByLabel("Connection settings").click();
   await win.getByRole("dialog").waitFor();
   await win.getByLabel("Close", { exact: true }).click();
-  await win.getByText("Continue with ChatGPT").click();
+  const retry = await startSignIn(app, win.getByText("Continue with ChatGPT"));
   await win.getByText("Cancel sign-in").waitFor();
-  await testInference(
-    app,
-    win,
-    new URL(await app.evaluate(() => globalThis.launchURL)),
+  assert.notEqual(
+    retry.searchParams.get("state"),
+    url.searchParams.get("state"),
   );
+  await testInference(app, win, retry);
   assert.deepEqual(errors, []);
   await app.close();
   app = await launch();
@@ -88,15 +113,12 @@ try {
     .click({ timeout: 5000 });
   await next.getByText("Save for tomorrow").first().waitFor({ timeout: 4000 });
   await next.getByLabel("Return to session").click();
-  await app.evaluate(({ shell }) => {
-    shell.openExternal = async (url) => {
-      globalThis.launchURL = url;
-    };
-  });
   await next.getByLabel("Connection settings").click();
-  await next.getByText("Sign in", { exact: true }).click();
+  const returning = await startSignIn(
+    app,
+    next.getByText("Sign in", { exact: true }),
+  );
   await next.getByRole("dialog").getByText("Cancel sign-in").waitFor();
-  const returning = new URL(await app.evaluate(() => globalThis.launchURL));
   assert.equal(returning.searchParams.get("client_id"), "test-client");
   assert.equal(
     returning.searchParams.get("ext_agent_host_id"),
