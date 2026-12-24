@@ -56,6 +56,7 @@ export type Action =
       files: Attachment[];
     };
 export type Bridge = {
+  reading: import("./reading/types").ReadingBridge;
   explore: import("./explore/types").ExploreBridge;
   workspace: import("./workspace/model").WorkspaceBridge;
   phone: (

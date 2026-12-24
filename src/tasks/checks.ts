@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import {
   copyFile,
   cp,
@@ -37,6 +37,14 @@ const windows = process.platform === "win32";
 const shell = windows
   ? path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "cmd.exe")
   : "/bin/sh";
+export type LanguageLaunch = {
+  executable: string;
+  prepare: (
+    scratch: string,
+    env: NodeJS.ProcessEnv,
+  ) => Promise<{ exe: string; args: string[] }>;
+  connect: (child: ChildProcessWithoutNullStreams) => Promise<void>;
+};
 export class IsolatedChecks implements CheckRunner {
   constructor(
     private binary: string,
@@ -48,6 +56,7 @@ export class IsolatedChecks implements CheckRunner {
     command: string,
     signal: AbortSignal,
     output: (text: string) => void,
+    server?: LanguageLaunch,
   ) {
     signal.throwIfAborted();
     await mkdir(this.temp, { recursive: true, mode: 0o700 });
@@ -65,7 +74,7 @@ export class IsolatedChecks implements CheckRunner {
         // Copy only the Node distribution into disposable storage. Do not
         // change permissions on installed software or copy user npm settings.
         const node = entries.find((x) => existsSync(path.join(x, "node.exe")));
-        if (command && node) {
+        if ((command || server) && node) {
           const bin = path.join(scratch, "runtime");
           await mkdir(bin);
           await copyFile(
@@ -116,6 +125,24 @@ export class IsolatedChecks implements CheckRunner {
                 ? path.dirname(resolved)
                 : resolved,
             );
+        }
+        if (server) {
+          // Only the selected installation is readable, including rustup's adjacent libraries.
+          if (
+            /[/\\]\.rustup[/\\]toolchains[/\\][^/\\]+[/\\]bin[/\\]rust-analyzer$/.test(
+              server.executable,
+            )
+          )
+            roots.add(path.dirname(path.dirname(server.executable)));
+          else if (!server.executable.startsWith("/usr/"))
+            roots.add(server.executable);
+          for (const entry of entries) {
+            if (
+              /[/\\]go[/\\][^/\\]+[/\\](?:x64|arm64)[/\\]bin$/i.test(entry) &&
+              existsSync(path.join(entry, "go"))
+            )
+              roots.add(path.dirname(await realpath(entry)));
+          }
         }
         for (const dir of roots) rules[dir] = "read";
         rules[cwd] = "write";
@@ -270,6 +297,61 @@ export class IsolatedChecks implements CheckRunner {
               : "") +
             probe.trim().slice(-800),
         );
+      if (server) {
+        const { exe, args } = await server.prepare(scratch, env);
+        if (
+          !path.isAbsolute(exe) ||
+          [exe, ...args].some(
+            (v) => /[\r\n\0]/.test(v) || (windows && v.includes('"')),
+          )
+        )
+          throw Error("Invalid language server.");
+        signal.throwIfAborted();
+        const proc = spawn(
+          windows ? this.windowsHelper : this.binary,
+          windows
+            ? [
+                "Cheesesauce." + randomUUID(),
+                cwd,
+                path.join(cwd, ".git"),
+                scratch,
+                exe,
+                [exe, ...args].map((a) => '"' + a + '"').join(" "),
+              ]
+            : ["sandbox", "-P", "checks", "--", exe, ...args],
+          {
+            cwd: windows ? home : cwd,
+            env,
+            windowsHide: true,
+            detached: !windows,
+            stdio: "pipe",
+          },
+        );
+        const done = new Promise<void>((resolve) => {
+          proc.once("close", () => resolve());
+          proc.on("error", () => resolve());
+        });
+        const stop = () => {
+          if (proc.pid && proc.exitCode === null) {
+            if (windows) proc.kill();
+            else
+              try {
+                process.kill(-proc.pid, "SIGKILL");
+              } catch {
+                proc.kill();
+              }
+          }
+        };
+        signal.addEventListener("abort", stop, { once: true });
+        try {
+          await server.connect(proc);
+        } finally {
+          signal.removeEventListener("abort", stop);
+          stop();
+          await done;
+        }
+        return { status: "passed" as const, code: 0 };
+      }
       if (!command) return { status: "passed" as const, code: 0 };
       const result = await run(command, output);
       return {

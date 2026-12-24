@@ -207,6 +207,7 @@ Use a disposable locked project and a simulated agent. Start with a missing depe
 | 8 · Daily workspace | Reopen an unfinished review after restart. Jump to Home, discover assignments and review requests from GitHub and Linear across projects, then return without losing the draft. |
 | 9 · Reliability and recovery | Simulate lost access, uncertain writes, partial results, external edits and failed saves. Preserve verified work and recover without replaying actions. |
 | 10 · Ask a repository | Investigate a question in chat, verify the cited code, then save selected work with a link back to the discussion. |
+| 11 · Review a teammate’s PR (in progress) | Open a GitHub review request from Home, investigate a change with the agent, draft feedback and return after the author pushes an update. |
 
 **Remote control boundaries** — Keep the desktop responsible for execution and credentials. Require authenticated, revocable device pairing and encrypted transport. Reject stale approvals against changed revisions. Keep raw shell access and the Codex server off the network.
 
@@ -290,7 +291,7 @@ Regression tests use simulated tracker responses, injected storage failures and 
 
 ## Milestone 10 · Ask a repository
 
-**Implemented locally.** Start with a question in an ordinary session. Explore a local repository with the agent, inspect the evidence together and decide which parts deserve a task or issue. A useful answer can be the end of the session.
+**Implemented.** Start with a question in an ordinary session. Explore a local repository with the agent, inspect the evidence together and decide which parts deserve a task or issue. A useful answer can be the end of the session.
 
 ### Confirmed decisions
 
@@ -319,8 +320,96 @@ Select the useful answers and choose **Turn into work**. Keep a local task to ex
 
 ### Exit demo
 
-The packaged Linux test exercises the workflow with a disposable repository, a simulated agent and simulated trackers. Windows and macOS verification remains pending.
+The [Milestone 10 desktop checks](https://github.com/bradcypert/cheesesauce/actions/runs/51651925541) passed on Linux, Windows and macOS. The packaged workflow used a disposable repository, a simulated agent and simulated trackers.
 
 1. **Check the selected code.** Edit two files locally. Ask about both and verify the first answer uses the selected commit. Include just one edit, ask again and inspect the agent input. Only the selected edit should appear alongside committed code. Change that file again and confirm a follow-up still uses the reviewed version until the developer updates the selection.
 2. **Check the evidence.** Open both citations. Move the branch, restart and open an earlier reference. Test a missing file, an invented line number and a cancelled search. Include a misleading instruction in a source file and a dummy secret in an excluded file. Verify the secret stays out of agent input and the checkout and index stay unchanged.
 3. **Check the handoff.** Preview a local task and two issue drafts together. Edit one draft and leave the other unselected. Save the task and edited draft, simulate a partial failure and retry. Verify exactly those two items exist, with the edited wording and links to the discussion. Confirm no issue was published and no agent ran during the save. Start planning only the chosen task and return to the original discussion.
+
+## Milestone 11 · Review a teammate’s PR
+
+**In progress.** Home, guided reading, private drafts and local code navigation are implemented. Agent investigation, approved checks and publishing are planned next.
+
+Open a GitHub review request directly from Home. Read the change, ask the agent to investigate specific risks, and decide what feedback to give the author. Return after the next push and see which concerns still need attention. The reviewer needs no Cheesesauce task or earlier conversation with the author.
+
+### Confirmed scope
+
+- Start on Home with someone else’s GitHub PR. The first screen works without a local checkout. Read the diff, discussion, checks and relevant source at the reviewed commits. Offer local language intelligence and a separately approved test run in an isolated copy.
+- Deliver fully tested local navigation for **TypeScript, JavaScript, Go, Rust and Python** in Milestone 11. Keep the interface open to other language servers and provide text search for every language.
+- Support **Comment**, **Approve** and **Request changes** on GitHub. The developer chooses the verdict and confirms exactly what will be submitted. Private review, running checks and submitting a review are independent decisions.
+
+### The first review
+
+A teammate changes how Home refreshes GitHub assignments. Choose **Review PR** under **Incoming**. Select the line that replaces the cached results and ask “If page two fails, do my older assignments disappear?” Follow the agent’s references into the previous behavior, the changed code and the relevant test. Check what the test actually covers.
+
+Keep one observation private. Turn another into an inline draft and edit it to ask for a failing second-page test. Capture a separate improvement as an issue draft without losing your place. When the author pushes a fix, open **Since my last review** and jump from your original concern to the new test.
+
+### Review experience
+
+- **Orient.** Keep the diff in the center, changed files on the left and a collapsible discussion on the right. Show the author, target branch, reviewed commit, checks and existing GitHub conversations. Keep **Open in GitHub** available. Opening a PR makes no agent request and sends no feedback.
+- **Investigate.** Offer **Ask about selection** for a specific question and **Review changes** for a broader pass. Show which files and lines the agent inspected, where coverage is incomplete and which claims are inferences. A reference opens the cited version beside the diff. Findings without a verified location stay in the summary.
+- **Decide.** Keep private notes, agent findings, outgoing drafts and existing GitHub comments visually distinct. A finding can become an editable comment, an issue draft or a private note. Dismissing a finding affects only this desktop. Nothing resolves a teammate’s thread automatically.
+- **Return.** Save the current file, reading position, questions, unsent text and reviewed revision. A new push resurfaces an unfinished review in Home. Compare the complete PR or the change since the last explicitly reviewed revision. Opening a PR or marking a notification seen never advances that comparison point.
+
+### Follow the impact of a change
+
+Take inspiration from [Raven](https://github.com/disintegrator/raven) for reviewing individual declarations, following names in context and retaining reading progress. In Cheesesauce, make the central interaction a question the reviewer can verify across revisions. **What else depends on this change, and what evidence would show it is safe?**
+
+1. **Read by behavior.** Offer a navigator organized by changed functions, types and tests alongside the file tree. Group related edits, preserve source order within a group and account for every changed line. Imports, top-level edits and unsupported languages get ordinary diff sections. Let the reviewer toggle the whole file with changes highlighted. Collapse generated files with a reason and a way to inspect them.
+2. **Follow a name.** Select a symbol on either side of the diff. Peek at its signature and definition, then follow references, implementations and callers where supported. Separate uses changed by the PR from untouched callers that still rely on the old behavior. Show matching tests as leads. A reference alone does not prove coverage.
+3. **Keep your place.** Keep the selected lines visible while exploring a caller. Pin a second excerpt to compare the old contract with the new one. Back restores the exact file, selection, scroll position and half-written comment. Provide keyboard actions for next unread change, definition, references, back and draft comment.
+4. **Ask with evidence.** Send the selected change and chosen excerpts to the agent on request. Show what will be shared. A response links directly to the before or after version, an unchanged caller, a test or check output. Keep source locations, agent interpretation and observed test results distinguishable. Let the reviewer turn a finding into an editable comment on an eligible PR line. Evidence outside the diff stays available privately or can inform a summary.
+5. **Review again.** Preserve explicit read marks for unambiguously unchanged declarations when line numbers move. Reopen changed, split or ambiguous ones. If a caller or test used as evidence changed, flag that link for another look even when the original function stayed the same. A read mark never implies approval.
+
+### Three levels of access
+
+| Choice | What becomes available | Guardrail |
+| --- | --- | --- |
+| Open review | PR metadata, paged diff, discussion, checks and bounded source reads at pinned commits | No local project required. No model traffic until requested. Explain omitted files and distinguish text matches from verified symbols. |
+| Enable local navigation | Local language server lookups against the selected side of the review | Preview the source download and server first. Use isolated, revision-specific source copies. No automatic tool installation, repository-provided commands, project plugins, build scripts or tests. |
+| Run selected checks | Exact test commands against the reviewed head in a separate disposable copy | Confirm the revision, commands and setup. Keep code execution offline and separate from navigation. Never expose credentials or the developer’s checkout. Label local results separately from GitHub CI and mark them historical after a new push. |
+
+Use a language-independent interface over the [Language Server Protocol](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/). Start a trusted, user-configured server only on demand. Negotiate capabilities per server. Validate source paths and line positions, including Unicode, against the requested snapshot. Keep results from the two sides separate. Cancel superseded lookups, discard late results, limit resource use and stop idle servers. Block workspace edits, command requests and access outside the review. If safe isolation, dependencies or the server are unavailable, keep the diff and labeled text search usable. Never silently fall back to the developer’s current branch.
+
+### What counts as working navigation
+
+Test each language with a real local server on **Linux, macOS and Windows**. For both sides of a PR, find the changed declaration, jump to its definition, distinguish actual references from unrelated names and open an unchanged caller. Return to the exact selection and unsent draft. Keep the baseline consistent across languages. Offer richer actions such as call hierarchy and implementation lookup when the server supports them.
+
+| Language | Example change to review | What the reviewer should find |
+| --- | --- | --- |
+| TypeScript | A shared interface changes through a re-export | The original type declaration and a consumer outside the diff |
+| JavaScript | An exported helper changes its return value | An aliased import that calls it, excluding a same-named local helper |
+| Go | A method changes in a shared package | A caller in another package, excluding the same method name on an unrelated receiver |
+| Rust | A public function changes in a nested module | A caller using a renamed import, without running project build scripts |
+| Python | A helper changes in a package | A caller using an import alias, excluding an unrelated name in another scope |
+
+Report each language and platform separately in CI. A missing server or a text-only result cannot count as a passing language-server test. Test the fallback separately by stopping the server mid-lookup and confirming the reviewer can keep reading, searching and drafting.
+
+### Send one deliberate review
+
+Open **Preview review** to see the GitHub identity, repository, PR, commit, verdict, summary and selected inline comments in context. Findings start unselected. Recheck identity, access, PR state, comparison and line placement before sending. A changed revision invalidates the preview. Preserve drafts and require a new confirmation. Warn about an existing pending GitHub review and leave it untouched.
+
+Submit a [GitHub review](https://docs.github.com/en/rest/pulls/reviews#create-a-review-for-a-pull-request) tied to the reviewed commit. Save a local submission record before sending. On a lost response or interrupted submission, reconcile with GitHub before allowing another attempt. Show the confirmed review link or an explicit uncertain result. Never resend automatically. A push during submission must not imply the new head was reviewed.
+
+### Implementation boundaries
+
+- Model the review independently of a coding task. Give the code host a review interface for loading a PR, reading a fixed revision and retrieving discussion and check status. Keep GitHub authentication, pagination and comment coordinates inside its adapter. Reuse the diff viewer, line anchors, issue capture and agent interface.
+- Identify a review by host, GitHub account, repository ID and PR number. Record the base, merge base and head for each snapshot. Use the [PR comparison](https://docs.github.com/en/pull-requests/reference/branches) for the full diff. Detect a changed comparison while loading and avoid combining pages from different versions. If a comparison is incomplete, identify the affected files or missing coverage.
+- Recheck access before showing cached private data or sharing it with the agent. Keep agent conversations scoped to the original provider and account. Treat the PR description, discussion and source as untrusted. A missing permission, inaccessible fork or expired login must preserve private drafts while explaining how to regain access.
+- After a push, show the original quote and a proposed new location only if it matches unambiguously. Require a fresh review of moved comments. Keep ambiguous or deleted lines recoverable with an explicit choice to reattach, rewrite or discard. Preserve the original evidence after a force push.
+
+### Delivery order
+
+1. **Prove the reading experience first.** Build one complete path from Home into a GitHub PR. Include the file and symbol navigator, full-file toggle, private drafts, text lookup and an unchanged caller beside the diff. Test the return journey with keyboard navigation, a large PR and a narrow desktop window.
+2. **Make navigation precise.** Build the shared navigation interface for PRs and local diffs. Run the five language examples against both revisions and test a mixed-language PR where one server is unavailable. Other languages must keep working independently.
+3. **Connect the agent and checks.** Add cited questions, independent findings and follow-up issue capture. Add a preview for running selected checks in a separate local copy. Share selected output with the agent only on request. A missing tool or failed check leaves the review usable.
+4. **Submit and return.** Deliver the three review decisions, publication recovery, restart restoration and comparison after updates. Defer merging, editing the author’s branch, automated verdicts, GitHub thread resolution and new hosting providers.
+
+### Exit demo
+
+Use disposable repositories, simulated GitHub and agent responses, real local language servers for all five languages and a controlled test command on Linux, macOS and Windows.
+
+1. **Find a regression outside the diff.** Open a fork PR from Home without a checkout. Follow a changed helper to a same-named but unrelated symbol and verify the distinction between text matches and actual references. Enable local navigation. Find the unchanged caller, compare old and new definitions, inspect a cited test and return to an unfinished inline comment without losing the selection. Repeat without the language server.
+2. **Verify the evidence.** Run only the confirmed test against the exact head. Confirm the original checkout, index and credentials remain untouched. Try a project that requests an untrusted plugin, an out-of-folder reference, a delayed lookup from the old revision, a missing dependency and a truncated diff. Keep unavailable results explicit and local test output private.
+3. **Handle a second push.** Restart with one private note, one draft and two viewed functions. Push a change to one function and move the other without editing it. Reopen the changed function, retain the unchanged read mark and require review of moved lines. Block the stale submission. Repeat with a changed base, force push, closed PR and revoked access.
+4. **Publish exactly once.** Exercise each verdict against the simulated host. Verify the approved identity, commit, summary and selected comments. Confirm no private notes, extra findings or local paths appear. Lose a successful response, restart and recover the original review without sending it again.

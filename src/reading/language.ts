@@ -1,0 +1,230 @@
+import { existsSync } from "node:fs";
+import { cp, copyFile, readdir, realpath, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { homedir } from "node:os";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+export function language(file: string) {
+  if (/\.[cm]?tsx?$/i.test(file)) return "typescript";
+  if (/\.[cm]?jsx?$/i.test(file)) return "javascript";
+  if (/\.go$/i.test(file)) return "go";
+  if (/\.rs$/i.test(file)) return "rust";
+  if (/\.pyi?$/i.test(file)) return "python";
+  return "";
+}
+export function family(file: string) {
+  const lang = language(file);
+  return lang === "javascript" ? "typescript" : lang;
+}
+const win = process.platform === "win32";
+const names: Record<string, string> = {
+  typescript: "typescript-language-server",
+  go: "gopls",
+  rust: "rust-analyzer",
+  python: "pyright-langserver",
+};
+const directories = () =>
+  [
+    process.env.CHEESESAUCE_LSP_DIR,
+    ...(process.env.PATH ?? "").split(path.delimiter),
+    path.join(homedir(), "go/bin"),
+    path.join(homedir(), ".cargo/bin"),
+    "/opt/homebrew/bin",
+    "/usr/local/bin",
+    "/usr/bin",
+  ].filter((p): p is string => !!p && path.isAbsolute(p));
+function binary(name: string) {
+  return directories()
+    .map((d) => path.join(d, name + (win ? ".exe" : "")))
+    .find((p) => existsSync(p));
+}
+// Only the desktop environment selects executables. Never search relative to a reviewed project.
+export async function serverFor(lang: string) {
+  const name = names[lang];
+  if (!name) return;
+  if (lang === "go" || lang === "rust") {
+    let exe = binary(name);
+    if (
+      lang === "rust" &&
+      exe &&
+      path.basename(path.dirname(exe)) === "bin" &&
+      path.basename(path.dirname(path.dirname(exe))) === ".cargo"
+    ) {
+      const rustup = binary("rustup");
+      exe = rustup
+        ? await promisify(execFile)(rustup, ["which", "rust-analyzer"], {
+            timeout: 4000,
+          })
+            .then((r) => r.stdout.trim())
+            .catch(() => undefined)
+        : undefined;
+      if (!exe && existsSync("/usr/bin/rust-analyzer"))
+        exe = "/usr/bin/rust-analyzer";
+    }
+    if (!exe || !path.isAbsolute(exe) || !existsSync(exe)) return;
+    return { name, exe: await realpath(exe), modules: "" };
+  }
+  const node = binary("node");
+  if (!node) return;
+  const pkg = lang === "python" ? "pyright" : "typescript-language-server";
+  for (const d of directories()) {
+    const direct = path.join(d, name);
+    const via = existsSync(direct)
+      ? path.resolve(
+          path.dirname(await realpath(direct)),
+          "..",
+          ...(lang === "typescript" ? [".."] : []),
+        )
+      : "";
+    for (const modules of [
+      path.join(d, "node_modules"),
+      path.join(d, "../lib/node_modules"),
+      via,
+    ]) {
+      if (
+        modules &&
+        existsSync(path.join(modules, pkg, "package.json")) &&
+        (lang === "python" ||
+          existsSync(path.join(modules, "typescript/lib/tsserver.js")))
+      )
+        return { name, exe: await realpath(node), modules };
+    }
+  }
+}
+export type Server = NonNullable<Awaited<ReturnType<typeof serverFor>>>;
+export async function prepare(
+  lang: string,
+  server: Server,
+  scratch: string,
+  env: NodeJS.ProcessEnv,
+) {
+  const { exe, modules } = server;
+  const node = win ? path.join(scratch, "runtime/node.exe") : exe;
+  env.PATH = [
+    win ? path.join(scratch, "runtime") : path.dirname(exe),
+    ...directories().filter(
+      (d) => !d.includes(".cargo") && !d.includes("shims"),
+    ),
+  ].join(path.delimiter);
+  // Do not let interpreter discovery execute a reviewed sitecustomize.py.
+  if (lang === "python") {
+    env.PATH = path.dirname(node);
+    env.PYTHONSAFEPATH = "1";
+    env.PYTHONNOUSERSITE = "1";
+  }
+  env.GOPROXY = "off";
+  env.GOWORK = "off";
+  env.GOENV = "off";
+  env.GOTOOLCHAIN = "local";
+  env.GOFLAGS = "-mod=readonly";
+  env.CGO_ENABLED = "0";
+  env.GOCACHE = path.join(scratch, "cache");
+  env.CARGO_NET_OFFLINE = "true";
+  env.RAYON_NUM_THREADS = "2";
+  env.GOMAXPROCS = "3";
+  if (!modules) {
+    if (!win) return { exe, args: [] };
+    if (lang === "go") {
+      const tool = binary("go");
+      if (!tool) throw Error("Install the Go toolchain for local navigation.");
+      const root = path.dirname(path.dirname(await realpath(tool)));
+      const isolatedGo = path.join(scratch, "go");
+      // Hosted and per-user Go installations can be inaccessible to an AppContainer.
+      // Copy only distribution files. Never grant access to the user's profile.
+      for (const part of ["bin/go.exe", "pkg/tool", "src", "VERSION", "lib"]) {
+        if (existsSync(path.join(root, part)))
+          await cp(path.join(root, part), path.join(isolatedGo, part), {
+            recursive: true,
+          });
+      }
+      env.GOROOT = isolatedGo;
+      env.PATH = path.join(isolatedGo, "bin") + path.delimiter + env.PATH;
+    }
+    if (lang === "rust") {
+      for (const name of await readdir(path.dirname(exe))) {
+        if (/^rustc_driver-.*\.dll$/i.test(name))
+          await copyFile(
+            path.join(path.dirname(exe), name),
+            path.join(scratch, name),
+          );
+      }
+    }
+    const dst = path.join(scratch, path.basename(exe));
+    await copyFile(exe, dst);
+    return { exe: dst, args: [] };
+  }
+  env.NODE_OPTIONS = "--preserve-symlinks --preserve-symlinks-main";
+  const packages =
+    lang === "typescript"
+      ? ["typescript", "typescript-language-server"]
+      : ["pyright"];
+  for (const pkg of packages)
+    await cp(path.join(modules, pkg), path.join(scratch, "node_modules", pkg), {
+      recursive: true,
+      dereference: true,
+    });
+  const script =
+    lang === "typescript"
+      ? "typescript-language-server/lib/cli.mjs"
+      : "pyright/langserver.index.js";
+  const args = [path.join(scratch, "node_modules", script), "--stdio"];
+  // Node treats socket pairs as network connections. Inside isolation, give it ordinary pipes.
+  if (!win)
+    return {
+      exe: "/bin/sh",
+      args: ["-c", '/bin/cat | "$@" | /bin/cat', "lsp", node, ...args],
+    };
+  return { exe: node, args };
+}
+export async function configure(
+  root: string,
+  lang: string,
+  files: Map<string, string>,
+) {
+  const put = (p: string, x: string) =>
+    writeFile(path.join(root, p), x, { flag: "wx" });
+  // Use inert project descriptions. Do not import workspace settings, build scripts, hooks or plugins.
+  if (lang === "typescript")
+    await put(
+      "tsconfig.json",
+      JSON.stringify({
+        compilerOptions: {
+          allowJs: true,
+          checkJs: true,
+          noEmit: true,
+          skipLibCheck: true,
+          module: "esnext",
+          moduleResolution: "node",
+          target: "es2022",
+          jsx: "preserve",
+          types: [],
+        },
+        include: ["**/*"],
+      }),
+    );
+  if (lang === "go") {
+    const id =
+      files.get("go.mod")?.match(/^module\s+([a-zA-Z0-9._/-]+)\s*$/m)?.[1] ??
+      "review.local/snapshot";
+    await put("go.mod", "module " + id + "\n\ngo 1.21\n");
+  }
+  if (lang === "rust") {
+    const paths = [...files.keys()].filter((p) => p.endsWith(".rs"));
+    const roots = paths.filter((p) => /(^|\/)(lib|main)\.rs$/.test(p));
+    await put(
+      "rust-project.json",
+      JSON.stringify({
+        crates: (roots.length ? roots : paths.slice(0, 1)).map(
+          (root_module) => ({
+            root_module,
+            edition: "2021",
+            deps: [],
+            cfg: [],
+            env: {},
+            is_workspace_member: true,
+          }),
+        ),
+      }),
+    );
+  }
+}

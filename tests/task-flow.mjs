@@ -277,6 +277,22 @@ export async function testTask(app, win) {
   assert.equal((await app.evaluate(() => globalThis.writes)).length, 0);
   await click("Comment on session.js line 2");
   await win.getByLabel("Review feedback").fill("Draft text remains.");
+  const sessionDiff = win.locator(".r-file").filter({
+    has: win.locator("summary").getByText("session.js", { exact: true }),
+  });
+  await sessionDiff.getByText("Whole file").click();
+  await sessionDiff.getByText("Diff only").waitFor();
+  await sessionDiff
+    .locator(".r-line.add .g-word")
+    .getByText("saved", { exact: true })
+    .first()
+    .click();
+  await win.getByText(/Diff text matches/).waitFor();
+  await click("Close inspector");
+  assert.equal(
+    await win.getByLabel("Review feedback").inputValue(),
+    "Draft text remains.",
+  );
   await win.reload();
   assert.equal(
     await win.getByLabel("Review feedback").inputValue(),

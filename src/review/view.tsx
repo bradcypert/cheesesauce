@@ -1,12 +1,6 @@
+import { Guide } from "../reading/Guide";
 import { reviewKey } from "../workspace/model";
-import {
-  Fragment,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
   Check,
@@ -122,11 +116,6 @@ export function Review({
       const id = point.file + ":" + point.end;
       grouped.set(id, [...(grouped.get(id) ?? []), th]);
     }
-  useLayoutEffect(() => {
-    const box = body.current!;
-    box.scrollTop =
-      Number(book.getItem(key + ":" + current + ":" + isDelta)) || 0;
-  }, [key, current, isDelta]);
   useEffect(() => {
     book.put(key + "draft", draft);
     if (draft?.text) {
@@ -464,15 +453,46 @@ export function Review({
           )}
         </div>
       )}
-      <div
-        className="r-scroll"
-        ref={body}
-        onScroll={(e) =>
-          book.setItem(
-            key + ":" + current + ":" + isDelta,
-            String(e.currentTarget.scrollTop),
-          )
-        }
+      <Guide
+        key={revision.tree + ":" + isDelta}
+        owner={{ provider: t.provider, account: t.account }}
+        source={{
+          kind: "local",
+          task: t.id,
+          head: revision.tree,
+          base: isDelta
+            ? (r.history[current - 2]?.revision.tree ?? t.base.sha)
+            : t.base.sha,
+        }}
+        book={book}
+        body={body}
+        progress={"read:" + t.id + ":" + isDelta}
+        version={revision.tree}
+        files={files}
+        point={draft?.point.delta === isDelta ? draft.point : undefined}
+        locked={!!past || locked}
+        comment={comment}
+        after={(i, j, range) => (
+          <>
+            {grouped.get(i + ":" + j)?.map((th) => card(th))}
+            {range && draft?.point.end === j && (
+              <Editor
+                button="Add comment"
+                busy={locked}
+                value={draft.text}
+                set={(text) => edit({ ...draft, text })}
+                cancel={() => edit(undefined)}
+                submit={() =>
+                  send({
+                    type: "comment",
+                    point: draft.point,
+                    text: draft.text,
+                  })
+                }
+              />
+            )}
+          </>
+        )}
       >
         {previous && (
           <Note>
@@ -519,91 +539,7 @@ export function Review({
         {files.length === 0 && (
           <p className="r-empty">No file changes in this comparison.</p>
         )}
-        {files.map((f, i) => (
-          <details
-            className="r-file"
-            key={current + ":" + isDelta + ":" + i}
-            id={"file-" + i}
-            open
-          >
-            <summary>
-              <ChevronDown />
-              <code>
-                {f.oldPath !== f.path ? f.oldPath + " → " : ""}
-                {f.path}
-              </code>
-              <div className="spacer" />
-              <span className="r-pass">+{f.added}</span>
-              <span className="r-fail">−{f.removed}</span>
-            </summary>
-            {f.note && <div className="r-meta">{f.note}</div>}
-            {f.rows.map((line, j) => {
-              const k = i + ":" + j;
-              if (line.kind === "meta")
-                return (
-                  <div className="r-meta" key={j}>
-                    {line.text}
-                  </div>
-                );
-              const range =
-                draft?.point.file === i &&
-                draft.point.delta === isDelta &&
-                j >= draft.point.row &&
-                j <= (draft.point.end ?? draft.point.row);
-              return (
-                <Fragment key={j}>
-                  <div
-                    className={"r-line " + line.kind + (range ? " focus" : "")}
-                  >
-                    <button
-                      disabled={!!past || locked}
-                      title="Comment on this line · Shift-click to extend"
-                      aria-label={
-                        "Comment on " +
-                        f.path +
-                        " " +
-                        (line.kind === "del" ? "old " : "") +
-                        "line " +
-                        (line.next ?? line.old)
-                      }
-                      onClick={(e) => comment(i, j, e.shiftKey)}
-                    >
-                      <span>{line.old}</span>
-                      <span>{line.next}</span>
-                      <Plus />
-                    </button>
-                    <code>
-                      {line.kind === "add"
-                        ? "+"
-                        : line.kind === "del"
-                          ? "-"
-                          : " "}
-                      {line.text}
-                    </code>
-                  </div>
-                  {grouped.get(k)?.map((th) => card(th))}
-                  {range && draft?.point.end === j && (
-                    <Editor
-                      button="Add comment"
-                      busy={locked}
-                      value={draft.text}
-                      set={(text) => edit({ ...draft, text })}
-                      cancel={() => edit(undefined)}
-                      submit={() =>
-                        send({
-                          type: "comment",
-                          point: draft.point,
-                          text: draft.text,
-                        })
-                      }
-                    />
-                  )}
-                </Fragment>
-              );
-            })}
-          </details>
-        ))}
-      </div>
+      </Guide>
       <div className="r-foot i-line">
         {r.reviewing ? (
           <button onClick={() => perform({ type: "stop", id: t.id })}>

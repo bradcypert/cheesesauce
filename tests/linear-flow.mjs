@@ -156,6 +156,93 @@ export async function testLinear(app, win) {
     .waitFor();
   await click("Back to Home");
   await home.getByText("Fix the shortcut palette").click();
+  const initialWrites = await app.evaluate(() => globalThis.writes.length);
+  await dialog.getByRole("button", { name: "Review PR" }).click();
+  await click("Discussion 1");
+  await win.getByText("Does this handle whitespace?").waitFor();
+  await click("Hide panel");
+  await win.locator(".r-file").first().getByText("Whole file").click();
+  await win
+    .getByText(/Keyboard commands/)
+    .first()
+    .waitFor();
+  await click("Diff only");
+  await click("Find in diff");
+  await win.getByLabel("Search both sides of the diff").fill("trim()");
+  await win.getByText("1 match", { exact: true }).waitFor();
+  await win.keyboard.press("Enter");
+  await win.keyboard.press("Escape");
+  await click("Mark read");
+  await win.keyboard.press("j");
+  await click("Comment on src/palette.ts line 4");
+  await win
+    .getByLabel("Review feedback")
+    .fill("Does this account for a blank key?");
+  await win
+    .locator(".r-file")
+    .first()
+    .getByText("shortcut", { exact: true })
+    .click();
+  await click("Explore full source");
+  await dialog.getByText("Included files").click();
+  await dialog.getByText("src/commands.ts").waitFor();
+  if (process.env.CHEESESAUCE_LSP_DIR) {
+    await click("Enable local navigation");
+    await win
+      .getByText("src/commands.ts:2", { exact: true })
+      .first()
+      .click({ timeout: 30000 });
+    await win.locator(".g-excerpt").waitFor();
+    await win.screenshot({ path: "release/review-caller.png", scale: "css" });
+    await win.keyboard.press("Backspace");
+    await win.locator(".g-excerpt").waitFor({ state: "hidden" });
+  } else await click("Close panel");
+  await click("Close inspector");
+  assert.equal(
+    await win.getByLabel("Review feedback").inputValue(),
+    "Does this account for a blank key?",
+  );
+  await win.setViewportSize({ width: 800, height: 650 });
+  await click("Change navigator");
+  await win.getByRole("navigation", { name: "Changed files" }).waitFor();
+  await win.screenshot({ path: "release/review-narrow.png", scale: "css" });
+  await click("Hide changes");
+  await win.setViewportSize({ width: 1180, height: 792 });
+  await click("Private note");
+  await click("Save note");
+  await win.screenshot({ path: "release/review-pr.png", scale: "css" });
+  await click("Back to Home");
+  await home.getByText("Fix the shortcut palette").click();
+  await dialog.getByRole("button", { name: "Review PR" }).click();
+  await win.getByText("Does this account for a blank key?").waitFor();
+  await win.getByText("1 of 3 read").waitFor();
+  await app.evaluate(() => {
+    globalThis.largeReview = true;
+  });
+  await click("Refresh review");
+  await win.getByText("1 of 83 read").waitFor();
+  await win.getByText(/Earlier drafts are available/).waitFor();
+  assert.equal(await win.locator(".r-scroll .g-note").count(), 0);
+  await win
+    .locator(".g-review")
+    .getByRole("button", { name: "Drafts 1", exact: true })
+    .click();
+  await win.getByText("Does this account for a blank key?").waitFor();
+  await click("Hide panel");
+  await click("Find in diff");
+  await win.getByLabel("Search both sides of the diff").fill("item79");
+  await win.keyboard.press("Enter");
+  await win.locator(".r-file").getByText("item79", { exact: true }).waitFor();
+  await win.keyboard.press("Escape");
+  await app.evaluate(() => {
+    globalThis.largeReview = false;
+  });
+  assert.equal(
+    await app.evaluate(() => globalThis.writes.length),
+    initialWrites,
+  );
+  await click("Back to Home");
+  await home.getByText("Fix the shortcut palette").click();
   await click("Mark seen locally");
   await click("Close preview");
   await home.getByLabel("Filter work").fill("ENG-42");

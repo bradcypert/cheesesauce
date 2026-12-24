@@ -3,7 +3,8 @@ import { reviewKey } from "./workspace/model";
 import { PhoneControl } from "./phone/view";
 import { Home, Switcher, WorkspaceNav } from "./workspace/view";
 import { useWorkspace } from "./workspace/use-workspace";
-import type { View, Item } from "./workspace/model";
+import { PullReview } from "./reading/PullReview";
+import type { View, Item, Incoming } from "./workspace/model";
 import { useEffect, useRef, useState, useLayoutEffect, useMemo } from "react";
 import { createRoot } from "react-dom/client";
 import Markdown from "react-markdown";
@@ -102,6 +103,7 @@ function App() {
     provider?.models[0];
   const tasks = useTasks(active?.id);
   const task = tasks.task;
+  const [pull, setPull] = useState<Incoming>();
   const [home, setHome] = useState(false),
     [report, setReport] = useState(false);
   const owner = useMemo(
@@ -116,6 +118,7 @@ function App() {
     navigation = useRef(0);
   const follow = useRef(true);
   function showHome() {
+    setPull(undefined);
     navigation.current++;
     tasks.select("");
     activate(false);
@@ -138,6 +141,7 @@ function App() {
     const carry =
       !!active && !priorOwner.current.account && !book.getItem("view");
     priorOwner.current = owner;
+    setPull(undefined);
     request(undefined);
     mark(undefined);
     track([]);
@@ -221,6 +225,7 @@ function App() {
     history.current.scrollTop = y ?? history.current.scrollHeight;
   }, [book, restored, selected, home, issues, task?.id]);
   async function openItem(item: Item) {
+    setPull(undefined);
     ws.find(false);
     ws.warn("");
     ws.inspect(undefined);
@@ -457,6 +462,7 @@ function App() {
       el.scrollTop = el.scrollHeight;
   }, [selected, state]);
   function go(id?: string) {
+    setPull(undefined);
     if (busy) return;
     navigation.current++;
     returnHome.current = home;
@@ -493,6 +499,7 @@ function App() {
       if (e.key === "Escape") {
         if (settings) show(false);
         else if (task) leaveTask();
+        else if (pull && !issues) showHome();
         else if (returnHome.current) showHome();
         else if (issues) activate(false);
       }
@@ -1122,8 +1129,22 @@ function App() {
           </section>
         </div>
       </main>
-      {home && !task && (
+      {home && !task && pull && restored === book && (
+        <PullReview
+          owner={owner}
+          item={pull}
+          external={() => ws.props.external(pull)}
+          back={showHome}
+          capture={(text) => capture("create", undefined, text)}
+          toggle={() => toggle(!panel)}
+        />
+      )}
+      {home && !task && !pull && (
         <Home
+          review={(item) => {
+            ws.inspect(undefined);
+            setPull(item);
+          }}
           key={"home:" + JSON.stringify(owner)}
           {...ws.props}
           items={ws.items}

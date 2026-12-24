@@ -55,6 +55,12 @@ export async function mockGitHub(app) {
       assignees: i ? [] : [{ login: "sam" }],
       body: "### What happened\nAfter updating the desktop app, my previous sessions disappeared from the sidebar. The files are still on disk.\n\n### Steps to reproduce\n1. Start a conversation and close the app.\n2. Install an update and reopen it.\n3. Check the recent sessions list.",
     }));
+    const code = [
+      "// Keyboard commands\n\nexport function shortcut(key: string) {\n  return key.trim().toLowerCase()\n}\n",
+      "import { shortcut } from './palette'\nexport const open = shortcut('Open')\n",
+      "import { shortcut } from './palette'\ntest('trims spaces', () => expect(shortcut(' K ')).toBe('k'))\n",
+    ];
+    const files = ["src/palette.ts", "src/commands.ts", "src/palette.test.ts"];
     globalThis.writes = [];
     globalThis.reviewSearches = 0;
     cp.execFile = (bin, args, opts, callback) => {
@@ -116,12 +122,93 @@ export async function mockGitHub(app) {
             )
               data = {
                 state: "open",
-                user: { id: 99 },
-                head: { sha: "abcd" },
-                base: { repo: projects[1] },
+                number: id,
+                title: "Fix the shortcut palette",
+                body: "Normalize shortcuts before looking up the command.",
+                changed_files: globalThis.largeReview ? 82 : 2,
+                additions: 3,
+                deletions: 1,
+                user: { id: 99, login: "mia" },
+                head: {
+                  sha: (globalThis.largeReview ? "e" : "a").repeat(40),
+                  ref: "fix/shortcut-palette",
+                },
+                base: { repo: projects[1], sha: "b".repeat(40), ref: "main" },
                 requested_reviewers: id === 85 ? [] : [{ id: 35 }],
                 requested_teams: id === 85 ? [{ slug: "studio" }] : [],
                 html_url: "https://github.com/northstar/studio/pull/" + id,
+              };
+            else if (path.startsWith("repos/northstar/studio/compare/"))
+              data = { merge_base_commit: { sha: "c".repeat(40) } };
+            else if (path.endsWith("/pulls/86/files"))
+              data = [
+                {
+                  filename: files[0],
+                  patch:
+                    "@@ -3,3 +3,3 @@\n export function shortcut(key: string) {\n-  return key.toLowerCase()\n+  return key.trim().toLowerCase()\n }",
+                  additions: 1,
+                  deletions: 1,
+                  status: "modified",
+                },
+                {
+                  filename: files[2],
+                  patch:
+                    "@@ -0,0 +1,2 @@\n+" + code[2].trim().replace("\n", "\n+"),
+                  additions: 2,
+                  deletions: 0,
+                  status: "added",
+                },
+                ...(globalThis.largeReview
+                  ? Array.from({ length: 80 }, (_, i) => ({
+                      filename: "generated/file-" + i + ".ts",
+                      patch:
+                        "@@ -0,0 +1 @@\n+export const item" + i + " = true",
+                      additions: 1,
+                      deletions: 0,
+                      status: "added",
+                    }))
+                  : []),
+              ];
+            else if (path.endsWith("/check-runs"))
+              data = {
+                check_runs: [
+                  { name: "Desktop · Linux", conclusion: "success" },
+                ],
+              };
+            else if (
+              path.endsWith("/pulls/86/reviews") ||
+              path.endsWith("/pulls/86/comments")
+            )
+              data = [];
+            else if (path.endsWith("/studio/issues/86/comments"))
+              data = [
+                {
+                  user: { login: "sam" },
+                  body: "Does this handle whitespace?",
+                },
+              ];
+            else if (path.includes("/studio/git/commits/"))
+              data = {
+                sha: path.split("/").at(-1),
+                tree: { sha: "d".repeat(40) },
+              };
+            else if (path.includes("/studio/git/trees/"))
+              data = {
+                sha: "d".repeat(40),
+                tree: files.map((path, i) => ({
+                  path,
+                  sha: String(i + 1).repeat(40),
+                  size: Buffer.byteLength(code[i]),
+                  mode: "100644",
+                })),
+              };
+            else if (path.includes("/studio/git/blobs/"))
+              data = {
+                encoding: "base64",
+                sha: path.split("/").at(-1),
+                content: Buffer.from(code[Number(path.at(-1)) - 1]).toString(
+                  "base64",
+                ),
               };
             else if (path === "search/issues" && args[5].includes("assignee"))
               data = {

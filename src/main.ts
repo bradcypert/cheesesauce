@@ -9,6 +9,8 @@ import { PlanOffers } from "./phone/offers";
 import { PhoneServer } from "./phone/server";
 import path from "node:path";
 import { Deliveries } from "./delivery/service";
+import { Reading } from "./reading/service";
+import { GitHubReviews } from "./reading/github";
 import { Discovery } from "./workspace/discovery";
 import { GitHubHost } from "./delivery/github";
 import { Tasks } from "./tasks/service";
@@ -51,6 +53,7 @@ let phone: PhoneServer | undefined;
 let taskService: Tasks | undefined;
 let service: Sessions | undefined;
 let issueDesk: IssueDesk | undefined;
+let reader: Reading | undefined;
 let win: BrowserWindow | undefined;
 const index = path.join(__dirname, "index.html");
 function openWindow() {
@@ -76,8 +79,13 @@ function openWindow() {
     respond(false),
   );
   win.webContents.session.setPermissionCheckHandler(() => false);
-  win.webContents.on("render-process-gone", () => phone?.close());
+  win.webContents.on("did-start-navigation", () => reader?.close());
+  win.webContents.on("render-process-gone", () => {
+    reader?.close();
+    phone?.close();
+  });
   win.on("closed", () => {
+    reader?.close();
     phone?.close();
     win = undefined;
     service?.close();
@@ -134,17 +142,18 @@ async function start() {
     shell.openExternal(url),
   );
   let queued = false;
+  const isolated = new IsolatedChecks(
+    executable(vendor),
+    path.join(dir, "checks"),
+    app.isPackaged
+      ? path.join(process.resourcesPath, "windows-check.exe")
+      : undefined,
+  );
   const tasks: Tasks = new Tasks(
     taskStore,
     agents,
     path.join(dir, "worktrees"),
-    new IsolatedChecks(
-      executable(vendor),
-      path.join(dir, "checks"),
-      app.isPackaged
-        ? path.join(process.resourcesPath, "windows-check.exe")
-        : undefined,
-    ),
+    isolated,
     (scope, key) => desk.handle("detail", { key }, scope),
     () => {
       if (!queued) {
@@ -176,6 +185,29 @@ async function start() {
         a.info().id === o?.provider && (a.info().active ?? "") === o.account,
     );
   }
+  const reading = new Reading(
+    new Map([["github", new GitHubReviews()]]),
+    () => tasks.list(),
+    isolated,
+    path.join(dir, "reading"),
+    workspace,
+  );
+  reader = reading;
+  app.on("before-quit", () => reading.close());
+  ipcMain.handle("reading", async (e, owner, request) => {
+    trust(e);
+    try {
+      if (!authorized(owner)) throw Error("Account changed.");
+      const value = await reading.handle(owner, request);
+      if (!authorized(owner)) {
+        reading.close();
+        throw Error("Account changed.");
+      }
+      return { value };
+    } catch (error) {
+      return { error: describe(error) };
+    }
+  });
   ipcMain.on("workspace-read", (e, o) => {
     trust(e);
     e.returnValue = authorized(o) ? workspace.read(o) : {};

@@ -170,6 +170,7 @@ export function Home({
   seen,
   ack,
   external,
+  review,
   preview,
   close,
 }: Props & {
@@ -185,6 +186,7 @@ export function Home({
   seen: Record<string, string>;
   ack: (r: Incoming) => void;
   external: (r: Incoming) => void;
+  review: (r: Incoming) => void;
   preview?: Item;
   close: () => void;
 }) {
@@ -258,6 +260,12 @@ export function Home({
             <ChevronRight />
           </span>
         </button>
+        {i.source?.kind === "review" &&
+          i.source.scope?.provider === "github" && (
+            <button className="g-launch" onClick={() => review(i.source!)}>
+              Review PR
+            </button>
+          )}
         {[i.source, ...(i.linked ?? [])].map((r) =>
           r?.kind === "assignment" ? (
             <button
@@ -483,6 +491,15 @@ export function Home({
                       </p>
                     )}
                     <div className="i-line">
+                      {r.kind === "review" &&
+                        r.scope?.provider === "github" && (
+                          <button
+                            className="i-primary"
+                            onClick={() => review(r)}
+                          >
+                            Review PR
+                          </button>
+                        )}
                       {r.url && (
                         <button
                           className="i-primary"

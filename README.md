@@ -35,6 +35,31 @@ If a tracker rate-limits a refresh, Home keeps the pages it received and marks e
 
 The desktop reopens your last main view for the signed-in account. It remembers Home filters and pins, the current conversation, unsent messages, plan edits and revision-specific inline comment drafts. Attachments must be selected again. A changed revision keeps earlier comment text separate so you can check its placement. Restarting never reopens confirmation dialogs or resumes a command.
 
+## Review a teammate’s pull request
+
+On Home, choose **Review PR** on a GitHub request. You can read the PR without a checkout. Cheesesauce uses your GitHub CLI identity to fetch the comparison, check runs and discussion. It verifies the repository ID, account, base and head. Refresh the review if those change. Drafts and private notes stay on this desktop, grouped by account and pull request. Opening a review makes no agent request. Publishing a GitHub review is still to come.
+
+The same reader works for local task revisions and GitHub comparisons.
+
+- Switch between **Symbols** and **Files**. The outline estimates declarations from the patch and gives other edits a line number. Generated files and large comparisons collapse with a reason. **Whole file** fills gaps from the saved revision. The review never reads your current working files to fill gaps.
+- Press **J** for the next unread change, **C** to start a comment or **Ctrl/Cmd+F** to search both sides. Click a line number and Shift-click another to select a range. Marking something read is separate from approval.
+- Select a name to see text matches. Choose **Explore full source** to preview the files, revision side and installed server. After you confirm, use **D** for a definition, **R** for a reference, and **Backspace** to go back. Pin an excerpt to compare it with another. A matching test is a lead, not proof of coverage.
+
+### Optional local code navigation
+
+The desktop searches its executable path or an absolute directory set in `CHEESESAUCE_LSP_DIR`. Use a trusted installation outside the code under review. For Node-based servers this can be an npm prefix containing the packages in `node_modules`. You need Node on the desktop’s path. Cheesesauce never installs tools on demand.
+
+| Files | Local tools |
+| --- | --- |
+| TypeScript and JavaScript | `typescript-language-server` and `typescript` in the same npm prefix |
+| Python | `pyright` |
+| Go | `gopls` and the Go toolchain |
+| Rust | `rust-analyzer` |
+
+Each approved language and side runs offline against a temporary source copy. The reader uses simplified project settings, excluding project plugins, build scripts and dependency installation. Expect missing results for external packages, generated code, complex modules and aliases. The preview includes up to 80 remote or 300 local files, with 256 KB per file and 8 MB of text total. Inactive servers stop after two minutes. If a server or isolation is unavailable, use text matches. The diff reader caps each GitHub list at 1,000 entries and the patch at 8 MB. Check notices for missing coverage.
+
+Run `node --import tsx --test tests/language.integration.ts` after installing the tools and building the desktop. Set `TEST_LANGUAGE` to one language to check it separately. These tests require real servers. Regular tests use disposable Git repositories and simulated hosts.
+
 ## Manage GitHub and Linear issues
 
 Choose **Issues** in the sidebar. Use the project name at the top of the inbox to switch trackers, repositories or teams. You can also change the destination at the top of a new draft.
@@ -194,7 +219,9 @@ The [task service](src/tasks/service.ts) owns the approval boundary. [Agent requ
 
 ## Adding a code host
 
-Implement [CodeHost](src/delivery/host.ts) and connect it to the [delivery service](src/delivery/service.ts). The [GitHub adapter](src/delivery/github.ts) handles the remote branch, PR, CI, conversation, merge and release APIs independently of the issue tracker. [Delivery tests](tests/delivery.test.ts) simulate those APIs. The [task tests](tests/tasks.test.ts) also use real commits and pushes to disposable local bare repositories.
+For incoming reviews, implement [ReviewHost](src/reading/host.ts). Return a pinned comparison, verify access and supply snapshots for each side. The [shared reader](src/reading/Guide.tsx) works with local and hosted changes. Host authentication and paging live in the [GitHub review adapter](src/reading/github.ts).
+
+For delivery, implement [CodeHost](src/delivery/host.ts) and connect it to the [delivery service](src/delivery/service.ts). The [GitHub adapter](src/delivery/github.ts) handles the remote branch, PR, CI, conversation, merge and release APIs independently of the issue tracker. [Delivery tests](tests/delivery.test.ts) simulate those APIs. The [task tests](tests/tasks.test.ts) also use real commits and pushes to disposable local bare repositories.
 
 ## Adding an issue tracker
 
