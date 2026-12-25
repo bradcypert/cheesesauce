@@ -1,3 +1,6 @@
+import { Publication } from "./publication";
+import { RecentReviews } from "./recent";
+import type { PublishRequest } from "./types";
 import type { AgentProvider } from "../provider";
 import { ReviewWork } from "./work";
 import { randomUUID } from "node:crypto";
@@ -34,6 +37,8 @@ function local(t: Task, tree: string): Snapshot {
   };
 }
 type Open = {
+  publication?: Publication;
+  parent?: string;
   work: ReviewWork;
   owner: string;
   store: Audience;
@@ -84,6 +89,7 @@ function inspectText(active: Active, p: Position): Inspection {
   };
 }
 export class Reading {
+  readonly recent: RecentReviews;
   private open = new Map<string, Open>();
   private active = new Map<string, Active>();
   private preview?: Preview;
@@ -96,7 +102,10 @@ export class Reading {
     private book: ReturnType<typeof journal>,
     private discover = serverFor,
     private agents: AgentProvider[] = [],
-  ) {}
+    private authorized: (owner: Audience) => boolean = () => true,
+  ) {
+    this.recent = new RecentReviews(book, hosts);
+  }
   close(key = "") {
     if (this.lookup?.key.startsWith(key)) this.lookup.controller.abort();
     if (this.preview?.key.startsWith(key)) this.preview = undefined;
@@ -106,7 +115,10 @@ export class Reading {
         this.active.delete(id);
       }
     if (!key) {
-      for (const review of this.open.values()) review.work.close();
+      for (const review of this.open.values()) {
+        review.work.close();
+        review.publication?.close();
+      }
       this.open.clear();
     }
   }
@@ -129,8 +141,13 @@ export class Reading {
         ]),
       };
       if (this.open.size >= 6) throw Error("Close other reviews and retry.");
+      this.recent.remember(owner, data);
+      const publication = new Publication(this.book, store, host, data, () =>
+        this.authorized(owner),
+      );
       const comparison = host.sources(data);
       this.open.set(ticket, {
+        publication,
         work: new ReviewWork(
           data,
           comparison,
@@ -150,6 +167,7 @@ export class Reading {
         launch: {
           source: { kind: "pull", ticket },
           pull: data,
+          publication: publication.status(),
           memory: this.book.read(store),
         },
       };
@@ -170,6 +188,49 @@ export class Reading {
     if (s.kind === "pull") {
       const open = this.open.get(s.ticket);
       if (!open || open.owner !== actor) throw Error("Reopen this review.");
+      if (req.type === "sinceReview") {
+        const last = open.publication?.status().baseline;
+        if (!last || !open.host.publication || this.open.size >= 6)
+          throw Error("No earlier review available.");
+        const data = await open.host.publication.since(open.data, last.head);
+        if (!this.open.has(s.ticket)) throw Error("Review closed.");
+        const ticket = randomUUID();
+        this.open.set(ticket, {
+          ...open,
+          publication: undefined,
+          parent: s.ticket,
+          data,
+          comparison: open.host.sources(data),
+        });
+        return {
+          launch: { pull: data, source: { kind: "pull", ticket }, memory: {} },
+        };
+      }
+      if (
+        [
+          "previewReview",
+          "submitReview",
+          "cancelReview",
+          "recoverReview",
+          "visitReview",
+          "markReviewed",
+        ].includes(req.type)
+      ) {
+        if (!open.publication)
+          throw Error("Return to the full comparison to submit.");
+        return open.publication.handle(req as PublishRequest);
+      }
+      if (
+        open.parent &&
+        [
+          "prepareQuestion",
+          "prepareChecks",
+          "confirmWork",
+          "stopWork",
+          "save",
+        ].includes(req.type)
+      )
+        throw Error("This comparison is read-only.");
       if (
         req.type === "prepareChecks" ||
         req.type === "prepareQuestion" ||
@@ -182,7 +243,15 @@ export class Reading {
         return {};
       }
       if (req.type === "close") {
-        open.work.close();
+        open.publication?.close();
+        if (!open.parent) open.work.close();
+        for (const [id, v] of this.open)
+          if (v.parent === s.ticket) {
+            this.open.delete(id);
+            this.close(
+              JSON.stringify([actor, { kind: "pull", ticket: id }]) + "/",
+            );
+          }
         this.open.delete(s.ticket);
         this.close(key);
         return {};

@@ -138,6 +138,24 @@ export async function mockGitHub(app) {
                 requested_teams: id === 85 ? [{ slug: "studio" }] : [],
                 html_url: "https://github.com/northstar/studio/pull/" + id,
               };
+            else if (
+              path.startsWith(
+                "repos/northstar/studio/compare/" + "a".repeat(40) + "...",
+              )
+            )
+              data = {
+                merge_base_commit: { sha: "a".repeat(40) },
+                files: [
+                  {
+                    filename: "src/return.test.ts",
+                    status: "added",
+                    additions: 1,
+                    deletions: 0,
+                    patch:
+                      "@@ -0,0 +1 @@\n+test('handles blank shortcuts', run)",
+                  },
+                ],
+              };
             else if (path.startsWith("repos/northstar/studio/compare/"))
               data = { merge_base_commit: { sha: "c".repeat(40) } };
             else if (path.endsWith("/pulls/86/files"))
@@ -175,11 +193,31 @@ export async function mockGitHub(app) {
                   { name: "Desktop · Linux", conclusion: "success" },
                 ],
               };
-            else if (
-              path.endsWith("/pulls/86/reviews") ||
-              path.endsWith("/pulls/86/comments")
-            )
-              data = [];
+            else if (path.endsWith("/pulls/86/reviews")) {
+              if (method === "POST") {
+                globalThis.publishedReview = {
+                  id: 808,
+                  user: { id: 35, login: "avery" },
+                  state: "CHANGES_REQUESTED",
+                  body: body.body,
+                  commit_id: body.commit_id,
+                  html_url:
+                    "https://github.com/northstar/studio/pull/86#pullrequestreview-808",
+                };
+                globalThis.postedLines = body.comments;
+                setTimeout(
+                  () =>
+                    callback(Error("Lost reply"), "", "connection interrupted"),
+                  10,
+                );
+                return;
+              }
+              data = globalThis.publishedReview
+                ? [globalThis.publishedReview]
+                : [];
+            } else if (path.endsWith("/reviews/808/comments"))
+              data = globalThis.postedLines;
+            else if (path.endsWith("/pulls/86/comments")) data = [];
             else if (path.endsWith("/studio/issues/86/comments"))
               data = [
                 {
@@ -375,7 +413,11 @@ export async function testIssues(app, win) {
   await click("Save draft");
   assert.equal((await writes()).length, 6);
   await testLinear(app, win);
-  assert.equal((await writes()).length, 6);
+  assert.equal((await writes()).length, 7);
+  assert.equal(
+    (await writes()).filter((x) => x.path.endsWith("/reviews")).length,
+    1,
+  );
   console.log(
     "Issue discovery, agent triage, selection capture, batched approval, comments and local drafts passed.",
   );

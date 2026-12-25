@@ -7,6 +7,7 @@ export type View = {
   kind: "session" | "task" | "issues" | "home";
   id?: string;
   report?: boolean;
+  pull?: import("../reading/types").PullKey;
 };
 export type Audience = { provider: string; account: string };
 export type Incoming = {
@@ -27,6 +28,7 @@ export type Incoming = {
   details?: string;
   reason?: string;
   urgent?: boolean;
+  resumed?: boolean;
   team?: boolean;
 };
 export type SourceResult = {
@@ -311,13 +313,16 @@ export function combine(
       priority: r.urgent ? 2 : 4,
       updated: r.updated,
       icon: draft ? "draft" : assignment ? "issue" : "pull",
-      group: draft
-        ? r.urgent
-          ? "Needs you"
-          : "Recent"
-        : active
-          ? "Incoming"
-          : "Recent",
+      group:
+        r.resumed && !r.urgent
+          ? "Recent"
+          : draft
+            ? r.urgent
+              ? "Needs you"
+              : "Recent"
+            : active
+              ? "Incoming"
+              : "Recent",
       reason:
         r.reason ??
         [

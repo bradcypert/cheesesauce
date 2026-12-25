@@ -264,10 +264,54 @@ export async function testLinear(app, win) {
     "Add a test for whitespace-only input.",
   );
   await suggested.fill("Could we cover whitespace here?");
-  await win
-    .locator(".g-review .r-editor")
-    .getByRole("button", { name: "Cancel", exact: true })
-    .click();
+  await click("Save draft");
+  await click("Finish review");
+  await dialog.getByText("Request changes", { exact: true }).click();
+  await dialog
+    .getByLabel("Summary (required)")
+    .fill("Please cover blank shortcuts.");
+  const choice = dialog.getByRole("checkbox");
+  assert.equal(await choice.count(), 1);
+  assert.equal(await choice.isChecked(), false);
+  await choice.check();
+  await click("Preview review");
+  await dialog
+    .getByText("Could we cover whitespace here?", { exact: true })
+    .waitFor();
+  assert.ok(
+    !(await dialog.innerText()).includes("Does this account for a blank key?"),
+  );
+  assert.equal(
+    await app.evaluate(() => globalThis.writes.length),
+    initialWrites,
+  );
+  await win.screenshot({ path: "release/pr-confirm.png", scale: "css" });
+  await click("Submit to GitHub");
+  await dialog.getByText(/hasn’t confirmed/).waitFor();
+  await win.reload();
+  await click("Check submission");
+  await dialog.getByRole("button", { name: "Check submission" }).click();
+  await dialog.getByText(/Submitted on/).waitFor();
+  const sent = await app.evaluate(() => globalThis.writes.at(-1));
+  assert.deepEqual(sent, {
+    path: "repos/northstar/studio/pulls/86/reviews",
+    method: "POST",
+    body: {
+      event: "REQUEST_CHANGES",
+      commit_id: "a".repeat(40),
+      body: "Please cover blank shortcuts.",
+      comments: [
+        {
+          path: "src/palette.ts",
+          line: 4,
+          side: "RIGHT",
+          body: "Could we cover whitespace here?",
+        },
+      ],
+    },
+  });
+  await click("Return to review");
+  await win.getByText("Does this account for a blank key?").waitFor();
   await suggested.waitFor({ state: "hidden" });
   await win.screenshot({ path: "release/review-pr.png", scale: "css" });
   await click("Back to Home");
@@ -279,6 +323,18 @@ export async function testLinear(app, win) {
     globalThis.largeReview = true;
   });
   await click("Refresh review");
+  await win.getByText("1 of 83 read").waitFor();
+  await click("Since my last review");
+  await win.getByText("src/return.test.ts", { exact: false }).first().waitFor();
+  await win
+    .getByText("Could we cover whitespace here?", { exact: true })
+    .waitFor();
+  await win.screenshot({ path: "release/pr-return.png", scale: "css" });
+  await win.reload();
+  await win
+    .getByText("Could we cover whitespace here?", { exact: true })
+    .waitFor();
+  await click("Full comparison");
   await win.getByText("1 of 83 read").waitFor();
   await click("Review history · 2");
   await dialog
@@ -297,7 +353,16 @@ export async function testLinear(app, win) {
     .getByRole("button", { name: "Drafts 1", exact: true })
     .click();
   await win.getByText("Does this account for a blank key?").waitFor();
-  await click("Hide panel");
+  await click("Review at new location");
+  assert.equal(
+    await win.getByLabel("Review feedback").inputValue(),
+    "Does this account for a blank key?",
+  );
+  await click("Save note");
+  await win
+    .locator(".r-scroll .g-note")
+    .getByText("Does this account for a blank key?")
+    .waitFor();
   await click("Find in diff");
   await win.getByLabel("Search both sides of the diff").fill("item79");
   await win.keyboard.press("Enter");
@@ -308,7 +373,7 @@ export async function testLinear(app, win) {
   });
   assert.equal(
     await app.evaluate(() => globalThis.writes.length),
-    initialWrites,
+    initialWrites + 1,
   );
   await click("Back to Home");
   await home.getByText("Fix the shortcut palette").click();

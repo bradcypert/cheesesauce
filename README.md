@@ -37,7 +37,7 @@ The desktop reopens your last main view for the signed-in account. It remembers 
 
 ## Review a teammate’s pull request
 
-On Home, choose **Review PR** on a GitHub request. You can read the PR without a checkout. Cheesesauce uses your GitHub CLI identity to fetch the comparison, check runs and discussion. It verifies the repository ID, account, base and head. Refresh the review if those change. Drafts and private notes stay on this desktop, grouped by account and pull request. Opening a review makes no agent request. Publishing a GitHub review is still to come.
+On Home, choose **Review PR** on a GitHub request. You can read the PR without a checkout. Cheesesauce uses your GitHub CLI identity to fetch the comparison, check runs and discussion. It verifies the repository ID, account, base and head. Refresh the review if those change. Drafts and private notes stay on this desktop, grouped by account and pull request. Opening a review makes no agent request.
 
 The same reader works for local task revisions and GitHub comparisons.
 
@@ -52,6 +52,16 @@ Choose **Review changes** for a broad pass or click a line number and choose **A
 Open **Review history** for earlier answers and local results. A finding with a verified citation can open the corresponding source. Findings on eligible lines can become editable private notes or comment drafts. You can also dismiss a finding or start an issue. A new comparison makes earlier findings historical.
 
 **Run checks** works independently. Enter up to six commands you trust. The preview lists the exact commands, head commit and available files. Filter by path to add or remove files, then update the preview. **Approve and run** makes a fresh offline copy of up to 120 eligible text files totaling at most 12 MB. This can execute the author’s code. Project dependencies are not installed. Commands share the copy and stop on the first failure. Only the last 16,000 characters of each command’s output are kept. Paste selected output into a question to share it. The desktop keeps up to six investigations and five check reports per review locally.
+
+### Submit a review and return after a push
+
+Choose **Finish review**, then **Comment**, **Approve** or **Request changes**. Write a summary and select up to 50 saved inline comments. The selection starts empty. Private notes, earlier drafts and unsaved edits stay out of the review. Choose **Preview review** to check your GitHub identity, PR, commit, decision and exact feedback. Only **Submit to GitHub** posts the review. An existing pending review on GitHub must be finished or discarded there first.
+
+Cheesesauce rechecks the comparison and line locations before posting. If the author pushes a change, refresh and preview again. A confirmed review links to GitHub and records the commit you reviewed. If GitHub’s response is lost, use **Check submission**. Cheesesauce looks for an exact match and blocks further submissions while the result is uncertain. It never resends automatically.
+
+To record a starting point without posting, choose **Mark reviewed locally**. Home rechecks up to 12 recently opened PRs and flags new commits, even after a review request disappears. **Since my last review** shows a read-only comparison from the last submitted or locally marked commit. Return to the full PR to draft and send feedback. If a force push breaks the comparison, use the full PR and inspect your earlier feedback there.
+
+Open **Drafts** to review the original quote for a moved comment. Inspect a suggested match or choose a new line, then edit and save before including it in a new review. Canceling keeps the original draft.
 
 ### Optional local code navigation
 

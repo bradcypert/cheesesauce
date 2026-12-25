@@ -2,7 +2,7 @@ import { githubApi, type Api } from "../issues/github";
 import { permitted } from "../tasks/git";
 import { parsePatch, type FileDiff } from "../review/diff";
 import type { ReviewHost, Snapshot } from "./host";
-import type { PullData, PullKey } from "./types";
+import type { PullData, PullKey, Outgoing, Receipt } from "./types";
 type Raw = {
   number: number;
   title: string;
@@ -59,12 +59,77 @@ function fileDiff(f: File): FileDiff {
           : "",
   };
 }
+type RemoteReview = {
+  id: number;
+  user: { id: number; login: string };
+  commit_id: string;
+  html_url: string;
+  state: string;
+  body?: string;
+  submitted_at?: string;
+};
+const events = {
+  comment: "COMMENT",
+  approve: "APPROVE",
+  changes: "REQUEST_CHANGES",
+};
+const states = {
+  comment: "COMMENTED",
+  approve: "APPROVED",
+  changes: "CHANGES_REQUESTED",
+};
+function inline({ point: p, text }: Outgoing["comments"][number]) {
+  const side = p.side === "old" ? "LEFT" : "RIGHT";
+  return {
+    path: p.path,
+    body: text,
+    line: p.last,
+    side,
+    ...(p.last > p.line ? { start_line: p.line, start_side: side } : {}),
+  };
+}
+function receipt(
+  k: PullKey,
+  review: Outgoing,
+  r: RemoteReview,
+): Receipt | undefined {
+  if (
+    !Number.isSafeInteger(r?.id) ||
+    r.id < 1 ||
+    !r.user?.login ||
+    String(r.user.id) !== k.account ||
+    r.commit_id !== review.head ||
+    r.state !== states[review.verdict] ||
+    (r.body ?? "").replaceAll("\r\n", "\n") !== review.summary ||
+    r.html_url?.toLowerCase() !==
+      (
+        "https://github.com/" +
+        k.repository +
+        "/pull/" +
+        k.number +
+        "#pullrequestreview-" +
+        r.id
+      ).toLowerCase()
+  )
+    return;
+  return {
+    id: r.id,
+    head: review.head,
+    verdict: review.verdict,
+    login: r.user.login,
+    url: r.html_url,
+    at: Date.parse(r.submitted_at ?? "") || Date.now(),
+  };
+}
 export class GitHubReviews implements ReviewHost {
+  get publication() {
+    return this;
+  }
   constructor(private api: Api = githubApi) {}
   private async current(k: PullKey) {
     const repo = root(k);
     const [actor, p] = await Promise.all([
-      this.api("user") as Promise<{ id: number }>,
+      this.api("user") as Promise<{ id: number; login: string }>,
       this.api(repo + "/pulls/" + k.number) as Promise<Raw>,
     ]);
     if (
@@ -82,7 +147,123 @@ export class GitHubReviews implements ReviewHost {
       throw Error(
         "This pull request has closed. Open it on GitHub for the final review.",
       );
-    return p;
+    return { ...p, login: actor.login };
+  }
+  async status(k: PullKey) {
+    const p = await this.current(k);
+    return {
+      head: p.head.sha,
+      base: p.base.sha,
+      title: p.title,
+      login: p.login,
+    };
+  }
+  private async pages<T>(url: string) {
+    const all: T[] = [];
+    for (let page = 1; page <= 10; page++) {
+      const rows = await this.api(url + "?per_page=100&page=" + page);
+      if (!Array.isArray(rows)) throw Error("Could not verify GitHub reviews.");
+      all.push(...rows);
+      if (rows.length < 100) return all;
+    }
+    throw Error("Too many reviews to verify safely. Review on GitHub.");
+  }
+  private reviews(k: PullKey) {
+    return root(k) + "/pulls/" + k.number + "/reviews";
+  }
+  async inspect(data: PullData) {
+    const reviews = await this.pages<RemoteReview>(this.reviews(data.key));
+    const p = await this.current(data.key);
+    if (p.head.sha !== data.head || p.base.sha !== data.base || !p.login)
+      throw Error(
+        "The account or comparison changed. Refresh before submitting.",
+      );
+    if (p.login.toLowerCase() === p.user.login.toLowerCase())
+      throw Error("Use GitHub to review your own pull request.");
+    const own = reviews.filter((r) => String(r.user?.id) === data.key.account);
+    if (own.some((r) => r.state === "PENDING"))
+      throw Error(
+        "You have a pending review on GitHub. Finish or discard it there first. Your desktop drafts are safe.",
+      );
+    return { login: p.login, existing: own.map((r) => r.id) };
+  }
+  async publish(data: PullData, review: Outgoing, login: string) {
+    const r = (await this.api(this.reviews(data.key), "POST", {
+      commit_id: review.head,
+      event: events[review.verdict],
+      ...(review.summary ? { body: review.summary } : {}),
+      ...(review.comments.length
+        ? { comments: review.comments.map(inline) }
+        : {}),
+    })) as RemoteReview;
+    const result = receipt(data.key, review, r);
+    if (!result || result.login !== login)
+      throw Error("Unexpected review response.");
+    return result;
+  }
+  async recover(k: PullKey, review: Outgoing, existing: number[]) {
+    await this.current(k);
+    const url = this.reviews(k);
+    const rows = await this.pages<RemoteReview>(url);
+    const hits = rows.filter(
+      (r) => !existing.includes(r.id) && receipt(k, review, r),
+    );
+    if (hits.length !== 1) return;
+    const r = hits[0];
+    type Comment = {
+      body: string;
+      path: string;
+      line?: number;
+      original_line?: number;
+      side: string;
+      start_line?: number;
+      original_start_line?: number;
+      start_side?: string;
+    };
+    const remote = await this.pages<Comment>(url + "/" + r.id + "/comments");
+    if (remote.length !== review.comments.length) return;
+    for (const comment of review.comments) {
+      const expected = inline(comment);
+      const i = remote.findIndex(
+        (c) =>
+          c.path === expected.path &&
+          c.side === expected.side &&
+          (c.original_line ?? c.line) === expected.line &&
+          (c.original_start_line ?? c.start_line ?? undefined) ===
+            expected.start_line &&
+          (!expected.start_line || c.start_side === expected.start_side) &&
+          c.body.replaceAll("\r\n", "\n") === expected.body,
+      );
+      if (i === -1) return;
+      remote.splice(i, 1);
+    }
+    await this.current(k);
+    return receipt(k, review, r);
+  }
+  async since(data: PullData, previous: string) {
+    if (!sha(previous) || previous === data.head)
+      throw Error("No newer commit to compare.");
+    await this.verify(data);
+    const diff = (await this.api(
+      root(data.key) +
+        "/compare/" +
+        previous +
+        "..." +
+        data.head +
+        "?per_page=1",
+    )) as { merge_base_commit?: { sha: string }; files?: File[] };
+    if (diff.merge_base_commit?.sha !== previous || !Array.isArray(diff.files))
+      throw Error(
+        "History has diverged or the reviewed commit is unavailable. Use the full comparison. Earlier feedback is preserved.",
+      );
+    const warnings: string[] = [];
+    if (diff.files.length >= 300)
+      warnings.push("GitHub may have limited this comparison to 300 files.");
+    const files = diff.files.map(fileDiff);
+    if (files.some((f) => f.note))
+      warnings.push("Some patches are incomplete. Check the file notices.");
+    await this.verify(data);
+    return { ...data, mergeBase: previous, files, warnings };
   }
   async verify(data: PullData) {
     const latest = await this.current(data.key);

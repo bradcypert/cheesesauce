@@ -1,11 +1,26 @@
-import type { PullKey, PullData } from "./types";
+import type { PullKey, PullData, Outgoing, Receipt } from "./types";
 export interface Snapshot {
   list(): Promise<{ paths: string[]; limited: boolean }>;
   read(path: string): Promise<string>;
 }
 export type Comparison = { old: Snapshot; next: Snapshot };
 export interface ReviewHost {
+  readonly publication?: ReviewPublisher;
   open(key: PullKey): Promise<PullData>;
   verify(data: PullData): Promise<void>;
   sources(data: PullData): Comparison;
+}
+
+export interface ReviewPublisher {
+  inspect(data: PullData): Promise<{ login: string; existing: number[] }>;
+  publish(data: PullData, review: Outgoing, login: string): Promise<Receipt>;
+  recover(
+    key: PullKey,
+    review: Outgoing,
+    existing: number[],
+  ): Promise<Receipt | undefined>;
+  since(data: PullData, previous: string): Promise<PullData>;
+  status(
+    key: PullKey,
+  ): Promise<{ title: string; head: string; base: string; login: string }>;
 }

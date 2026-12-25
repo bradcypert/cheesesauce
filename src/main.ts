@@ -193,6 +193,7 @@ async function start() {
     workspace,
     undefined,
     agents,
+    authorized,
   );
   reader = reading;
   app.on("before-quit", () => reading.close());
@@ -204,6 +205,15 @@ async function start() {
       if (!authorized(owner)) {
         reading.close();
         throw Error("Account changed.");
+      }
+      if (value.link) {
+        if (
+          !/^https:\/\/github\.com\/[\w-]+\/[\w.-]+\/pull\/[1-9]\d*(?:#pullrequestreview-[1-9]\d*)?$/.test(
+            value.link,
+          )
+        )
+          throw Error("Invalid review link.");
+        await shell.openExternal(value.link);
       }
       return { value };
     } catch (error) {
@@ -225,12 +235,13 @@ async function start() {
       force === true,
       includeTeams === true,
     );
-    return authorized(o) ? result : [];
+    const resumed = await reading.recent.revisit(o, result);
+    return authorized(o) ? resumed : [];
   });
   ipcMain.handle("workspace-open", async (e, o, id) => {
     trust(e);
     if (!authorized(o)) throw Error("Account changed");
-    const url = await discovery.url(id);
+    const url = (await reading.recent.link(o, id)) ?? (await discovery.url(id));
     if (authorized(o)) await shell.openExternal(url);
   });
   phone = new PhoneServer(

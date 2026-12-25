@@ -4,7 +4,8 @@ import { PhoneControl } from "./phone/view";
 import { Home, Switcher, WorkspaceNav } from "./workspace/view";
 import { useWorkspace } from "./workspace/use-workspace";
 import { PullReview } from "./reading/PullReview";
-import type { View, Item, Incoming } from "./workspace/model";
+import type { PullKey } from "./reading/types";
+import type { View, Item } from "./workspace/model";
 import { useEffect, useRef, useState, useLayoutEffect, useMemo } from "react";
 import { createRoot } from "react-dom/client";
 import Markdown from "react-markdown";
@@ -103,14 +104,14 @@ function App() {
     provider?.models[0];
   const tasks = useTasks(active?.id);
   const task = tasks.task;
-  const [pull, setPull] = useState<Incoming>();
+  const [pull, setPull] = useState<PullKey>();
   const [home, setHome] = useState(false),
     [report, setReport] = useState(false);
   const owner = useMemo(
     () => ({ provider: provider?.id ?? "", account: active?.id ?? "" }),
     [provider?.id, active?.id],
   );
-  const ws = useWorkspace(owner, home, state, tasks.list);
+  const ws = useWorkspace(owner, home && !pull, state, tasks.list);
   const { book } = ws;
   const priorOwner = useRef(owner);
   const [restored, restore] = useState<typeof book>();
@@ -162,6 +163,7 @@ function App() {
     select(id);
     if (!carry) write(book.get("compose:" + (id ?? ""), ""));
     setHome(view.kind === "home");
+    if (view.kind === "home") setPull(view.pull);
     activate(view.kind === "issues");
     tasks.select(view.kind === "task" ? (view.id ?? "") : "");
     restore(book);
@@ -187,7 +189,7 @@ function App() {
     const view: View = task
       ? { kind: "task", id: task.id }
       : home
-        ? { kind: "home" }
+        ? { kind: "home", pull }
         : issues
           ? { kind: "issues" }
           : { kind: "session", id: selected };
@@ -200,6 +202,7 @@ function App() {
     tasks.ready,
     tasks.id,
     task?.id,
+    pull,
     home,
     issues,
     selected,
@@ -1138,7 +1141,7 @@ function App() {
           }
           owner={owner}
           item={pull}
-          external={() => ws.props.external(pull)}
+
           back={showHome}
           capture={(text) => capture("create", undefined, text)}
           toggle={() => toggle(!panel)}
@@ -1148,7 +1151,14 @@ function App() {
         <Home
           review={(item) => {
             ws.inspect(undefined);
-            setPull(item);
+            if (item.scope)
+              setPull({
+                host: item.scope.provider,
+                account: item.account,
+                repository: item.scope.project.name,
+                repositoryId: item.scope.project.id,
+                number: Number(item.display.split("#").at(-1)),
+              });
           }}
           key={"home:" + JSON.stringify(owner)}
           {...ws.props}

@@ -44,6 +44,7 @@ export type PullData = {
   checks: { name: string; status: string }[];
 };
 export type Launch = {
+  publication?: PublicationState;
   source: Source;
   pull: PullData;
   memory: Record<string, string>;
@@ -114,6 +115,7 @@ export type WorkRequest = (
   | { type: "stopWork" }
 ) & { source: Source };
 export type Request =
+  | PublishRequest
   | WorkRequest
   | { type: "open"; key: PullKey }
   | { type: "save"; source: Source; key: string; value: string | null }
@@ -123,6 +125,9 @@ export type Request =
   | { type: "enable"; source: Source; token: string }
   | { type: "cancel"; source: Source };
 export type Response = {
+  submission?: SubmissionPreview;
+  publication?: PublicationState;
+  link?: string;
   plan?: WorkPlan;
   result?: Investigation;
   report?: CheckReport;
@@ -136,3 +141,51 @@ export type ReadingBridge = (
   owner: Audience,
   request: Request,
 ) => Promise<Response>;
+
+export type ReviewDraft = {
+  id: string;
+  version: string;
+  point: import("../review/diff").Anchor;
+  text: string;
+  private: boolean;
+  original?: { version: string; point: import("../review/diff").Anchor };
+};
+export type Verdict = "comment" | "approve" | "changes";
+export const verdicts = {
+  comment: "Comment",
+  approve: "Approve",
+  changes: "Request changes",
+} as const;
+export type Outgoing = {
+  head: string;
+  verdict: Verdict;
+  summary: string;
+  comments: { id: string; text: string; point: ReviewDraft["point"] }[];
+};
+export type SubmissionPreview = Outgoing & { login: string; token: string };
+export const outcomes = {
+  comment: "Commented",
+  approve: "Approved",
+  changes: "Changes requested",
+} as const;
+export type Receipt = {
+  feedback?: Pick<Outgoing, "summary" | "comments">;
+  id: number;
+  head: string;
+  verdict: Verdict;
+  login: string;
+  url: string;
+  at: number;
+};
+export type PublicationState = {
+  pending?: { head: string; verdict: Verdict; login: string };
+  receipt?: Receipt;
+  baseline?: { head: string; base: string };
+  changed?: boolean;
+};
+export type PublishRequest = (
+  | { type: "previewReview"; verdict: Verdict; summary: string; ids: string[] }
+  | { type: "submitReview"; token: string }
+  | { type: "cancelReview" | "recoverReview" | "markReviewed" | "sinceReview" }
+  | { type: "visitReview"; receipt: boolean }
+) & { source: Source };

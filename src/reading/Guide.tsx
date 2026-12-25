@@ -108,9 +108,17 @@ export function Guide({
       {},
     ),
     [loading, load] = useState<number>();
+  const expansionKey = progress + ":expanded:" + version;
   const [expanded, change] = useState<Set<number>>(
-    () => new Set(point ? [point.file] : []),
+    () =>
+      new Set([
+        ...book.get<number[]>(expansionKey, []),
+        ...(point ? [point.file] : []),
+      ]),
   );
+  useEffect(() => {
+    if (source.kind === "pull") book.put(expansionKey, [...expanded]);
+  }, [expanded, expansionKey]);
   const container = useRef<HTMLDivElement>(null);
   const priorScroll = useRef(0);
   function inspect(s: Selection) {
@@ -414,7 +422,7 @@ export function Guide({
               </div>
             ))}
             <small>
-              J next unread · C comment
+              J next unread{!locked && " · C comment"}
               <br />
               Select a name to inspect it.
             </small>
@@ -526,7 +534,11 @@ export function Guide({
                         >
                           <button
                             disabled={locked || j === undefined}
-                            title="Comment on this line · Shift-click to extend"
+                            title={
+                              locked
+                                ? undefined
+                                : "Comment on this line · Shift-click to extend"
+                            }
                             aria-label={
                               "Comment on " +
                               f.path +

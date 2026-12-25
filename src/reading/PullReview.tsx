@@ -9,31 +9,25 @@ import {
   X,
 } from "lucide-react";
 import { makeMemory, type Memory } from "../workspace/memory";
-import type { Audience, Incoming } from "../workspace/model";
+import type { Audience } from "../workspace/model";
 import { message, Note } from "../issues/components";
-import { anchor, label, type Anchor } from "../review/diff";
+import { anchor, label, locate, type Anchor } from "../review/diff";
 import { Editor } from "../review/thread";
 import { useReviewActions } from "./Actions";
 import { Guide } from "./Guide";
-import type { Launch } from "./types";
+import { SubmitReview } from "./SubmitReview";
+import { outcomes } from "./types";
+import type { Launch, PullKey, ReviewDraft as Draft } from "./types";
 type Props = {
   owner: Audience;
   agent?: { name: string; model: string };
-  item: Incoming;
+  item: PullKey;
   back: () => void;
   toggle: () => void;
-  external: () => void;
   capture: (text: string) => void;
 };
-type Draft = {
-  id: string;
-  version: string;
-  point: Anchor;
-  text: string;
-  private: boolean;
-};
 export function PullReview(props: Props) {
-  const { owner, item, back, toggle, external } = props;
+  const { owner, item, back, toggle } = props;
   const [review, set] = useState<{ launch: Launch; book: Memory }>(),
     [error, warn] = useState(""),
     [round, refresh] = useState(0),
@@ -51,20 +45,14 @@ export function PullReview(props: Props) {
         warn(message(e));
       }
     }
-    const project = item.scope!.project;
+
     check(false);
     set(undefined);
     warn("");
     void window.desktop
       .reading(owner, {
         type: "open",
-        key: {
-          host: item.scope!.provider,
-          account: item.account,
-          repositoryId: project.id,
-          repository: project.name,
-          number: Number(item.display.split("#").at(-1)),
-        },
+        key: item,
       })
       .then(({ launch }) => {
         if (!launch) throw Error("Review unavailable.");
@@ -116,13 +104,25 @@ export function PullReview(props: Props) {
           Home
         </button>
         <strong>
-          {item.project} <span>{item.display}</span>
+          {review?.launch.pull.key.repository} <span>PR #{item.number}</span>
         </strong>
         <div className="spacer" />
         <button onClick={() => refresh(round + 1)} aria-label="Refresh review">
           <RefreshCw />
         </button>
-        <button onClick={external}>
+        <button
+          disabled={!review}
+          onClick={() =>
+            review &&
+            void window.desktop
+              .reading(owner, {
+                type: "visitReview",
+                source: review.launch.source,
+                receipt: false,
+              })
+              .catch((e) => warn(message(e)))
+          }
+        >
           <ExternalLink />
           Open in GitHub
         </button>
@@ -133,7 +133,12 @@ export function PullReview(props: Props) {
           desktop.
         </Note>
       ) : review ? (
-        <Workspace {...props} {...review} />
+        <Workspace
+          key={round}
+          {...props}
+          {...review}
+          reload={() => refresh((n) => n + 1)}
+        />
       ) : (
         <p className="g-loading">Loading comparison and discussion…</p>
       )}
@@ -147,7 +152,8 @@ function Workspace({
   capture,
   launch,
   book,
-}: Props & { launch: Launch; book: Memory }) {
+  reload,
+}: Props & { launch: Launch; book: Memory; reload: () => void }) {
   const { pull, source } = launch;
   const version = [pull.base, pull.mergeBase, pull.head].join("/");
   const body = useRef<HTMLDivElement>(null);
@@ -157,8 +163,47 @@ function Workspace({
       book.get("writing", undefined),
     ),
     [error, warn] = useState("");
+  const [finish, submit] = useState(false),
+    [delta, compare] = useState<Launch>(),
+    [loading, wait] = useState(false);
+  const [moving, move] = useState<Draft>();
+  const { baseline, pending, receipt } = launch.publication ?? {};
+  const newer = baseline && baseline.head !== pull.head;
+  useEffect(
+    () => () => {
+      if (delta)
+        void window.desktop
+          .reading(owner, { source: delta.source, type: "close" })
+          .catch(() => {});
+    },
+    [delta],
+  );
+  const comparisonKey = baseline?.head + "/" + version;
+  useEffect(() => {
+    if (newer && book.getItem("comparison") === comparisonKey) void since();
+  }, [comparisonKey]);
+  async function since() {
+    wait(true);
+    warn("");
+    try {
+      const result = await window.desktop.reading(owner, {
+        source,
+        type: "sinceReview",
+      });
+      compare(result.launch);
+      book.setItem("comparison", comparisonKey);
+      open(undefined);
+    } catch (e) {
+      warn(message(e));
+    } finally {
+      wait(false);
+    }
+  }
   const active = draft?.version === version ? draft : undefined;
-  const earlier = draft && !active ? [draft, ...notes] : notes;
+  const earlier =
+    draft && !active
+      ? [draft, ...notes.filter((n) => n.id !== draft.id)]
+      : notes;
   function change(d?: Draft) {
     edit(d);
     book.put("writing", d);
@@ -173,7 +218,39 @@ function Workspace({
     book.put("notes", rows);
     return true;
   }
+  function attach(n: Draft, point: Anchor) {
+    if (draft && draft !== n) {
+      warn("Finish your open draft first.");
+      return;
+    }
+    // Leave the original in storage until the reviewer explicitly saves the replacement.
+    if (n === draft && !update([...notes.filter((x) => x.id !== n.id), n]))
+      return;
+    change({
+      ...n,
+      version,
+      point,
+      original: n.original ?? { version: n.version, point: n.point },
+    });
+    open(undefined);
+    move(undefined);
+    const file = document.getElementById(
+      "file-" + point.file,
+    ) as HTMLDetailsElement | null;
+    if (file) file.open = true;
+    requestAnimationFrame(() =>
+      document.querySelector(".r-editor")?.scrollIntoView({ block: "center" }),
+    );
+  }
   function comment(file: number, row: number, extend: boolean) {
+    if (moving) {
+      try {
+        attach(moving, anchor(pull.files, { file, row }, 1));
+      } catch (e) {
+        warn(message(e));
+      }
+      return;
+    }
     if (draft && !active) {
       open("Drafts");
       warn(
@@ -199,6 +276,7 @@ function Workspace({
         version,
         text: active?.text ?? "",
         private: active?.private ?? false,
+        original: active?.original,
       });
     } catch (e) {
       warn(message(e));
@@ -239,6 +317,16 @@ function Workspace({
   });
   function card(n: Draft) {
     const old = n.version !== version;
+    const match = old ? locate(pull.files, n.point, 2) : undefined;
+    let suggested: Anchor | undefined;
+    if (match)
+      try {
+        const next = anchor(pull.files, match, 1);
+        if (next.side === n.point.side && next.quote === n.point.quote)
+          suggested = next;
+      } catch {
+        /* Ask for a new line when a range no longer fits. */
+      }
     return (
       <div key={n.id} className="r-thread g-note">
         <strong>
@@ -250,7 +338,46 @@ function Workspace({
               Earlier comparison · {n.version.split("/").at(-1)?.slice(0, 8)}
             </p>
             <pre>{n.point.quote}</pre>
+            {suggested ? (
+              <>
+                <small>Possible match · {label(suggested)}</small>
+                <pre>
+                  {[suggested.before, suggested.quote, suggested.after].join(
+                    "\n",
+                  )}
+                </pre>
+                <button
+                  disabled={!!draft && draft !== n}
+                  onClick={() => attach(n, suggested!)}
+                >
+                  Review at new location
+                </button>
+              </>
+            ) : (
+              <p>
+                No reliable match. Choose a new line or keep this earlier draft.
+              </p>
+            )}
+            <button
+              disabled={!!draft && draft !== n}
+              onClick={() => {
+                move(n);
+                open(undefined);
+                warn("");
+              }}
+            >
+              Choose another line
+            </button>
           </>
+        )}
+        {n.original && (
+          <details>
+            <summary>
+              Original location · {label(n.original.point)} ·{" "}
+              {n.original.version.split("/").at(-1)?.slice(0, 8)}
+            </summary>
+            <pre>{n.original.point.quote}</pre>
+          </details>
         )}
         <p>{n.text}</p>
         <div className="i-line">
@@ -366,9 +493,75 @@ function Workspace({
             <GitPullRequest />
             {pull.title}
           </h2>
-          {actions.controls}
+          <div className="i-line">
+            {!delta && actions.controls}
+            {!delta && (
+              <button className="i-primary" onClick={() => submit(true)}>
+                {pending ? "Check submission" : "Finish review"}
+              </button>
+            )}
+          </div>
         </div>
         {actions.modal}
+        {finish && (
+          <SubmitReview
+            {...{ owner, launch, notes, book, reload }}
+            editing={draft}
+            close={() => submit(false)}
+          />
+        )}
+        {(baseline || pending) && (
+          <div className="i-line g-baseline">
+            {pending ? (
+              <span>Submission unconfirmed · {pending.head.slice(0, 8)}</span>
+            ) : (
+              baseline && (
+                <span>
+                  {newer
+                    ? "New commits since "
+                    : baseline.base !== pull.base
+                      ? "Base changed since "
+                      : "Reviewed "}
+                  {baseline.head.slice(0, 8)}
+                </span>
+              )
+            )}
+            {receipt && (
+              <button
+                onClick={() =>
+                  void window.desktop
+                    .reading(owner, {
+                      source,
+                      type: "visitReview",
+                      receipt: true,
+                    })
+                    .catch((e) => warn(message(e)))
+                }
+              >
+                {outcomes[receipt.verdict]} · View on GitHub <ExternalLink />
+              </button>
+            )}
+            <div className="spacer" />
+            {newer && (
+              <button
+                className="g-switch"
+                disabled={loading}
+                onClick={() => {
+                  if (delta) {
+                    book.removeItem("comparison");
+                    compare(undefined);
+                  } else void since();
+                }}
+              >
+                {loading
+                  ? "Comparing…"
+                  : delta
+                    ? "Full comparison"
+                    : "Since my last review"}
+              </button>
+            )}
+          </div>
+        )}
         <div className="i-line">
           <span>@{pull.author}</span>
           <code title={pull.branch + " → " + pull.target}>
@@ -376,93 +569,144 @@ function Workspace({
           </code>
           <code title={pull.head}>{pull.head.slice(0, 8)}</code>
           <div className="spacer" />
-          {(["Discussion", "Checks", "Drafts"] as const).map((name) => (
-            <button
-              key={name}
-              className={panel === name ? "chosen" : ""}
-              onClick={() => open(name === panel ? undefined : name)}
-            >
-              {name === "Discussion" && <MessageSquare />}
-              {name} {summary[name]}
-            </button>
-          ))}
+          {!delta &&
+            (["Discussion", "Checks", "Drafts"] as const).map((name) => (
+              <button
+                key={name}
+                className={panel === name ? "chosen" : ""}
+                onClick={() => open(name === panel ? undefined : name)}
+              >
+                {name === "Discussion" && <MessageSquare />}
+                {name} {summary[name]}
+              </button>
+            ))}
         </div>
       </div>
       {error && <Note clear={() => warn("")}>{error}</Note>}
-      <Guide
-        {...{ owner, source, book, body, version, comment }}
-        include={(ref) => actions.ask(active?.point, ref)}
-        progress="read"
-        files={pull.files}
-        panel={pane}
-        point={active?.point}
-        after={(file, row, range) => (
-          <>
-            {notes
-              .filter(
-                (n) =>
-                  n.id !== active?.id &&
-                  n.version === version &&
-                  n.point.file === file &&
-                  n.point.end === row,
-              )
-              .map(card)}
-            {range && active && active.point.end === row && (
-              <>
-                <div className="i-line g-kind">
-                  <button
-                    aria-pressed={!active.private}
-                    onClick={() => change({ ...active, private: false })}
-                  >
-                    Comment draft
-                  </button>
-                  <button
-                    aria-pressed={active.private}
-                    onClick={() => change({ ...active, private: true })}
-                  >
-                    Private note
-                  </button>
-                  <button onClick={() => actions.ask(active.point)}>
-                    Ask about selection
-                  </button>
+      {moving && (
+        <Note clear={() => move(undefined)}>
+          Choose a line for “{moving.text.slice(0, 80)}”. You can edit the draft
+          before saving.
+        </Note>
+      )}
+      {delta ? (
+        <Guide
+          key="delta"
+          source={delta.source}
+          files={delta.pull.files}
+          owner={owner}
+          book={book}
+          body={body}
+          version={delta.pull.mergeBase + "/" + pull.head}
+          progress={"since:" + delta.pull.mergeBase}
+          locked
+          comment={() => {}}
+          after={() => null}
+        >
+          <div className="r-tip">
+            Since my last review · {delta.pull.mergeBase.slice(0, 10)} →{" "}
+            {pull.head.slice(0, 10)} · Return to the full comparison to comment.
+          </div>
+          {receipt?.feedback && receipt.head === baseline?.head && (
+            <details className="g-prior" open>
+              <summary>
+                {outcomes[receipt.verdict]} on {receipt.head.slice(0, 8)} · Your
+                previous feedback
+              </summary>
+              <p>{receipt.feedback.summary}</p>
+              {receipt.feedback.comments.map((c) => (
+                <div key={c.id}>
+                  <small>{label(c.point)}</small>
+                  <pre>{c.point.quote}</pre>
+                  <p>{c.text}</p>
                 </div>
-                <Editor
-                  value={active.text}
-                  set={(text) =>
-                    change({ ...active, text: text.slice(0, 16000) })
-                  }
-                  busy={false}
-                  button={active.private ? "Save note" : "Save draft"}
-                  cancel={() => change()}
-                  submit={() => {
-                    if (
-                      update([
-                        ...notes.filter((n) => n.id !== active.id),
-                        active,
-                      ])
-                    )
-                      change();
-                  }}
-                />
-              </>
-            )}
-          </>
-        )}
-      >
-        {pull.warnings.length > 0 && <Note>{pull.warnings.join(" ")}</Note>}
-        {earlier.some((n) => n.version !== version) && (
-          <Note>
-            Earlier drafts are available in Drafts. Review them against this
-            revision.
-          </Note>
-        )}
-        <div className="r-tip">
-          <small>
-            Click a line number to draft feedback · Shift-click for a range ·
-            Select a name to follow it
-          </small>
-        </div>
-      </Guide>
+              ))}
+            </details>
+          )}
+          {!delta.pull.files.length && (
+            <p>No file changes since this review.</p>
+          )}
+          {delta.pull.warnings.length > 0 && (
+            <Note>{delta.pull.warnings.join(" ")}</Note>
+          )}
+        </Guide>
+      ) : (
+        <Guide
+          key="full"
+          {...{ owner, source, book, body, version, comment }}
+          include={(ref) => actions.ask(active?.point, ref)}
+          progress="read"
+          files={pull.files}
+          panel={pane}
+          point={active?.point}
+          after={(file, row, range) => (
+            <>
+              {notes
+                .filter(
+                  (n) =>
+                    n.id !== active?.id &&
+                    n.version === version &&
+                    n.point.file === file &&
+                    n.point.end === row,
+                )
+                .map(card)}
+              {range && active && active.point.end === row && (
+                <>
+                  <div className="i-line g-kind">
+                    <button
+                      aria-pressed={!active.private}
+                      onClick={() => change({ ...active, private: false })}
+                    >
+                      Comment draft
+                    </button>
+                    <button
+                      aria-pressed={active.private}
+                      onClick={() => change({ ...active, private: true })}
+                    >
+                      Private note
+                    </button>
+                    <button onClick={() => actions.ask(active.point)}>
+                      Ask about selection
+                    </button>
+                  </div>
+                  <Editor
+                    value={active.text}
+                    set={(text) =>
+                      change({ ...active, text: text.slice(0, 16000) })
+                    }
+                    busy={false}
+                    button={active.private ? "Save note" : "Save draft"}
+                    cancel={() => change()}
+                    submit={() => {
+                      if (
+                        update([
+                          ...notes.filter((n) => n.id !== active.id),
+                          active,
+                        ])
+                      )
+                        change();
+                    }}
+                  />
+                </>
+              )}
+            </>
+          )}
+        >
+          {pull.warnings.length > 0 && <Note>{pull.warnings.join(" ")}</Note>}
+          {earlier.some((n) => n.version !== version) && (
+            <Note>
+              Earlier drafts are available in Drafts. Review them against this
+              revision.
+            </Note>
+          )}
+          <div className="r-tip">
+            <small>
+              Click a line number to draft feedback · Shift-click for a range ·
+              Select a name to follow it
+            </small>
+          </div>
+        </Guide>
+      )}
     </>
   );
 }

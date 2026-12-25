@@ -565,3 +565,114 @@
   background: #15161c;
   border: 1px solid var(--edge);
 }
+.g-baseline {
+  margin: 8px 0;
+  padding: 5px 10px;
+  border-left: 2px solid var(--lilac);
+  background: #bbabea0d;
+}
+.g-baseline button {
+  color: var(--lilac);
+}
+.g-submit .g-destination,
+.g-submit-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.g-submit .g-destination {
+  margin-bottom: 15px;
+}
+.g-destination small {
+  font: 12px Jet;
+}
+.g-verdict {
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.g-work .g-verdict label,
+.g-work .g-choose {
+  display: flex;
+  gap: 12px;
+  margin: 0;
+  padding: 12px;
+  align-items: center;
+  cursor: pointer;
+}
+.g-verdict label + label,
+.g-choose + .g-choose {
+  border-top: 1px solid var(--edge);
+}
+.g-verdict label:has(:checked),
+.g-choose:has(:checked) {
+  background: #ffcf6710;
+}
+.g-verdict label:has(:checked) svg {
+  color: var(--amber);
+}
+.g-verdict label:hover,
+.g-choose:hover {
+  background: #ffffff09;
+}
+.g-verdict svg,
+.g-private svg {
+  width: 17px;
+  height: 17px;
+  flex: none;
+}
+.g-submit .g-choose {
+  align-items: baseline;
+  white-space: pre-wrap;
+}
+.g-submit small {
+  display: block;
+  font-size: 12px;
+}
+.g-private {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.g-submit-foot {
+  padding: 14px 20px;
+  border-top: 1px solid var(--edge);
+}
+.g-submit-foot small {
+  color: var(--muted);
+}
+.g-submit-foot .spacer {
+  flex: 1;
+}
+.g-prior {
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  padding: 11px 14px;
+  margin: 12px 0;
+  max-height: 220px;
+  overflow: auto;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.g-prior summary {
+  color: var(--lilac);
+  cursor: pointer;
+}
+.g-prior small {
+  color: var(--muted);
+}
+.g-prior pre {
+  background: #15161c;
+  padding: 8px;
+  font: 12px Jet;
+}
+.g-prior p,
+.g-prior pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 8px 0;
+}
