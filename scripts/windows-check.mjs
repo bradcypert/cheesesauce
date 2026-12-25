@@ -2,8 +2,27 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
 
 export const helper = "release/native/windows-check.exe";
+export const goServer = "release/native/review-go.exe";
 export function buildWindowsCheck(arch) {
   mkdirSync("release/native", { recursive: true });
+  const goarch = { x64: "amd64", arm64: "arm64" }[arch];
+  if (!goarch) throw Error("Unsupported Windows architecture.");
+  execFileSync(
+    "go",
+    ["build", "-trimpath", "-o", goServer, "native/go-navigation.go"],
+    {
+      stdio: "inherit",
+      env: {
+        ...process.env,
+        GOOS: "windows",
+        GOARCH: goarch,
+        CGO_ENABLED: "0",
+        GOWORK: "off",
+        GOPROXY: "off",
+        GOTOOLCHAIN: "local",
+      },
+    },
+  );
   const args = [
     "-O2",
     "native/windows-check.c",

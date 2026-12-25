@@ -24,12 +24,12 @@ jobs:
         run: npm install --prefix release/lsp-tools --no-audit --no-fund --ignore-scripts typescript-language-server@4.3.4 typescript@5.9.3
       - if: matrix.language == 'Python'
         run: npm install --prefix release/lsp-tools --no-audit --no-fund --ignore-scripts pyright@1.1.405
-      - if: matrix.language == 'Go'
+      - if: matrix.language == 'Go' && runner.os != 'Windows'
         uses: actions/setup-go@v5
         with:
           go-version: stable
           cache: false
-      - if: matrix.language == 'Go'
+      - if: matrix.language == 'Go' && runner.os != 'Windows'
         run: go install golang.org/x/tools/gopls@v0.21.1
       - if: matrix.language == 'Rust'
         run: rustup component add rust-analyzer rust-src

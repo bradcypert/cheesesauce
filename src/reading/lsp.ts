@@ -162,6 +162,7 @@ export class Index {
       await mkdtemp(path.join(this.temp, "reading-")),
     );
     const folder = { uri: uri(root), name: "review" };
+    let tsserver: { path: string } | undefined;
     const signal = AbortSignal.any([
       this.stop.signal,
       AbortSignal.timeout(process.platform === "win32" ? 120000 : 45000),
@@ -186,8 +187,21 @@ export class Index {
         void this.runner
           .run(root, "", this.stop.signal, () => {}, {
             executable: this.server.exe,
-            prepare: (scratch, env) =>
-              prepare(this.lang, this.server, scratch, env),
+            prepare: (scratch, env) => {
+              // Resolve only the staged TypeScript distribution. Workspace discovery
+              // would otherwise walk out of the approved tree on Windows.
+              if (this.lang === "typescript")
+                tsserver = {
+                  path: path.join(
+                    scratch,
+                    "node_modules",
+                    "typescript",
+                    "lib",
+                    "tsserver.js",
+                  ),
+                };
+              return prepare(this.lang, this.server, scratch, env);
+            },
             connect: async (proc) => {
               if (this.diagnostic) {
                 let detail = "";
@@ -216,13 +230,19 @@ export class Index {
                     },
                     workspace: { workspaceFolders: true },
                   },
-                  initializationOptions: {
-                    disableAutomaticTypingAcquisition: true,
-                    checkOnSave: false,
-                    procMacro: { enable: false },
-                    cargo: { buildScripts: { enable: false }, offline: true },
-                    diagnostics: { enable: false },
-                  },
+                  initializationOptions: tsserver
+                    ? { tsserver, disableAutomaticTypingAcquisition: true }
+                    : this.lang === "rust"
+                      ? {
+                          checkOnSave: false,
+                          procMacro: { enable: false },
+                          cargo: {
+                            buildScripts: { enable: false },
+                            offline: true,
+                          },
+                          diagnostics: { enable: false },
+                        }
+                      : undefined,
                 },
                 signal,
               );
@@ -232,18 +252,29 @@ export class Index {
               )
                 throw Error("Unsupported language server coordinates.");
               rpc.send({ method: "initialized", params: {} });
-              rpc.send({
-                method: "workspace/didChangeConfiguration",
-                params: {
-                  settings: {
-                    python: {
-                      pythonPath: path.join(root, ".no-interpreter", "python"),
-                      analysis: { indexing: true, autoSearchPaths: false },
-                    },
-                    typescript: { disableAutomaticTypeAcquisition: true },
+              if (this.lang === "python" || tsserver)
+                rpc.send({
+                  method: "workspace/didChangeConfiguration",
+                  params: {
+                    settings: tsserver
+                      ? {
+                          typescript: { disableAutomaticTypeAcquisition: true },
+                        }
+                      : {
+                          python: {
+                            pythonPath: path.join(
+                              root,
+                              ".no-interpreter",
+                              "python",
+                            ),
+                            analysis: {
+                              indexing: true,
+                              autoSearchPaths: false,
+                            },
+                          },
+                        },
                   },
-                },
-              });
+                });
               resolve({ rpc, root, cap: init.capabilities });
               await rpc.done;
             },

@@ -42,6 +42,19 @@ function binary(name: string) {
 export async function serverFor(lang: string) {
   const name = names[lang];
   if (!name) return;
+  if (win && lang === "go") {
+    const resources = (process as NodeJS.Process & { resourcesPath?: string })
+      .resourcesPath;
+    const exe = path.join(
+      resources && !process.defaultApp
+        ? resources
+        : path.resolve("release/native"),
+      "review-go.exe",
+    );
+    if (existsSync(exe))
+      return { name: "Cheesesauce Go (go/types)", exe, modules: "" };
+    return;
+  }
   if (lang === "go" || lang === "rust") {
     let exe = binary(name);
     if (
@@ -124,26 +137,6 @@ export async function prepare(
   env.GOMAXPROCS = "3";
   if (!modules) {
     if (!win) return { exe, args: [] };
-    if (lang === "go") {
-      const tool = binary("go");
-      if (!tool) throw Error("Install the Go toolchain for local navigation.");
-      const root = path.dirname(path.dirname(await realpath(tool)));
-      const isolatedGo = path.join(scratch, "go");
-      // Hosted and per-user Go installations can be inaccessible to an AppContainer.
-      // Copy only distribution files. Never grant access to the user's profile.
-      for (const part of ["bin/go.exe", "pkg/tool", "src", "VERSION", "lib"]) {
-        if (existsSync(path.join(root, part)))
-          await cp(path.join(root, part), path.join(isolatedGo, part), {
-            recursive: true,
-          });
-      }
-      env.GOROOT = isolatedGo;
-      env.GOPATH = path.join(scratch, "workspace");
-      env.GOMODCACHE = path.join(scratch, "modules");
-      env.GOTMPDIR = scratch;
-      env.GOTELEMETRY = "off";
-      env.PATH = path.join(isolatedGo, "bin") + path.delimiter + env.PATH;
-    }
     if (lang === "rust") {
       for (const name of await readdir(path.dirname(exe))) {
         if (/^rustc_driver-.*\.dll$/i.test(name))
@@ -189,6 +182,23 @@ export async function prepare(
         args[0],
       ],
     };
+  if (lang === "python") {
+    // Pyright normally shells out to probe for an interpreter. Review copies
+    // are static and intentionally have neither an interpreter nor a shell.
+    const init = path.join(scratch, "static-python.cjs");
+    await writeFile(
+      init,
+      [
+        'const cp = require("node:child_process");',
+        'cp.execFileSync = cp.execSync = () => { throw Object.assign(new Error("No Python interpreter in review"), {code:"ENOENT"}) };',
+        'const os = require("node:os");',
+        "os.tmpdir = () => " + JSON.stringify(await realpath(scratch)) + ";",
+        'require("node:module").syncBuiltinESMExports();',
+      ].join("\n"),
+      { flag: "wx" },
+    );
+    args.unshift("--require", init);
+  }
   if (lang === "typescript") {
     // The TS server calls realpath(os.tmpdir()) at module load. Windows can
     // deny traversal of ancestors even when the temporary folder is writable.

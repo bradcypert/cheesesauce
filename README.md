@@ -53,7 +53,7 @@ The desktop searches its executable path or an absolute directory set in `CHEESE
 | --- | --- |
 | TypeScript and JavaScript | `typescript-language-server` and `typescript` in the same npm prefix |
 | Python | `pyright` |
-| Go | `gopls` and the Go toolchain |
+| Go | `gopls` and the Go toolchain on Linux and macOS. Windows includes a single-process `go/types` server for definitions, references and hover within the snapshot. It does not load external dependencies or evaluate build constraints. |
 | Rust | `rust-analyzer` |
 
 Each approved language and side runs offline against a temporary source copy. The reader uses simplified project settings, excluding project plugins, build scripts and dependency installation. Expect missing results for external packages, generated code, complex modules and aliases. The preview includes up to 80 remote or 300 local files, with 256 KB per file and 8 MB of text total. Inactive servers stop after two minutes. If a server or isolation is unavailable, use text matches. The diff reader caps each GitHub list at 1,000 entries and the patch at 8 MB. Check notices for missing coverage.
@@ -177,7 +177,7 @@ Phone control is off by default. Only one device is paired at a time. The mobile
 
 ## Run from source
 
-Use Node.js 24 and npm on Linux, macOS, or Windows. Windows source builds and tests also require Clang with the Visual Studio C++ build tools and Windows SDK. Cross-packaging for Windows from Linux requires Zig. Keep optional dependencies enabled so npm installs the correct native Codex runtime.
+Use Node.js 24 and npm on Linux, macOS, or Windows. Building or testing for Windows requires Go 1.21 or later for the bundled navigation server. Native Windows builds also require Clang with the Visual Studio C++ build tools and Windows SDK. Cross-packaging for Windows from Linux requires Zig. Keep optional dependencies enabled so npm installs the correct native Codex runtime.
 
 ```sh
 npm ci
