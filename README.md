@@ -51,7 +51,7 @@ The desktop searches its executable path or an absolute directory set in `CHEESE
 
 | Files | Local tools |
 | --- | --- |
-| TypeScript and JavaScript | `typescript-language-server` and `typescript` in the same npm prefix |
+| TypeScript and JavaScript | `typescript` 5.9 with the language service. Linux and macOS also need `typescript-language-server` in the same npm prefix. Windows uses the TypeScript language service directly in one process. |
 | Python | `pyright` |
 | Go | `gopls` and the Go toolchain on Linux and macOS. Windows includes a single-process `go/types` server for definitions, references and hover within the snapshot. It does not load external dependencies or evaluate build constraints. |
 | Rust | `rust-analyzer` |

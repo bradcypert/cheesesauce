@@ -190,7 +190,7 @@ export class Index {
             prepare: (scratch, env) => {
               // Resolve only the staged TypeScript distribution. Workspace discovery
               // would otherwise walk out of the approved tree on Windows.
-              if (this.lang === "typescript")
+              if (this.lang === "typescript" && process.platform !== "win32")
                 tsserver = {
                   path: path.join(
                     scratch,

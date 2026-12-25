@@ -36,7 +36,10 @@ const [dir] = await packager({
   overwrite: true,
   prune: false,
   asar: true,
-  extraResource: platform === "win32" ? [vendor, helper, goServer] : [vendor],
+  extraResource:
+    platform === "win32"
+      ? [vendor, helper, goServer, "native/typescript-navigation.cjs"]
+      : [vendor],
   osxSign:
     platform === "darwin" && process.platform === "darwin"
       ? { identity: "-", identityValidation: false }

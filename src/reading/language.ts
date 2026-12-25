@@ -95,6 +95,17 @@ export async function serverFor(lang: string) {
       via,
     ]) {
       if (
+        win &&
+        lang === "typescript" &&
+        modules &&
+        existsSync(path.join(modules, "typescript/lib/typescript.js"))
+      )
+        return {
+          name: "Cheesesauce TypeScript language service",
+          exe: await realpath(node),
+          modules,
+        };
+      if (
         modules &&
         existsSync(path.join(modules, pkg, "package.json")) &&
         (lang === "python" ||
@@ -155,6 +166,17 @@ export async function prepare(
   await writeFile(path.join(scratch, "package.json"), '{"private":true}', {
     flag: "wx",
   });
+  if (win && lang === "typescript") {
+    const target = path.join(scratch, "typescript-navigation.cjs");
+    const resources = (process as NodeJS.Process & { resourcesPath?: string })
+      .resourcesPath;
+    const base =
+      resources && !process.defaultApp ? resources : path.resolve("native");
+    await copyFile(path.join(base, "typescript-navigation.cjs"), target);
+    const lib = path.join("typescript", "lib", "typescript.js");
+    await cp(path.join(modules, lib), path.join(scratch, "node_modules", lib));
+    return { exe: node, args: [target] };
+  }
   const packages =
     lang === "typescript"
       ? ["typescript", "typescript-language-server"]
@@ -193,27 +215,6 @@ export async function prepare(
         'cp.execFileSync = cp.execSync = () => { throw Object.assign(new Error("No Python interpreter in review"), {code:"ENOENT"}) };',
         'const os = require("node:os");',
         "os.tmpdir = () => " + JSON.stringify(await realpath(scratch)) + ";",
-        'require("node:module").syncBuiltinESMExports();',
-      ].join("\n"),
-      { flag: "wx" },
-    );
-    args.unshift("--require", init);
-  }
-  if (lang === "typescript") {
-    // The TS server calls realpath(os.tmpdir()) at module load. Windows can
-    // deny traversal of ancestors even when the temporary folder is writable.
-    // Resolve this one known directory in the parent. File access stays inside
-    // the AppContainer, including every other realpath request.
-    const temp = await realpath(scratch);
-    const init = path.join(scratch, "temp.cjs");
-    await writeFile(
-      init,
-      [
-        'const os = require("node:os"), fs = require("node:fs/promises");',
-        "const temporary = " + JSON.stringify(temp) + ";",
-        "os.tmpdir = () => temporary;",
-        "const resolve = fs.realpath;",
-        "fs.realpath = (file, ...opts) => file === temporary && !opts.length ? Promise.resolve(temporary) : resolve(file,...opts);",
         'require("node:module").syncBuiltinESMExports();',
       ].join("\n"),
       { flag: "wx" },
