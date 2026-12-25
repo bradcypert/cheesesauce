@@ -13,10 +13,12 @@ import type { Audience, Incoming } from "../workspace/model";
 import { message, Note } from "../issues/components";
 import { anchor, label, type Anchor } from "../review/diff";
 import { Editor } from "../review/thread";
+import { useReviewActions } from "./Actions";
 import { Guide } from "./Guide";
 import type { Launch } from "./types";
 type Props = {
   owner: Audience;
+  agent?: { name: string; model: string };
   item: Incoming;
   back: () => void;
   toggle: () => void;
@@ -140,6 +142,7 @@ export function PullReview(props: Props) {
   );
 }
 function Workspace({
+  agent,
   owner,
   capture,
   launch,
@@ -201,6 +204,39 @@ function Workspace({
       warn(message(e));
     }
   }
+  const actions = useReviewActions({
+    launch,
+    owner,
+    agent,
+    book,
+    occupied: !!draft?.text || (!!draft && !active),
+    capture,
+    draft: (point, text, privateNote) => {
+      if (draft?.text || (draft && !active)) {
+        open("Drafts");
+        warn("Finish the current draft before adding another.");
+        return;
+      }
+      const location = anchor(pull.files, point, 1);
+      change({
+        id: crypto.randomUUID(),
+        version,
+        text,
+        point: location,
+        private: privateNote,
+      });
+      open(undefined);
+      const file = document.getElementById(
+        "file-" + point.file,
+      ) as HTMLDetailsElement | null;
+      if (file) file.open = true;
+      requestAnimationFrame(() =>
+        document
+          .querySelector(".r-editor")
+          ?.scrollIntoView({ block: "center" }),
+      );
+    },
+  });
   function card(n: Draft) {
     const old = n.version !== version;
     return (
@@ -325,10 +361,14 @@ function Workspace({
   return (
     <>
       <div className="r-title g-title">
-        <h2>
-          <GitPullRequest />
-          {pull.title}
-        </h2>
+        <div className="i-line g-pr-header">
+          <h2>
+            <GitPullRequest />
+            {pull.title}
+          </h2>
+          {actions.controls}
+        </div>
+        {actions.modal}
         <div className="i-line">
           <span>@{pull.author}</span>
           <code title={pull.branch + " → " + pull.target}>
@@ -351,6 +391,7 @@ function Workspace({
       {error && <Note clear={() => warn("")}>{error}</Note>}
       <Guide
         {...{ owner, source, book, body, version, comment }}
+        include={(ref) => actions.ask(active?.point, ref)}
         progress="read"
         files={pull.files}
         panel={pane}
@@ -380,6 +421,9 @@ function Workspace({
                     onClick={() => change({ ...active, private: true })}
                   >
                     Private note
+                  </button>
+                  <button onClick={() => actions.ask(active.point)}>
+                    Ask about selection
                   </button>
                 </div>
                 <Editor

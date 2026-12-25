@@ -10,7 +10,7 @@ type Conversation = {
   account: string;
   signal: AbortSignal;
 };
-async function request(
+export async function request(
   c: Conversation,
   instructions: string,
   input: unknown,

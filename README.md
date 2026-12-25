@@ -45,6 +45,14 @@ The same reader works for local task revisions and GitHub comparisons.
 - Press **J** for the next unread change, **C** to start a comment or **Ctrl/Cmd+F** to search both sides. Click a line number and Shift-click another to select a range. Marking something read is separate from approval.
 - Select a name to see text matches. Choose **Explore full source** to preview the files, revision side and installed server. After you confirm, use **D** for a definition, **R** for a reference, and **Backspace** to go back. Pin an excerpt to compare it with another. A matching test is a lead, not proof of coverage.
 
+### Investigate a PR and run checks
+
+Choose **Review changes** for a broad pass or click a line number and choose **Ask about selection**. Use **Ask with excerpt** on an open caller or pinned snippet to include it. Add the description, discussion or GitHub checks only when relevant. **Preview evidence** shows what the agent will receive, including any omissions. Only **Send to agent** starts the read-only request.
+
+Open **Review history** for earlier answers and local results. A finding with a verified citation can open the corresponding source. Findings on eligible lines can become editable private notes or comment drafts. You can also dismiss a finding or start an issue. A new comparison makes earlier findings historical.
+
+**Run checks** works independently. Enter up to six commands you trust. The preview lists the exact commands, head commit and available files. Filter by path to add or remove files, then update the preview. **Approve and run** makes a fresh offline copy of up to 120 eligible text files totaling at most 12 MB. This can execute the author’s code. Project dependencies are not installed. Commands share the copy and stop on the first failure. Only the last 16,000 characters of each command’s output are kept. Paste selected output into a question to share it. The desktop keeps up to six investigations and five check reports per review locally.
+
 ### Optional local code navigation
 
 The desktop searches its executable path or an absolute directory set in `CHEESESAUCE_LSP_DIR`. Use a trusted installation outside the code under review. For Node-based servers this can be an npm prefix containing the packages in `node_modules`. You need Node on the desktop’s path. Cheesesauce never installs tools on demand.

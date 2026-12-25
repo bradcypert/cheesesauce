@@ -202,6 +202,51 @@ export async function testLinear(app, win) {
     await win.getByLabel("Review feedback").inputValue(),
     "Does this account for a blank key?",
   );
+  await click("Ask about selection");
+  await dialog.getByLabel("Review question").fill("What if the key is empty?");
+  await click("Preview evidence");
+  await dialog.getByText("Share with", { exact: false }).waitFor();
+  assert.ok(
+    !(await dialog.innerText()).includes("Does this account for a blank key?"),
+  );
+  assert.match(
+    await dialog.getByLabel("Evidence to send").innerText(),
+    /return key/,
+  );
+  await win.screenshot({ path: "release/pr-evidence.png", scale: "css" });
+  await click("Send to agent");
+  await dialog
+    .getByText("Trimming changes which key is looked up.")
+    .waitFor({ timeout: 20000 });
+  await dialog.getByText(/No verified line/).waitFor();
+  await click("Show source context");
+  await dialog.getByText(/Keyboard commands/).waitFor();
+  assert.equal(
+    await dialog.getByRole("button", { name: "Draft comment" }).count(),
+    1,
+  );
+  await win.screenshot({ path: "release/pr-investigation.png", scale: "css" });
+  await click("Close panel");
+  await click("Run checks");
+  await dialog
+    .getByLabel("Check commands")
+    .fill(
+      "node -e \"if (!require('fs').existsSync('src/palette.ts') || require('fs').existsSync('src/commands.ts')) process.exit(1); console.log('Snapshot verified')\"",
+    );
+  await click("Preview checks");
+  await dialog.getByText(/files · edit selection/).click();
+  await dialog.getByLabel("Filter check files").fill("commands");
+  await dialog.getByLabel("src/commands.ts").uncheck();
+  await click("Update preview");
+  await dialog.getByText(/2 of 3 files/).waitFor({ state: "visible" });
+  await click("Approve and run");
+  await dialog.getByText(/^passed ·/).waitFor({ timeout: 30000 });
+  await dialog.getByText("Snapshot verified", { exact: true }).waitFor();
+  await click("Close panel");
+  assert.equal(
+    await win.getByLabel("Review feedback").inputValue(),
+    "Does this account for a blank key?",
+  );
   await win.setViewportSize({ width: 800, height: 650 });
   await click("Change navigator");
   await win.getByRole("navigation", { name: "Changed files" }).waitFor();
@@ -210,6 +255,20 @@ export async function testLinear(app, win) {
   await win.setViewportSize({ width: 1180, height: 792 });
   await click("Private note");
   await click("Save note");
+  await click("Review history · 2");
+  await click("Draft comment");
+  const suggested = win.getByLabel("Review feedback");
+  await suggested.waitFor();
+  assert.equal(
+    await suggested.inputValue(),
+    "Add a test for whitespace-only input.",
+  );
+  await suggested.fill("Could we cover whitespace here?");
+  await win
+    .locator(".g-review .r-editor")
+    .getByRole("button", { name: "Cancel", exact: true })
+    .click();
+  await suggested.waitFor({ state: "hidden" });
   await win.screenshot({ path: "release/review-pr.png", scale: "css" });
   await click("Back to Home");
   await home.getByText("Fix the shortcut palette").click();
@@ -221,6 +280,16 @@ export async function testLinear(app, win) {
   });
   await click("Refresh review");
   await win.getByText("1 of 83 read").waitFor();
+  await click("Review history · 2");
+  await dialog
+    .getByText(/historical/)
+    .first()
+    .waitFor();
+  assert.equal(
+    await dialog.getByRole("button", { name: "Draft comment" }).count(),
+    0,
+  );
+  await click("Close panel");
   await win.getByText(/Earlier drafts are available/).waitFor();
   assert.equal(await win.locator(".r-scroll .g-note").count(), 0);
   await win

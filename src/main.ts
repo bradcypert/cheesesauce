@@ -191,6 +191,8 @@ async function start() {
     isolated,
     path.join(dir, "reading"),
     workspace,
+    undefined,
+    agents,
   );
   reader = reading;
   app.on("before-quit", () => reading.close());

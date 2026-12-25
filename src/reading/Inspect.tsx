@@ -61,11 +61,13 @@ export function words(
   );
 }
 export function Inspect({
+  include,
   selection,
   files,
   read,
   close,
 }: {
+  include?: (ref: import("./types").ReviewExcerpt) => void;
   selection: Selection;
   files: FileDiff[];
   read: Read;
@@ -195,6 +197,21 @@ export function Inspect({
             {pinned ? <X /> : <Pin />}
           </button>
         </div>
+        {include && (
+          <button
+            className="g-switch"
+            onClick={() =>
+              include({
+                path: e.p.path,
+                side: e.p.side,
+                start: e.start,
+                end: e.start + e.lines.length - 1,
+              })
+            }
+          >
+            Ask with excerpt
+          </button>
+        )}
         {e.lines.map((text, i) => (
           <div className={e.start + i === e.p.line ? "g-target" : ""} key={i}>
             <small>{e.start + i}</small>

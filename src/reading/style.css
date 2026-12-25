@@ -476,3 +476,92 @@
   background: #bbabea12;
   margin: 3px 0 9px;
 }
+.g-title .g-pr-header {
+  justify-content: space-between;
+}
+.g-pr-header h2 {
+  color: var(--ink);
+  margin: 0;
+}
+.g-work-actions button:first-child,
+.g-kind button:last-child {
+  color: var(--lilac);
+  background: #bbabea13;
+}
+.g-work {
+  padding: 18px 20px;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+}
+.g-work p,
+.g-work label,
+.g-work details,
+.g-work h3 {
+  margin: 13px 0;
+}
+.g-work p {
+  white-space: pre-wrap;
+}
+.g-work textarea {
+  display: block;
+  width: 100%;
+  background: #16171e;
+  border: 1px solid var(--edge);
+  border-radius: 9px;
+  padding: 12px;
+  resize: vertical;
+  margin: 14px 0;
+}
+.g-work label {
+  font-size: 13px;
+  cursor: pointer;
+}
+.g-work pre {
+  background: #15161c;
+  padding: 12px;
+  border-radius: 8px;
+  max-height: 40vh;
+  overflow: auto;
+  font: 12px/1.65 Jet;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.g-work .i-line {
+  flex-wrap: wrap;
+}
+.g-work .i-primary {
+  margin: 14px 0;
+}
+.g-work small {
+  color: var(--muted);
+}
+.g-work .g-finding,
+.g-work article {
+  padding: 13px 0;
+  border-top: 1px solid var(--edge);
+}
+.g-work summary {
+  cursor: pointer;
+  color: var(--lilac);
+}
+.g-work input {
+  accent-color: var(--amber);
+}
+.g-excerpt .g-switch {
+  font: 12px DM;
+}
+.g-work label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.g-work input[type="search"] {
+  display: block;
+  width: 100%;
+  margin: 12px 0;
+  border-radius: 6px;
+  padding: 8px 10px;
+  color: inherit;
+  background: #15161c;
+  border: 1px solid var(--edge);
+}

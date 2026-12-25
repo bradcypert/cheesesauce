@@ -328,7 +328,7 @@ The [Milestone 10 desktop checks](https://github.com/bradcypert/cheesesauce/acti
 
 ## Milestone 11 · Review a teammate’s PR
 
-**In progress.** Home, guided reading, private drafts and local code navigation are implemented. Agent investigation, approved checks and publishing are planned next.
+**In progress.** Home, guided reading, private drafts and local code navigation are implemented. Agent investigation and approved checks are implemented locally. Publishing and return reviews are next.
 
 Open a GitHub review request directly from Home. Read the change, ask the agent to investigate specific risks, and decide what feedback to give the author. Return after the next push and see which concerns still need attention. The reviewer needs no Cheesesauce task or earlier conversation with the author.
 

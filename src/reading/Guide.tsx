@@ -41,6 +41,7 @@ type Props = {
   after: (file: number, row: number, range: boolean) => ReactNode;
   children?: ReactNode;
   panel?: ReactNode;
+  include?: (ref: import("./types").ReviewExcerpt) => void;
 };
 export function Guide({
   files,
@@ -56,6 +57,7 @@ export function Guide({
   after,
   children,
   panel,
+  include,
 }: Props) {
   const [query, search] = useState<string>(),
     [match, choose] = useState(-1);
@@ -255,6 +257,7 @@ export function Guide({
   const shown = drawer ?? (!selection && !panel);
   const sidePanel = selection ? (
     <Inspect
+      include={include}
       read={read}
       selection={selection}
       files={files}

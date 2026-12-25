@@ -1,3 +1,5 @@
+import type { AgentProvider } from "../provider";
+import { ReviewWork } from "./work";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import type { Audience } from "../workspace/model";
@@ -32,6 +34,7 @@ function local(t: Task, tree: string): Snapshot {
   };
 }
 type Open = {
+  work: ReviewWork;
   owner: string;
   store: Audience;
   host: ReviewHost;
@@ -92,6 +95,7 @@ export class Reading {
     private temp: string,
     private book: ReturnType<typeof journal>,
     private discover = serverFor,
+    private agents: AgentProvider[] = [],
   ) {}
   close(key = "") {
     if (this.lookup?.key.startsWith(key)) this.lookup.controller.abort();
@@ -101,7 +105,10 @@ export class Reading {
         value.index?.close();
         this.active.delete(id);
       }
-    if (!key) this.open.clear();
+    if (!key) {
+      for (const review of this.open.values()) review.work.close();
+      this.open.clear();
+    }
   }
   async handle(owner: Audience, req: Request): Promise<Response> {
     const actor = JSON.stringify([owner.provider, owner.account]);
@@ -122,12 +129,22 @@ export class Reading {
         ]),
       };
       if (this.open.size >= 6) throw Error("Close other reviews and retry.");
+      const comparison = host.sources(data);
       this.open.set(ticket, {
+        work: new ReviewWork(
+          data,
+          comparison,
+          host,
+          owner,
+          this.agents,
+          this.runner,
+          this.temp,
+        ),
         owner: actor,
         store,
         host,
         data,
-        comparison: host.sources(data),
+        comparison,
       });
       return {
         launch: {
@@ -153,11 +170,19 @@ export class Reading {
     if (s.kind === "pull") {
       const open = this.open.get(s.ticket);
       if (!open || open.owner !== actor) throw Error("Reopen this review.");
+      if (
+        req.type === "prepareChecks" ||
+        req.type === "prepareQuestion" ||
+        req.type === "confirmWork" ||
+        req.type === "stopWork"
+      )
+        return open.work.handle(req);
       if (req.type === "save") {
         this.book.save(open.store, req.key, req.value);
         return {};
       }
       if (req.type === "close") {
+        open.work.close();
         this.open.delete(s.ticket);
         this.close(key);
         return {};
@@ -174,6 +199,7 @@ export class Reading {
       try {
         await open.host.verify(open.data);
       } catch (e) {
+        open.work.stop();
         this.close(key);
         throw e;
       }

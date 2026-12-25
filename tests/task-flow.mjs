@@ -11,6 +11,20 @@ const plan = {
 };
 export function taskResponse(input) {
   const text = JSON.stringify(input);
+  if (text.includes("Pull request investigation.")) {
+    assert.ok(
+      !text.includes("Does this account for a blank key?"),
+      "A private draft leaked.",
+    );
+    assert.ok(text.includes("return key.trim()"));
+    return {
+      answer: "Trimming changes which key is looked up.",
+      findings: [
+        { id: 1, text: "Add a test for whitespace-only input." },
+        { id: 9999, text: "This location is unverified." },
+      ],
+    };
+  }
   if (text.includes("Repository investigation.")) {
     const prompt = input.findLast((item) => item.role === "user").content[0]
       .text;

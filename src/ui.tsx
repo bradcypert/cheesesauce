@@ -1131,6 +1131,11 @@ function App() {
       </main>
       {home && !task && pull && restored === book && (
         <PullReview
+          agent={
+            active && provider && model
+              ? { name: provider.name, model: model.id }
+              : undefined
+          }
           owner={owner}
           item={pull}
           external={() => ws.props.external(pull)}

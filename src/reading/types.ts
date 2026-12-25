@@ -57,7 +57,64 @@ export type NavigationPreview = {
   token: string;
   remote: boolean;
 };
+export type ReviewExcerpt = {
+  path: string;
+  side: Side;
+  start: number;
+  end: number;
+};
+export type Inquiry = {
+  question: string;
+  model: string;
+  point?: import("../review/diff").Point;
+  excerpts: ReviewExcerpt[];
+  discussion: boolean;
+  checks: boolean;
+  localOutput?: string;
+};
+export type ReviewLine = Pick<Position, "line" | "path" | "side"> & {
+  text: string;
+  point?: import("../review/diff").Point;
+};
+export type Evidence = {
+  question: string;
+  head: string;
+  mergeBase: string;
+  warnings: string[];
+  evidence: (Omit<ReviewLine, "point"> & { id: number; change: string })[];
+  discussion?: { description: string; comments: PullData["discussion"] };
+  githubChecks?: PullData["checks"];
+  localOutput?: string;
+};
+export type Investigation = {
+  version: string;
+  question: string;
+  answer: string;
+  head: string;
+  model: string;
+  findings: { text: string; line?: ReviewLine }[];
+  coverage: string[];
+  warnings: string[];
+};
+export type CheckReport = {
+  head: string;
+  checks: import("../tasks/types").Check[];
+  files: number;
+  limited: boolean;
+  at: number;
+};
+export type WorkPlan = { token: string; head: string; warnings: string[] } & (
+  | { kind: "ask"; model: string; payload: Evidence; coverage: string[] }
+  | { kind: "checks"; commands: string[]; paths: string[]; available: string[] }
+);
+export type WorkRequest = (
+  | { type: "prepareQuestion"; input: Inquiry }
+  | { type: "prepareChecks"; commands: string[]; paths?: string[] }
+  | { type: "confirmWork"; token: string }
+  | { type: "stopWork" }
+) & { source: Source };
 export type Request =
+  | WorkRequest
   | { type: "open"; key: PullKey }
   | { type: "save"; source: Source; key: string; value: string | null }
   | { type: "close" | "verify"; source: Source }
@@ -66,6 +123,9 @@ export type Request =
   | { type: "enable"; source: Source; token: string }
   | { type: "cancel"; source: Source };
 export type Response = {
+  plan?: WorkPlan;
+  result?: Investigation;
+  report?: CheckReport;
   launch?: Launch;
   text?: string;
   preview?: NavigationPreview;
