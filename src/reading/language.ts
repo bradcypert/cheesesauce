@@ -57,22 +57,24 @@ export async function serverFor(lang: string) {
   }
   if (lang === "go" || lang === "rust") {
     let exe = binary(name);
-    if (
-      lang === "rust" &&
-      exe &&
-      path.basename(path.dirname(exe)) === "bin" &&
-      path.basename(path.dirname(path.dirname(exe))) === ".cargo"
-    ) {
-      const rustup = binary("rustup");
-      exe = rustup
-        ? await promisify(execFile)(rustup, ["which", "rust-analyzer"], {
-            timeout: 4000,
-          })
-            .then((r) => r.stdout.trim())
-            .catch(() => undefined)
-        : undefined;
-      if (!exe && existsSync("/usr/bin/rust-analyzer"))
-        exe = "/usr/bin/rust-analyzer";
+    if (lang === "rust" && exe) {
+      // Homebrew and Cargo both ship launchers. Resolve the matching toolchain
+      // before the review gets an empty HOME and loses network access.
+      const rustup = path.join(
+        path.dirname(exe),
+        win ? "rustup.exe" : "rustup",
+      );
+      if (existsSync(rustup)) {
+        exe = await promisify(execFile)(rustup, ["which", name], {
+          cwd: homedir(),
+          env: { ...process.env, RUSTUP_AUTO_INSTALL: "0" },
+          timeout: 4000,
+        })
+          .then((r) => r.stdout.trim())
+          .catch(() => undefined);
+        if (!exe && !win && existsSync("/usr/bin/rust-analyzer"))
+          exe = "/usr/bin/rust-analyzer";
+      }
     }
     if (!exe || !path.isAbsolute(exe) || !existsSync(exe)) return;
     return { name, exe: await realpath(exe), modules: "" };

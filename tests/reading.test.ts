@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { GitHubReviews } from "../src/reading/github";
@@ -17,8 +17,40 @@ import {
 import { parsePatch } from "../src/review/diff";
 import { git } from "../src/tasks/git";
 import type { Task } from "../src/tasks/types";
-import { family } from "../src/reading/language";
+import { family, serverFor } from "../src/reading/language";
 import type { Position, PullKey, Source } from "../src/reading/types";
+
+if (process.platform !== "win32")
+  test("resolve Homebrew's Rust launcher before entering the offline review", async (t) => {
+    const root = await mkdtemp(path.join(tmpdir(), "review tools "));
+    const bin = path.join(root, "opt/rustup/bin");
+    const installed = path.join(root, "toolchains/stable/bin/rust-analyzer");
+    const previous = process.env.CHEESESAUCE_LSP_DIR;
+    t.after(async () => {
+      if (previous === undefined) delete process.env.CHEESESAUCE_LSP_DIR;
+      else process.env.CHEESESAUCE_LSP_DIR = previous;
+      await rm(root, { recursive: true, force: true });
+    });
+    await mkdir(bin, { recursive: true });
+    await mkdir(path.dirname(installed), { recursive: true });
+    await writeFile(installed, "");
+    await writeFile(path.join(bin, "rust-analyzer"), "#!/bin/sh\nexit 1\n", {
+      mode: 0o755,
+    });
+    await writeFile(
+      path.join(bin, "rustup"),
+      `#!/bin/sh
+[ "$*" = "which rust-analyzer" ] || exit 1
+echo "$CHEESESAUCE_LSP_DIR/../../../toolchains/stable/bin/rust-analyzer"
+`,
+      { mode: 0o755 },
+    );
+    process.env.CHEESESAUCE_LSP_DIR = bin;
+    assert.equal((await serverFor("rust"))?.exe, await realpath(installed));
+    process.env.CHEESESAUCE_LSP_DIR = path.dirname(installed);
+    assert.equal((await serverFor("rust"))?.exe, await realpath(installed));
+  });
+
 const key: PullKey = {
   host: "github",
   account: "7",

@@ -1,0 +1,31 @@
+name: Check navigation
+description: Install one language server and check definitions and references on both revisions.
+inputs:
+  language:
+    description: Language to exercise
+    required: true
+runs:
+  using: composite
+  steps:
+    - if: inputs.language == 'TypeScript' || inputs.language == 'JavaScript'
+      shell: bash
+      run: npm install --prefix release/lsp-tools --no-audit --no-fund --ignore-scripts typescript-language-server@4.3.4 typescript@5.9.3
+    - if: inputs.language == 'Python'
+      shell: bash
+      run: npm install --prefix release/lsp-tools --no-audit --no-fund --ignore-scripts pyright@1.1.405
+    - if: inputs.language == 'Go' && runner.os != 'Windows'
+      uses: actions/setup-go@v5
+      with:
+        go-version: stable
+        cache: false
+    - if: inputs.language == 'Go' && runner.os != 'Windows'
+      shell: bash
+      run: go install golang.org/x/tools/gopls@v0.21.1
+    - if: inputs.language == 'Rust'
+      shell: bash
+      run: rustup component add rust-analyzer rust-src
+    - shell: bash
+      run: node --import tsx --test tests/language.integration.ts
+      env:
+        TEST_LANGUAGE: ${{ inputs.language }}
+        CHEESESAUCE_LSP_DIR: ${{ github.workspace }}/release/lsp-tools
