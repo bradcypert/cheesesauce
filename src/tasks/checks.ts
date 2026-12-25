@@ -60,7 +60,7 @@ export class IsolatedChecks implements CheckRunner {
   ) {
     signal.throwIfAborted();
     await mkdir(this.temp, { recursive: true, mode: 0o700 });
-    const home = await mkdtemp(path.join(this.temp, "check-"));
+    const home = await realpath(await mkdtemp(path.join(this.temp, "check-")));
     const scratch = path.join(home, "scratch");
     try {
       await mkdir(scratch);

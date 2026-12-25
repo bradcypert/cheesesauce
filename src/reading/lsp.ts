@@ -79,6 +79,11 @@ class Client {
       );
       this.buffer = this.buffer.subarray(end);
       if (packet.method) {
+        if (
+          this.diagnostic &&
+          ["window/logMessage", "window/showMessage"].includes(packet.method)
+        )
+          this.diagnostic(JSON.stringify(packet.params).slice(0, 500));
         if (packet.id === undefined) continue;
         const result =
           packet.method === "workspace/configuration"
@@ -159,7 +164,7 @@ export class Index {
     const folder = { uri: uri(root), name: "review" };
     const signal = AbortSignal.any([
       this.stop.signal,
-      AbortSignal.timeout(45000),
+      AbortSignal.timeout(process.platform === "win32" ? 120000 : 45000),
     ]);
     try {
       for (const [name, text] of this.files) {
@@ -232,6 +237,7 @@ export class Index {
                 params: {
                   settings: {
                     python: {
+                      pythonPath: path.join(root, ".no-interpreter", "python"),
                       analysis: { indexing: true, autoSearchPaths: false },
                     },
                     typescript: { disableAutomaticTypeAcquisition: true },
@@ -274,7 +280,7 @@ export class Index {
     const signal = AbortSignal.any([
       cancel,
       this.stop.signal,
-      AbortSignal.timeout(25000),
+      AbortSignal.timeout(process.platform === "win32" ? 90000 : 25000),
     ]);
     signal.throwIfAborted();
     const doc = { uri: uri(path.join(root, p.path)) };

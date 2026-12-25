@@ -138,6 +138,10 @@ export async function prepare(
           });
       }
       env.GOROOT = isolatedGo;
+      env.GOPATH = path.join(scratch, "workspace");
+      env.GOMODCACHE = path.join(scratch, "modules");
+      env.GOTMPDIR = scratch;
+      env.GOTELEMETRY = "off";
       env.PATH = path.join(isolatedGo, "bin") + path.delimiter + env.PATH;
     }
     if (lang === "rust") {
@@ -185,6 +189,27 @@ export async function prepare(
         args[0],
       ],
     };
+  if (lang === "typescript") {
+    // The TS server calls realpath(os.tmpdir()) at module load. Windows can
+    // deny traversal of ancestors even when the temporary folder is writable.
+    // Resolve this one known directory in the parent. File access stays inside
+    // the AppContainer, including every other realpath request.
+    const temp = await realpath(scratch);
+    const init = path.join(scratch, "temp.cjs");
+    await writeFile(
+      init,
+      [
+        'const os = require("node:os"), fs = require("node:fs/promises");',
+        "const temporary = " + JSON.stringify(temp) + ";",
+        "os.tmpdir = () => temporary;",
+        "const resolve = fs.realpath;",
+        "fs.realpath = (file, ...opts) => file === temporary && !opts.length ? Promise.resolve(temporary) : resolve(file,...opts);",
+        'require("node:module").syncBuiltinESMExports();',
+      ].join("\n"),
+      { flag: "wx" },
+    );
+    args.unshift("--require", init);
+  }
   return { exe: node, args };
 }
 export async function configure(
@@ -195,6 +220,16 @@ export async function configure(
   const put = (p: string, x: string) =>
     writeFile(path.join(root, p), x, { flag: "wx" });
   // Use inert project descriptions. Do not import workspace settings, build scripts, hooks or plugins.
+  if (lang === "python")
+    await put(
+      "pyrightconfig.json",
+      JSON.stringify({
+        pythonVersion: "3.12",
+        include: ["."],
+        autoSearchPaths: false,
+        typeCheckingMode: "off",
+      }),
+    );
   if (lang === "typescript")
     await put(
       "tsconfig.json",
