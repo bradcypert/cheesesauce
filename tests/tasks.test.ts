@@ -2313,13 +2313,18 @@ async function featureFixture(
   plan = exportPlan,
 ) {
   const f = fixture(t, true);
-  const { tasks, root, git, responses, storage } = f;
+  const { tasks, responses, storage } = f;
   let feature: Feature;
   storage.saveFeature = (x) => {
     feature = structuredClone(x);
   };
   storage.features = () => [structuredClone(feature)];
-  const base = { name: "main", sha: git(root, "rev-parse", "HEAD") };
+  // Use the same canonical checkout as the repository picker, even when
+  // the temporary directory is reached through a symlink on macOS.
+  const {
+    root,
+    branches: [base],
+  } = await tasks.choose(f.root);
   const id = tasks.features.create(
     { provider: "a", account: "test", model: "test", session: "chat" },
     {
@@ -2413,11 +2418,17 @@ test("feature tasks use accepted uncommitted inputs, review only their contribut
     create: "check both\n",
   });
   assert.equal(
-    readFileSync(path.join(compare.folder, "writer.js"), "utf8"),
+    readFileSync(path.join(compare.folder, "writer.js"), "utf8").replaceAll(
+      "\r\n",
+      "\n",
+    ),
     "shared writer with desktop\n",
   );
   assert.equal(
-    readFileSync(path.join(compare.folder, "cli.js"), "utf8"),
+    readFileSync(path.join(compare.folder, "cli.js"), "utf8").replaceAll(
+      "\r\n",
+      "\n",
+    ),
     "cli\n",
   );
   const selection = {
