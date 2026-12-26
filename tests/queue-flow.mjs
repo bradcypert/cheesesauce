@@ -57,6 +57,10 @@ export function queueFixture() {
     for (const [index, title] of names.entries()) {
       await click("New local task");
       await win.getByLabel("Task title").fill(title);
+      if (index === 2)
+        await win
+          .getByLabel("Implement with", { exact: true })
+          .selectOption({ label: "Claude Code · claude-sonnet-fixture" });
       await click("Choose a local Git repository");
       await win.getByLabel("Base branch").waitFor();
       await click("Draft plan");
@@ -73,6 +77,7 @@ export function queueFixture() {
     await win.getByText("Waiting for a coding slot", { exact: true }).waitFor();
     await click("Task activity");
     const row = panel.locator(".activity-row").filter({ hasText: names[2] });
+    await row.getByText(/Claude Code · claude-sonnet-fixture/).waitFor();
     await row.getByRole("button", { name: "Hold", exact: true }).click();
     await row.getByText(/On hold/).waitFor();
     await row.getByRole("button", { name: "Resume queue entry" }).click();
@@ -211,7 +216,7 @@ export function queueFixture() {
     );
     await win.getByText("New session", { exact: false }).first().click();
     console.log(
-      "Two parallel model turns, queue hold, resume, automatic dispatch and review passed.",
+      "Parallel Codex and Claude tasks, queue hold, resume, automatic dispatch and review passed.",
     );
   }
   return { reply, exercise };

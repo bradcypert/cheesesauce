@@ -11,7 +11,7 @@ import type {
 import { accountId, type PullFix, type Signal } from "../delivery/types";
 import { checkText, origin, verifyLocal } from "../delivery/git";
 import { git } from "../tasks/git";
-import type { Task } from "../tasks/types";
+import { assigned, type Task } from "../tasks/types";
 import type { Tasks } from "../tasks/service";
 
 function fingerprint(value: unknown) {
@@ -146,6 +146,7 @@ export class FixSession {
           prior.fix,
           prior.linked,
           this.active,
+          prior.view.executor,
         ),
       };
     }
@@ -224,7 +225,8 @@ export class FixSession {
       root,
       linked: linked?.id,
       title,
-      model: req.model,
+      model: linked?.model ?? req.model,
+      executor: linked ? assigned(linked) : req.executor,
       items,
     };
     this.preview = { view, fix, linked };

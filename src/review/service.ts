@@ -1,5 +1,5 @@
-import { randomUUID } from "node:crypto";
-import { currentChecks, type Task } from "../tasks/types";
+import { createHash, randomUUID } from "node:crypto";
+import { assigned, currentChecks, type Task } from "../tasks/types";
 import type { AgentProvider } from "../provider";
 import { permitted } from "../tasks/git";
 import { anchor, parsePatch, type Anchor } from "./diff";
@@ -152,9 +152,8 @@ export function recordReplies(t: Task, answers: unknown, reason?: string) {
   r.pending = undefined;
   r.serial++;
 }
-export async function analyze(t: Task, p: AgentProvider, signal: AbortSignal) {
-  const r = review(t),
-    files = parsePatch(t.revision!.patch);
+export function reviewPreview(t: Task, reviewer = assigned(t)) {
+  const files = parsePatch(t.revision!.patch);
   const numbered = files.flatMap((f, i) =>
     permitted(f.path) && permitted(f.oldPath)
       ? [
@@ -180,11 +179,35 @@ export async function analyze(t: Task, p: AgentProvider, signal: AbortSignal) {
     throw Error(
       "No eligible diff, or the diff exceeds the 400 KB review limit.",
     );
+  const stamp = createHash("sha256")
+    .update(
+      JSON.stringify([
+        t.id,
+        t.revision!.tree,
+        review(t).serial,
+        reviewer,
+        input,
+      ]),
+    )
+    .digest("hex");
+  return { input, stamp };
+}
+export async function analyze(
+  t: Task,
+  p: AgentProvider,
+  signal: AbortSignal,
+  reviewer = assigned(t),
+) {
+  const r = review(t),
+    number = r.history.length + 1,
+    revision = t.revision!;
+  const files = parsePatch(revision.patch);
+  const { input } = reviewPreview(t, reviewer);
   let output = "";
   await p.run({
     purpose: "task",
     signal,
-    model: t.model,
+    model: reviewer.model,
     files: [],
     onText: (text) => (output = text),
     onContinuation: () => {},
@@ -193,6 +216,14 @@ export async function analyze(t: Task, p: AgentProvider, signal: AbortSignal) {
       input,
   });
   signal.throwIfAborted();
+  if (
+    p.info().active !== reviewer.account ||
+    p.info().id !== reviewer.provider ||
+    r !== t.review ||
+    revision.tree !== t.revision?.tree ||
+    number !== r.history.length + 1
+  )
+    throw Error("The revision or reviewer changed. Review again.");
   let data;
   try {
     data = JSON.parse(
@@ -221,12 +252,16 @@ export async function analyze(t: Task, p: AgentProvider, signal: AbortSignal) {
       );
       if (!permitted(a.path) || !permitted(a.oldPath)) throw Error();
       const item = thread(a, f.text, "reviewer");
+      item.reviewer = reviewer;
       if (
         ![...r.threads, ...findings].some(
           (x) =>
             x.anchor.revision === a.revision &&
             x.anchor.file === a.file &&
             x.anchor.row === a.row &&
+            x.reviewer?.provider === reviewer.provider &&
+            x.reviewer?.account === reviewer.account &&
+            x.reviewer?.model === reviewer.model &&
             x.text === item.text,
         )
       )
@@ -240,6 +275,12 @@ export async function analyze(t: Task, p: AgentProvider, signal: AbortSignal) {
     (unplaced.length
       ? "\n\nUnplaced findings\n" + unplaced.map((s) => "• " + s).join("\n")
       : "");
+  (r.analyses ??= []).push({
+    revision: number,
+    tree: revision.tree,
+    reviewer,
+    summary: r.analysis,
+  });
   r.threads.push(...findings);
   r.serial++;
 }

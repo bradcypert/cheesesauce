@@ -1,3 +1,4 @@
+import { assigned, agentLabel } from "../tasks/types";
 import { ProjectSummary } from "../projects/view";
 import { useState, useEffect, useRef, useLayoutEffect, useMemo } from "react";
 import {
@@ -214,7 +215,7 @@ export function Resolve({
           </div>
           <small>
             Sends this path, the base, both file versions and your guidance to{" "}
-            {rows[0].model}. Your draft stays local.
+            {agentLabel(assigned(rows[0]))}. Your draft stays local.
           </small>
           {suggestion && (
             <article>

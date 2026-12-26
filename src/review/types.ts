@@ -1,10 +1,11 @@
 import type { Anchor, Point } from "./diff";
-import type { Check, Revision } from "../tasks/types";
+import type { Check, Revision, Assignment } from "../tasks/types";
 export type Thread = {
   id: string;
   anchor: Anchor;
   text: string;
   author: "you" | "reviewer";
+  reviewer?: Assignment;
   resolved: boolean;
   replies: { revision: number; author: "you" | "agent"; text: string }[];
   sent: number[];
@@ -24,6 +25,12 @@ export type ReviewState = {
   pending?: string[];
   accepted?: string;
   analysis?: string;
+  analyses?: {
+    revision: number;
+    tree: string;
+    reviewer: Assignment;
+    summary: string;
+  }[];
   reviewing?: boolean;
   serial: number;
 };
@@ -33,7 +40,9 @@ export type ReviewAction = { id: string; tree: string; serial: number } & (
   | { type: "resolve"; thread: string; resolved: boolean }
   | { type: "discard"; thread: string }
   | { type: "revise"; threads: string[] }
-  | { type: "accept" | "analyze" }
+  | { type: "accept" }
+  | { type: "previewReview"; reviewer: Assignment }
+  | { type: "analyze"; reviewer?: Assignment; preview?: string }
 );
 export const emptyReview = (): ReviewState => ({
   history: [],

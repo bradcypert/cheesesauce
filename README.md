@@ -10,6 +10,19 @@ Ordinary chat sends prompts and selected text files to OpenAI. It accepts up to 
 
 Manage accounts and plan usage from **Connection settings**. OpenAI determines eligibility, limits, and model access. There is no fallback to API-key billing. The subscription connection follows OpenAI’s [local application sign-in flow](https://developers.openai.com/siwc/token-sharing-open-source) and [Codex integration](https://developers.openai.com/siwc/token-sharing-open-source/codex-app-server). Check [preview limitations](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations) before changing distribution or enabling additional tools.
 
+## Choose a coding agent
+
+Use **Connection settings → Claude Code → Test CLI connection** to try the optional Claude Code adapter. You can also open **Connections** from a task or review. The existing ChatGPT account owns the workspace, including saved projects, private drafts and tasks. Chat, repository discussions, tracker assistance and teammate PR reviews continue to use Codex.
+
+**Experimental.** The signed-in Claude workflow has been tested with a simulated CLI. A live subscription turn is still unverified. Use the official [Claude Code CLI](https://code.claude.com/docs/en/cli-reference) installed in your user’s `.local/bin` or on the desktop PATH. Sign in through the CLI with `claude auth login`. Check [Anthropic’s usage and distribution terms](https://code.claude.com/docs/en/legal-and-compliance) for your environment.
+
+The connection test checks the CLI account and sends a synthetic request to Sonnet. It uses your plan allowance and sends no project data. Cheesesauce requires a recognized first-party subscription, a concrete Sonnet model and a response with built-in tools and MCP servers disabled. It passes prompts over standard input from an empty temporary directory. It does not read Claude credential files or pass through API keys. The CLI manages its own authentication and usage. Testing the connection or disconnecting ends any phone pairing.
+
+- **Implement with** chooses a connected agent before planning a local task, GitHub or Linear issue, feature step or separate PR fix. For **Review local diff**, choose who should handle later revisions. A linked PR fix stays with the original agent. Combined changes inherit the first task’s agent.
+- **Task activity** shows the agent and model. Different providers share the same two coding slots, project settings, overlap checks and pause controls. Each task keeps its own worktree. Only Cheesesauce applies proposed edits and runs approved commands.
+- **AI review → Review with** lets either agent review the current local revision. Expand **Inspect exact project data to be sent** before starting. The reviewer sees the plan, eligible diff and check summary. Review findings start unchecked. Select the ones you want and choose **Send feedback** to preview the next pass with the implementing agent. Earlier reviews remain attached to their revisions.
+- **Reconnect** after restarting the desktop or changing the CLI account. Cheesesauce remembers the assignment, including the verified model, and requires the same account and model before continuing. A blocked queue entry needs fresh review. Disconnecting leaves the official CLI signed in. No task switches providers automatically.
+
 ## Set up a project
 
 Open **Projects → Set up project** or start from a task’s checkout picker. Choose a trusted Git checkout, a name and a preferred local branch. Review detected directories, choose a manager where lockfiles conflict and put checks in the order you want. **Add directory** accepts a committed relative path or `.` for the root. You can use manual checks, skip dependency restoration or leave a directory off. **Rescan** keeps your edits. Select **Use detected checks** to replace the commands in one directory.
@@ -363,4 +376,4 @@ Implement [Tracker](src/issues/tracker.ts) and register an instance alongside [G
 
 Implement [AgentProvider](src/provider.ts) and register it in [the desktop entry point](src/main.ts). Keep authentication, model discovery, native packaging, and protocol messages inside the adapter. Report supported capabilities honestly. The [session service](src/session.ts) owns user-visible history and cancellation. It stores an opaque continuation reference scoped to the provider and account. The renderer never needs a provider’s thread format.
 
-[Provider tests](tests/sessions.test.ts) exercise a second, simulated backend. Codex is the only implemented production adapter. See the [development plan](PLAN.md) for later milestones.
+[Provider tests](tests/sessions.test.ts) exercise a second, simulated backend. The [Claude Code adapter](src/claude/provider.ts) registers separately for coding and review. [CLI tests](tests/claude.test.ts) simulate connection checks, cancellation and account changes. See the [development plan](PLAN.md) for scope and acceptance criteria.

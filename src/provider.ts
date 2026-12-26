@@ -20,5 +20,6 @@ export interface AgentProvider {
   dismissWelcome(): void;
   manageUsage(): Promise<void>;
   loadModels(): Promise<void>;
+  verify?(signal: AbortSignal): Promise<void>;
   run(turn: Turn): Promise<void>;
 }

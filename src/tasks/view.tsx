@@ -1,3 +1,4 @@
+import { AgentPicker, useAgentChoice, ConnectionWarning } from "./AgentPicker";
 import { PlanSettings, ProjectSelect, ProjectSummary } from "../projects/view";
 import { useEffect, useState, useRef, useMemo } from "react";
 import {
@@ -26,6 +27,8 @@ import {
 import { Modal, Note, Rich, message } from "../issues/components";
 import type { Scope, Issue } from "../issues/types";
 import {
+  assigned,
+  agentLabel,
   runningTask,
   phaseName,
   type Plan,
@@ -113,9 +116,10 @@ export function Setup({
   source: Start;
   close: () => void;
   act: Act;
-  agent?: { provider: string; model: string; name: string };
+  agent?: { provider: string; account: string; model: string; name: string };
   configure: () => void;
 }) {
+  const choice = useAgentChoice(agent);
   const parent =
     typeof initial === "object" && "parent" in initial
       ? initial.parent
@@ -169,6 +173,7 @@ export function Setup({
           base,
           provider: agent.provider,
           model: agent.model,
+          executor: choice.selected,
           instruction: source === "local" ? "" : text,
         });
       else {
@@ -305,8 +310,9 @@ export function Setup({
             onChange={(e) => write(e.target.value)}
           />
         )}
+        {agent && <AgentPicker value={choice} disabled={busy} />}
         <p>
-          Choose a trusted repository. {agent?.name ?? "The agent"} will receive
+          Choose a trusted repository. The selected agent will receive{" "}
           {source === "local" ? "your task" : "the issue"}, tracked file names
           and relevant committed text. Edits and test commands require your
           approval.
@@ -321,7 +327,12 @@ export function Setup({
         {agent ? (
           <button
             className="i-primary"
-            disabled={!base || busy || (source === "local" && !title.trim())}
+            disabled={
+              !choice.ready ||
+              !base ||
+              busy ||
+              (source === "local" && !title.trim())
+            }
             onClick={() => run(true)}
           >
             <Sparkles />
@@ -396,6 +407,13 @@ export function TaskView({
   toggle,
   capture,
 }: Props) {
+  const choice = useAgentChoice(assigned(t));
+  const choosing =
+    !!t.sourceSession &&
+    !t.fix &&
+    !t.version &&
+    !t.messages.length &&
+    !t.executor;
   const [inputs, inspectInputs] = useState<string>();
   const [tip, confirmTip] = useState<string>();
   const [policy, configure] = useState<RunOptions>({ repairs: 0 });
@@ -460,6 +478,8 @@ export function TaskView({
         await act({
           type,
           confirmedBase,
+          executor:
+            choosing && type !== "approve" ? choice.selected : undefined,
           id: t.id,
           version: t.version,
           plan,
@@ -548,8 +568,10 @@ export function TaskView({
         </strong>
         <div className="spacer" />
         {related}
-        <span className="t-model" title={t.provider}>
-          {t.model}
+        <span className="t-model" title={agentLabel(assigned(t))}>
+          {agentLabel(
+            choosing && choice.selected ? choice.selected : assigned(t),
+          )}
         </span>
         <button onMouseDown={(e) => e.preventDefault()} onClick={capture}>
           <Plus />
@@ -557,6 +579,7 @@ export function TaskView({
         </button>
       </div>
       <div className="t-head">
+        {!choosing && <ConnectionWarning agent={assigned(t)} />}
         <h2>{t.fix?.title ?? t.issue.title}</h2>
         <div className="i-line">
           <span className="t-status">
@@ -763,6 +786,15 @@ export function TaskView({
                 </span>
               </div>
               <div className="t-scroll t-edit">
+                {choosing && (
+                  <>
+                    <AgentPicker value={choice} disabled={busy || running} />
+                    <p>
+                      Planning shares this task, tracked paths and relevant
+                      source at the selected revision.
+                    </p>
+                  </>
+                )}
                 <textarea
                   aria-label="Plan"
                   placeholder={
@@ -961,6 +993,9 @@ export function TaskView({
         >
           <div className="i-scroll t-confirm">
             <h2>{t.fix?.title ?? t.issue.display + " " + t.issue.title}</h2>
+            <p>
+              Implement with <strong>{agentLabel(assigned(t))}</strong>
+            </p>
             <p>{t.root}</p>
             <code className="t-path">
               <GitCommitHorizontal />

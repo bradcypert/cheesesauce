@@ -300,8 +300,8 @@ export function Home({
             <span>
               <strong>{i.title}</strong>
               <small title={i.latest}>
-                {meta(i)} <Elapsed since={i.started} />{" "}
-                {i.latest && " · " + i.latest}
+                {meta(i)} {i.agent && " · " + i.agent}{" "}
+                <Elapsed since={i.started} /> {i.latest && " · " + i.latest}
               </small>
             </span>
             <span className="w-project" title={i.project}>

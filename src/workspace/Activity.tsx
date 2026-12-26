@@ -251,7 +251,7 @@ export function ActivityPanel({
                   <button className="activity-link" onClick={() => open(i)}>
                     <span className="activity-meta">
                       {g === "Queued" && <b>{index + 1}.</b>}
-                      {i.project}
+                      {i.project} {i.agent && " · " + i.agent}
                       <Elapsed since={i.started} />
                     </span>
                     <strong>{i.title}</strong>

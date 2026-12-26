@@ -25,6 +25,7 @@ import type { RunOptions } from "./types";
 import { validate, work } from "./agent";
 import {
   analyze,
+  reviewPreview,
   change,
   recordReplies,
   startRound,
@@ -43,6 +44,8 @@ import {
 } from "./git";
 import type { CheckRunner } from "./checks";
 import {
+  assigned,
+  type Assignment,
   runningTask,
   currentChecks,
   type Repository,
@@ -85,6 +88,7 @@ export class Tasks {
     private deliveries?: Deliveries,
     private tools: Toolchain = new NpmToolchain(),
     private projects?: import("../projects/service").Projects,
+    private taskProviders: AgentProvider[] = [],
   ) {
     this.tasks = store.list();
     this.features = new Features(
@@ -167,7 +171,7 @@ export class Tasks {
       () => this.list(),
       this.notify,
       async (t) => {
-        this.agent(t);
+        await this.agent(t).verify?.(AbortSignal.timeout(20000));
         await verifyProject(t);
         await this.features.verify(t);
         if (t.combined) await verifyCombined(t, () => this.list(), true);
@@ -297,16 +301,27 @@ export class Tasks {
     }
     this.notify();
   }
-  private agent(t: Task) {
-    const p = this.agents.find(
-      (p) => p.info().id === t.provider && p.info().active === t.account,
+  private agent(t: Task, choice = assigned(t)) {
+    if (
+      !this.agents.some(
+        (p) => p.info().id === t.provider && p.info().active === t.account,
+      )
+    )
+      throw Error("Reconnect the workspace account.");
+    const p = [...this.agents, ...this.taskProviders].find(
+      (p) =>
+        p.info().id === choice.provider &&
+        !!choice.account &&
+        p.info().active === choice.account,
     );
     if (
       !p ||
       !p.info().capabilities.readOnly ||
-      !p.info().models.some((m) => m.id === t.model)
+      !p.info().models.some((m) => m.id === choice.model)
     )
-      throw Error("Reconnect the original agent account and model.");
+      throw Error(
+        "Reconnect the original agent account and model in Connection settings.",
+      );
     return p;
   }
   selectProject(repo: Repository) {
@@ -362,11 +377,19 @@ export class Tasks {
           return;
         }
         if (a.type === "analyze") {
-          const provider = this.agent(t);
+          const reviewer = a.reviewer ? assigned(a.reviewer) : assigned(t);
+          const provider = this.agent(t, reviewer);
+          if (
+            (a.reviewer || a.preview) &&
+            reviewPreview(t, reviewer).stamp !== a.preview
+          )
+            throw Error(
+              "Review the current recipient and diff before sending.",
+            );
           const ctrl = this.register(t, (next) => {
             next.review!.reviewing = true;
           });
-          void analyze(t, provider, ctrl.signal)
+          void analyze(t, provider, ctrl.signal, reviewer)
             .catch((e) => {
               t.error = ctrl.signal.aborted ? "Review stopped." : describe(e);
             })
@@ -472,6 +495,7 @@ export class Tasks {
     fix: PullFix,
     linked: Task | undefined,
     active: () => boolean,
+    executor?: Assignment,
   ) {
     if (!this.deliveries) throw Error("Delivery unavailable.");
     const delivery = await this.deliveries.prepareFix(root, data, fix);
@@ -503,7 +527,7 @@ export class Tasks {
               plan: t.plan,
               messages: t.messages,
             };
-            t.model = model;
+            // A linked fix keeps the original implementation assignment.
             this.agent(t);
             t.review!.pending = undefined;
             t.delivery = {
@@ -546,6 +570,7 @@ export class Tasks {
         base,
         title: fix.title,
         body: "Selected findings from PR #" + data.key.number,
+        executor,
         ticket,
         model,
         provider: owner.provider,
@@ -659,6 +684,7 @@ export class Tasks {
       checks: [],
       updated: Date.now(),
     };
+    if (a.executor) t.executor = assigned(a.executor);
     t.sourceSession = source?.link;
     return t;
   }
@@ -999,7 +1025,12 @@ export class Tasks {
             this.checking.delete(t.id);
           }
         } else {
-          this.agent(t);
+          this.checking.add(t.id);
+          try {
+            await this.agent(t).verify?.(AbortSignal.timeout(20000));
+          } finally {
+            this.checking.delete(t.id);
+          }
           if (a.download) {
             if (
               (r.step !== "setup" && !(t.project && r.step === "check")) ||
@@ -1122,6 +1153,11 @@ export class Tasks {
         if (destination) this.publishing.delete(destination);
         this.checking.delete(t.id);
       }
+    } else if (a.type === "previewReview") {
+      verify(t, a);
+      const reviewer = assigned(a.reviewer);
+      this.agent(t, reviewer);
+      return { tasks: this.list(), reviewPreview: reviewPreview(t, reviewer) };
     } else if ("serial" in a) {
       await this.reviewAction(t, a);
     } else if (a.type === "linkIssue" || a.type === "unlinkIssue") {
@@ -1160,9 +1196,10 @@ export class Tasks {
           throw Error(
             "Save the edited plan and review its new version before approving.",
           );
-        this.agent(t);
+        const provider = this.agent(t);
         this.checking.add(t.id);
         try {
+          await provider.verify?.(AbortSignal.timeout(20000));
           await verifyProject(t);
           if (t.checkoutIdentity && !t.fix && !t.sourceSession)
             await verifyRepository({
@@ -1185,6 +1222,32 @@ export class Tasks {
           this.checking.delete(t.id);
         }
       } else if (a.type === "save" || a.type === "discuss") {
+        if (a.executor) {
+          if (
+            !t.sourceSession ||
+            t.version ||
+            t.messages.length ||
+            t.approved ||
+            t.fix ||
+            t.executor
+          )
+            throw Error("This task already has an implementing agent.");
+          const choice = assigned(a.executor);
+          this.agent(t, choice);
+          if (
+            a.type === "save" &&
+            JSON.stringify(plan) === JSON.stringify(t.plan)
+          )
+            throw Error(
+              "Save a plan or send planning guidance to assign an agent.",
+            );
+          if (a.type === "discuss" && !a.instruction?.trim())
+            throw Error("Send planning guidance to assign an agent.");
+          // Publish the assignment only after durable storage succeeds.
+          const next = { ...t, executor: choice };
+          this.store.save(next);
+          t.executor = choice;
+        }
         if (a.type === "discuss") this.agent(t);
         if (JSON.stringify(plan) !== JSON.stringify(t.plan)) {
           t.awaitingInput = false;

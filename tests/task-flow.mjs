@@ -275,6 +275,17 @@ export async function testTask(app, win) {
   const click = (name) =>
     win.getByRole("button", { name, exact: true }).click({ timeout: 5000 });
   await click("Plan issue");
+  await click("Connections");
+
+  await win.getByText("Verified for tasks and reviews").waitFor();
+  await win
+    .locator("dialog.scrim")
+    .getByLabel("Close", { exact: true })
+    .click();
+  const picker = win.getByLabel("Implement with", { exact: true });
+  await picker.selectOption({ label: "Claude Code · claude-sonnet-fixture" });
+  await picker.selectOption({ label: "Codex · gpt-6.2-sol" });
+  await win.screenshot({ path: "release/agent-choice.png", scale: "css" });
   await click("Choose a local Git repository");
   await win.getByText(/Uncommitted changes stay/).waitFor();
   await click("Draft plan");
@@ -393,10 +404,26 @@ export async function testTask(app, win) {
     .fill("Treat an empty string as a missing session and test it.");
   await click("Add comment");
   await click("AI review");
+  const reviewer = win.getByLabel("Review with", { exact: true });
+  await reviewer.selectOption({ label: "Claude Code · claude-sonnet-fixture" });
+  await win.getByText("Inspect exact project data to be sent").click();
+  const preview = await win.locator(".agent-preview pre").innerText();
+  assert.doesNotMatch(preview, /Treat an empty string as a missing session/);
+  await win.screenshot({ path: "release/agent-review.png", scale: "css" });
+  await click("Cancel");
+  assert.equal(await app.evaluate(() => globalThis.claudePrompts.length), 1);
+  await click("AI review");
+  await reviewer.selectOption({ label: "Claude Code · claude-sonnet-fixture" });
   await click("Start review");
   await win
     .getByText("Cover invalid session identifiers.")
     .waitFor({ timeout: 15000 });
+  const prompts = await app.evaluate(() => globalThis.claudePrompts);
+  assert.equal(prompts.length, 2);
+  assert.deepEqual(
+    JSON.parse(prompts[1].split("\n").at(-1)),
+    JSON.parse(preview),
+  );
   await win.screenshot({ path: "release/review-threads.png", scale: "css" });
   await win.getByRole("button", { name: "File issue" }).last().click();
   await win

@@ -1,3 +1,4 @@
+import { agentLabel } from "../tasks/types";
 import { useState } from "react";
 import { CirclePlus, Pencil, Trash2 } from "lucide-react";
 import type { Thread, Action } from "./types";
@@ -82,7 +83,13 @@ export function ThreadCard({
       id={"feedback-" + th.id}
     >
       <div className="i-line">
-        <strong>{th.author === "you" ? "You" : "AI finding"}</strong>
+        <strong>
+          {th.author === "you"
+            ? "You"
+            : th.reviewer
+              ? agentLabel(th.reviewer)
+              : "AI finding"}
+        </strong>
         <small>
           R{th.anchor.revision}
           {outdated ? " · Outdated" : ""}

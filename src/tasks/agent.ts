@@ -12,7 +12,7 @@ import path from "node:path";
 import type { AgentProvider } from "../provider";
 import { selectedFeedback, recordReplies } from "../review/service";
 import { blob, manifest, permitted, snapshot } from "./git";
-import type { Plan, Task } from "./types";
+import { assigned, type Plan, type Task } from "./types";
 
 function strings(v: unknown, max: number) {
   if (
@@ -60,6 +60,7 @@ export async function work(
   implement: boolean,
   pass?: Pass,
 ) {
+  const choice = assigned(t);
   const feedback = selectedFeedback(t);
   const files = await manifest(
     t,
@@ -114,7 +115,10 @@ export async function work(
     attempts = 0;
   for (let round = 0; round < 10; round++) {
     signal.throwIfAborted();
-    if (provider.info().active !== t.account)
+    if (
+      provider.info().id !== choice.provider ||
+      provider.info().active !== choice.account
+    )
       throw Error("Reconnect the original agent account.");
     const input = JSON.stringify({
       ...(continuation ? {} : data),
@@ -146,7 +150,7 @@ export async function work(
         input,
       files: [],
       signal,
-      model: t.model,
+      model: choice.model,
       continuation,
       onContinuation: (id) => {
         if (provider.info().capabilities.resume) continuation = id;
@@ -156,6 +160,8 @@ export async function work(
       },
     });
     signal.throwIfAborted();
+    if (provider.info().active !== choice.account)
+      throw Error("The selected agent account changed.");
     let answer;
     try {
       answer = JSON.parse(

@@ -1,4 +1,10 @@
-import { phaseName, runningTask, type Task } from "../tasks/types";
+import {
+  assigned,
+  agentLabel,
+  phaseName,
+  runningTask,
+  type Task,
+} from "../tasks/types";
 import type { Session } from "../shared";
 import { accountId } from "../delivery/types";
 import { taskStatus } from "../delivery/status";
@@ -56,6 +62,7 @@ export type WorkspaceBridge = {
 export type Group =
   "My PRs" | "Needs you" | "Incoming" | "Running" | "Queued" | "Recent";
 export type Item = {
+  agent?: string;
   feature?: string;
   id: string;
   project: string;
@@ -106,6 +113,7 @@ export function taskItem(t: Task): Item {
     project: project.title ?? project.name,
     projectId: scopeId(t.scope),
     title: t.fix?.title ?? t.issue.title,
+    agent: agentLabel(assigned(t)),
     updated: t.updated,
     icon: "diff",
     action: "Open task",
@@ -115,6 +123,7 @@ export function taskItem(t: Task): Item {
     keywords: [
       project.name,
       t.issue.display,
+      agentLabel(assigned(t)),
       t.delivery?.pull && "PR #" + t.delivery.pull.number,
       ...(t.links ?? []).map((l) => l.display),
     ]

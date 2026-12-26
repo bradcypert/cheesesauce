@@ -545,3 +545,62 @@
 .t-queued .activity-actions {
   padding: 4px 0;
 }
+
+.agent-choice {
+  margin: 14px 0;
+  border-block: 1px solid var(--line);
+  padding: 12px 0 8px;
+}
+.agent-choice > label,
+.agent-choice > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+.agent-choice > label {
+  font-weight: 600;
+  color: var(--ink);
+}
+.agent-choice select {
+  max-width: 100%;
+  min-width: 0;
+  font: 500 13px DM;
+  background: var(--rail);
+  border: 1px solid #434452;
+  border-radius: 7px;
+  padding: 7px;
+  color: var(--ink);
+}
+.agent-choice small {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+.agent-choice > div button {
+  color: var(--lilac);
+  padding: 6px 0;
+  font-size: 12px;
+}
+.agent-connection {
+  margin-top: 18px;
+  border-top: 1px solid #41424e;
+}
+.agent-connection small {
+  color: var(--muted);
+}
+.agent-preview pre {
+  max-height: 32vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 12px/1.55 Jet;
+  padding: 12px;
+  background: var(--rail);
+}
+.agent-preview summary {
+  cursor: pointer;
+  color: var(--lilac);
+}

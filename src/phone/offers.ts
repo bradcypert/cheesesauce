@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Tasks } from "../tasks/service";
-import type { Task } from "../tasks/types";
+import { assigned, agentLabel, type Task } from "../tasks/types";
 import type { PlanOffer } from "./types";
 
 function preview(t: Task) {
@@ -10,7 +10,7 @@ function preview(t: Task) {
     title: t.fix?.title ?? t.issue.title,
     base: t.base,
     project: t.scope.project.title ?? t.scope.project.name,
-    model: t.model,
+    model: t.executor ? agentLabel(assigned(t)) : t.model,
   };
 }
 export class PlanOffers {

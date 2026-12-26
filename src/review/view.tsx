@@ -1,3 +1,9 @@
+import {
+  AgentPicker,
+  useAgentChoice,
+  ConnectionWarning,
+} from "../tasks/AgentPicker";
+import { assigned, agentLabel, type Assignment } from "../tasks/types";
 import { ProjectSummary } from "../projects/view";
 import { Sources } from "../combine/view";
 import { nextStep } from "../delivery/types";
@@ -52,6 +58,33 @@ type Props = {
   openPR: () => void;
   update: () => Promise<void>;
 };
+
+function ReviewDisclosure({ input }: { input: string }) {
+  const data = useMemo(
+    () => JSON.parse(input) as { files: { path: string }[]; checks: unknown[] },
+    [input],
+  );
+  return (
+    <div className="agent-preview">
+      <details>
+        <summary>
+          {data.files.length} {data.files.length === 1 ? "file" : "files"} in
+          the diff · {data.checks.length} check{" "}
+          {data.checks.length === 1 ? "result" : "results"}
+        </summary>
+        {data.files.map((file, i) => (
+          <code className="t-path" key={i}>
+            {file.path}
+          </code>
+        ))}
+      </details>
+      <details>
+        <summary>Inspect exact project data to be sent</summary>
+        <pre>{JSON.stringify(data, null, 2)}</pre>
+      </details>
+    </div>
+  );
+}
 
 export function Review({
   featureDelivery,
@@ -112,6 +145,58 @@ export function Review({
       onReportOpened();
     }
   }, [report]);
+  const reviewer = useAgentChoice(assigned(t));
+  const selection = JSON.stringify(reviewer.selected);
+  const [preview, setPreview] = useState<{
+    selection: string;
+    input: string;
+    stamp: string;
+    tree: string;
+    serial: number;
+  }>();
+  const [previewError, setPreviewError] = useState("");
+  const tree = t.revision!.tree;
+  const ready =
+    preview &&
+    reviewer.ready &&
+    preview.selection === selection &&
+    preview.tree === tree &&
+    preview.serial === r.serial;
+  useEffect(() => {
+    setPreview(undefined);
+    setPreviewError("");
+    if (modal !== "analyze" || !reviewer.ready) return;
+    let current = true;
+    const chosen: Assignment = JSON.parse(selection);
+    void window.desktop.tasks
+      .act({
+        type: "previewReview",
+        id: t.id,
+        tree,
+        serial: r.serial,
+        reviewer: chosen,
+      })
+      .then((result) => {
+        if (!current) return;
+        if (result.reviewPreview)
+          setPreview({
+            ...result.reviewPreview,
+            selection,
+            tree,
+            serial: r.serial,
+          });
+        else setPreviewError(result.error || "Review preview unavailable.");
+      })
+      .catch(() => {
+        if (current) setPreviewError("Could not prepare this review.");
+      });
+    return () => {
+      current = false;
+    };
+  }, [modal, t.id, tree, r.serial, selection, reviewer.ready]);
+  const reports = r.analyses?.filter(
+    (a) => a.revision === current && a.tree === revision.tree,
+  );
   const [panel, open] = useState<"threads" | "files">();
   const body = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -232,6 +317,7 @@ export function Review({
       return (
         <div className="r-thread" id={"feedback-" + th.id} key={th.id}>
           <strong>{label(th.anchor)}</strong>
+          {th.reviewer && <small>{agentLabel(th.reviewer)}</small>}
           <p>{th.text}</p>
           {th.replies
             .filter((x) => x.revision <= current)
@@ -334,6 +420,9 @@ export function Review({
           <span className="r-state">
             <CircleCheck />
             {approval ? "Accepted locally" : "Awaiting review"}
+          </span>
+          <span className="t-model" title={agentLabel(assigned(t))}>
+            {agentLabel(assigned(t))}
           </span>
           <span className="r-branch" title={t.folder}>
             <GitBranch />
@@ -563,12 +652,25 @@ export function Review({
             <button onClick={() => forget(undefined)}>Dismiss</button>
           </Note>
         )}
+        {!past && <ConnectionWarning agent={assigned(t)} />}
         {past && (
           <Note>
             Viewing a previous revision. Return to Latest to add feedback.
           </Note>
         )}
-        {!past && r.analysis && (
+        {reports?.map((a, i) => (
+          <div key={i} className="r-analysis">
+            <Sparkles />
+            <span>
+              <strong>
+                {agentLabel(a.reviewer)} · R{current}
+              </strong>
+              <br />
+              {a.summary}
+            </span>
+          </div>
+        ))}
+        {!reports?.length && !past && r.analysis && (
           <div className="r-analysis">
             <Sparkles />
             {r.analysis}
@@ -625,7 +727,10 @@ export function Review({
           <button
             className="r-ai"
             disabled={busy || !!past || !!draft}
-            onClick={() => show("analyze")}
+            onClick={() => {
+              reviewer.choose(assigned(t));
+              show("analyze");
+            }}
           >
             <Sparkles />
             AI review
@@ -768,17 +873,26 @@ export function Review({
                   <code>{t.branch}</code>
                 </>
               ) : modal === "analyze" ? (
-                <p>
-                  The agent will receive the current diff, plan and check status
-                  in a fresh read-only session. Findings stay local and
-                  unselected until you choose them.
-                </p>
+                <>
+                  <p>
+                    Revision {number} · Implementing agent{" "}
+                    {agentLabel(assigned(t))}
+                  </p>
+                  <AgentPicker value={reviewer} disabled={busy} review />
+                  <p>
+                    Read-only review of the full eligible diff, plan and check
+                    status. No logs, private comments or other reviews are
+                    included. Findings start unselected.
+                  </p>
+                  {previewError && <Note>{previewError}</Note>}
+                  {ready && <ReviewDisclosure input={preview.input} />}
+                </>
               ) : (
                 <>
                   <p>
-                    One more local pass on revision {number}. Only the selected
-                    threads go to the agent, along with the plan and relevant
-                    source files.
+                    One more local pass with {agentLabel(assigned(t))} on
+                    revision {number}. Only the selected threads go to the
+                    agent, along with the plan and relevant source files.
                   </p>
                   {chosen.map((th) => (
                     <div className="r-preview" key={th.id}>
@@ -825,14 +939,18 @@ export function Review({
                 <button onClick={() => show(undefined)}>Cancel</button>
                 <div className="spacer" />
                 <button
-                  disabled={locked}
+                  disabled={locked || (modal === "analyze" && !ready)}
                   className="i-primary"
                   onClick={() =>
                     send(
                       modal === "send"
                         ? { type: "revise", threads: chosen.map((x) => x.id) }
                         : modal === "analyze"
-                          ? { type: "analyze" }
+                          ? {
+                              type: "analyze",
+                              reviewer: reviewer.selected,
+                              preview: preview?.stamp,
+                            }
                           : { type: "accept" },
                     )
                   }

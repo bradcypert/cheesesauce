@@ -1,3 +1,5 @@
+import { AgentPicker, useAgentChoice } from "../tasks/AgentPicker";
+import { agentLabel } from "../tasks/types";
 import { ProjectSelect } from "../projects/view";
 import { useState } from "react";
 import { FolderOpen, ArrowRight } from "lucide-react";
@@ -25,6 +27,7 @@ export function FixDialog({
   close: () => void;
   start: (id: string) => Promise<void>;
 }) {
+  const choice = useAgentChoice(agent && { ...owner, model: agent.model });
   const { pull, source, linkedFix } = launch;
   const info = pull.authorDetails!;
   const [checks, pick] = useState<number[]>([]),
@@ -52,6 +55,7 @@ export function FixDialog({
           selection: { checks, logs, threads },
           checkout: repo?.ticket,
           model: agent.model,
+          executor: linked ? undefined : choice.selected,
         });
         show(r.fix);
       } else if (preview) {
@@ -106,10 +110,13 @@ export function FixDialog({
               from <code>{preview.root}</code>.
             </p>
             <p>
-              {agent?.name} · {preview.model} will receive these findings and
-              eligible file paths at <code>{pull.head.slice(0, 12)}</code>. It
-              can read text files at this commit. Local edits stay out. Selected
-              findings and the plan will be saved in the local task.
+              {preview.executor
+                ? agentLabel(preview.executor)
+                : agent?.name + " · " + preview.model}{" "}
+              will receive these findings and eligible file paths at{" "}
+              <code>{pull.head.slice(0, 12)}</code>. It can read text files at
+              this commit. Local edits stay out. Selected findings and the plan
+              will be saved in the local task.
             </p>
             {preview.items.map((i) => (
               <article key={i.id}>
@@ -125,6 +132,7 @@ export function FixDialog({
           </>
         ) : (
           <>
+            {!linked && <AgentPicker value={choice} disabled={!!busy} />}
             <h3>What needs fixing?</h3>
             {info.checks.map(
               (c, i) =>

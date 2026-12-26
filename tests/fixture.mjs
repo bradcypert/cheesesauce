@@ -161,6 +161,8 @@ export async function testInference(app, win, authorization) {
     callback.searchParams.set("client_id", "test-client");
     assert.equal((await fetch(callback)).status, 200);
     await win.getByText("Got it").click({ timeout: 8000 });
+    await win.locator("dialog.scrim").waitFor({ state: "hidden" });
+    await connectClaude(app, win);
     await win.getByLabel("Attach files").click();
     await win.getByLabel("Send message").click();
     await win
@@ -198,6 +200,15 @@ export async function testInference(app, win, authorization) {
     await testIssues(app, win);
     await testExplore(app, win, requests);
     await queue.exercise(win);
+    assert.equal(
+      await app.evaluate(
+        () =>
+          globalThis.claudePrompts.filter((text) =>
+            text.includes("Filter archived tasks"),
+          ).length,
+      ),
+      2,
+    );
     await win.getByLabel("Connection settings").click();
     await win.getByText("Sign out", { exact: true }).click();
     await win.getByText("Signed out").waitFor();
@@ -208,4 +219,118 @@ export async function testInference(app, win, authorization) {
     api.closeAllConnections();
     api.close();
   }
+}
+
+async function connectClaude(app, win) {
+  // Simulate the installed CLI in the packaged process. Never launch a real
+  // Claude executable or use a developer's sign-in during smoke tests.
+  await app.evaluate(() => {
+    const fs = process.getBuiltinModule("node:fs/promises");
+    const cp = process.getBuiltinModule("node:child_process");
+    const original = cp.execFile,
+      real = fs.realpath;
+    fs.realpath = async (file, ...rest) =>
+      /[\\/]claude(\.exe)?$/.test(file)
+        ? "fixture-claude"
+        : real(file, ...rest);
+    globalThis.claudePrompts = [];
+    cp.execFile = (bin, args, opts, cb) => {
+      if (
+        !opts?.env?.CLAUDE_CODE_SAFE_MODE ||
+        (!args.includes("--print") &&
+          args[0] !== "auth" &&
+          args[0] !== "--help")
+      )
+        return original(bin, args, opts, cb);
+      if (bin !== "fixture-claude")
+        throw Error("Unexpected CLI path in smoke test.");
+      return {
+        stdin: {
+          on() {
+            return this;
+          },
+          end(input) {
+            if (args[0] === "auth")
+              return cb(
+                null,
+                JSON.stringify({
+                  loggedIn: true,
+                  authMethod: "claude.ai",
+                  apiProvider: "firstParty",
+                  subscriptionType: "pro",
+                  email: "test@example.invalid",
+                  orgId: "test-org",
+                }),
+              );
+            if (args[0] === "--help")
+              return cb(
+                null,
+                "--tools --disallowedTools --strict-mcp-config --no-session-persistence --disable-slash-commands --safe-mode",
+              );
+            globalThis.claudePrompts.push(input);
+            const answer = input.includes("Filter archived tasks")
+              ? input.includes("Plan the requested work")
+                ? {
+                    plan: {
+                      body: "Filter archived tasks",
+                      files: ["filter.js"],
+                      checks: [],
+                    },
+                    message: "Proposed a focused local change.",
+                  }
+                : {
+                    message: "Added filter.js",
+                    edits: [
+                      {
+                        path: "filter.js",
+                        create: "export const ready = true;\n",
+                      },
+                    ],
+                  }
+              : input.includes("Independently review")
+                ? {
+                    summary: "One input case needs coverage.",
+                    findings: [
+                      {
+                        file: 1,
+                        row: 1,
+                        text: "Cover invalid session identifiers.",
+                      },
+                    ],
+                  }
+                : { message: "ready" };
+            cb(
+              null,
+              [
+                {
+                  type: "system",
+                  subtype: "init",
+                  model: "claude-sonnet-fixture",
+                  tools: [],
+                  mcp_servers: [],
+                  apiKeySource: "none",
+                },
+                {
+                  type: "result",
+                  subtype: "success",
+                  is_error: false,
+                  result: JSON.stringify(answer),
+                },
+              ]
+                .map((x) => JSON.stringify(x))
+                .join("\n"),
+            );
+          },
+        },
+      };
+    };
+  });
+
+  await win.getByLabel("Connection settings").click();
+  await win.getByRole("button", { name: "Test CLI connection" }).click();
+  await win.getByText("Verified for tasks and reviews").waitFor();
+  await win
+    .locator("dialog.scrim")
+    .getByLabel("Close", { exact: true })
+    .click();
 }

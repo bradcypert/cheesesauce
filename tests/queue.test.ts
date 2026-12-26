@@ -89,6 +89,22 @@ async function fixture(t: TestContext) {
       );
     },
   } as unknown as AgentProvider;
+  const alternateCalls: string[] = [];
+  let available = true;
+  const alternate = {
+    ...agent,
+    info: () => ({
+      ...agent.info(),
+      id: "claude",
+      active: available ? "other" : undefined,
+      models: [{ id: "sonnet", label: "Sonnet" }],
+    }),
+    run: async (turn: Turn) => {
+      assert.equal(turn.model, "sonnet");
+      alternateCalls.push(turn.text);
+      await agent.run(turn);
+    },
+  };
   const make = () =>
     new Tasks(
       storage,
@@ -102,6 +118,10 @@ async function fixture(t: TestContext) {
       },
       async () => assert.fail(),
       () => {},
+      undefined,
+      undefined,
+      undefined,
+      [alternate],
     );
   const tasks = make();
   t.after(async () => {
@@ -111,7 +131,11 @@ async function fixture(t: TestContext) {
   });
   const repo = await tasks.choose(root);
   const task = (id: string) => tasks.list().find((t) => t.id === id)!;
-  const plan = async (name: string, file = name + ".ts") => {
+  const plan = async (
+    name: string,
+    file = name + ".ts",
+    executor?: Task["executor"],
+  ) => {
     const { id } = await tasks.handle({
       type: "local",
       ticket: repo.ticket,
@@ -120,6 +144,7 @@ async function fixture(t: TestContext) {
       model: "model",
       instruction: "plan",
       title: name,
+      executor,
       body: file,
     });
     await until(() => task(id!).phase === "draft");
@@ -153,6 +178,8 @@ async function fixture(t: TestContext) {
     approve,
     manage,
     started,
+    alternateCalls,
+    disconnect: () => (available = false),
     release,
     make,
     advance,
@@ -421,4 +448,84 @@ test("queued combined checks revalidate source worktrees and never start an agen
   assert.equal(task(combined).checks[0].output, "check both");
   assert.equal(task(combined).run?.attempts[0].kind, "checks");
   assert.equal(started.length, 3);
+});
+
+test("different agents share capacity and workspaces, isolate stops and retain assignments after restart", async (t) => {
+  const f = await fixture(t);
+  const executor = { provider: "claude", account: "other", model: "sonnet" };
+  const a = await f.plan("alpha"),
+    b = await f.plan("bravo", "bravo.ts", executor),
+    c = await f.plan("charlie", "charlie.ts", executor);
+  await Promise.all([f.approve(a), f.approve(b)]);
+  await until(() => f.started.length === 2);
+  assert.notEqual(f.task(a).folder, f.task(b).folder);
+  assert.deepEqual(f.task(b).executor, executor);
+  assert.equal(f.task(b).provider, "agent");
+  assert.equal(f.task(b).account, "test");
+  assert.equal(f.alternateCalls.length, 3);
+  assert.ok(f.alternateCalls.every((text) => !text.includes("alpha")));
+  await f.approve(c);
+  assert.equal(f.task(c).phase, "queued");
+  await f.tasks.handle({
+    type: "stop",
+    id: a,
+    operation: f.task(a).operation!,
+  });
+  await until(() => f.started.includes("charlie"));
+  assert.equal(f.task(b).phase, "implementing");
+  f.release.get("bravo")!();
+  f.release.get("charlie")!();
+  await until(() => !f.tasks.busy);
+  f.disconnect();
+  assert.deepEqual(
+    f
+      .make()
+      .list()
+      .find((x) => x.id === b)?.executor,
+    executor,
+  );
+  assert.equal(f.task(b).checks[0].status, "passed");
+  assert.match(taskItem(f.task(b)).agent!, /Claude Code/);
+  f.account("different");
+  assert.equal(f.tasks.list().length, 0);
+});
+
+test("a disconnected queued agent cannot be replaced by the workspace provider", async (t) => {
+  const f = await fixture(t);
+  await f.tasks.handle({ type: "limit", limit: 1 });
+  const a = await f.plan("first"),
+    b = await f.plan("second", "second.ts", {
+      provider: "claude",
+      account: "other",
+      model: "sonnet",
+    });
+  await f.approve(a);
+  await until(() => f.started.length === 1);
+  await f.approve(b);
+  f.disconnect();
+  f.release.get("first")!();
+  await until(() => !!f.task(b).queue?.hold);
+  assert.equal(f.task(b).queue?.hold, "stale");
+  assert.deepEqual(f.started, ["first"]);
+  assert.equal(f.alternateCalls.length, 1);
+  assert.equal(f.tasks.list().length, 2);
+});
+
+test("changing the assigned agent invalidates a queued approval even with the same plan and workspace", async (t) => {
+  const f = await fixture(t);
+  await f.tasks.handle({ type: "limit", limit: 1 });
+  const a = await f.plan("alpha"),
+    b = await f.plan("beta");
+  await f.approve(a);
+  await until(() => f.started.length === 1);
+  await f.approve(b);
+  f.task(b).executor = {
+    provider: "claude",
+    account: "other",
+    model: "sonnet",
+  };
+  f.release.get("alpha")!();
+  await until(() => f.task(b).queue?.hold === "stale");
+  assert.equal(f.alternateCalls.length, 0);
+  assert.deepEqual(f.started, ["alpha"]);
 });

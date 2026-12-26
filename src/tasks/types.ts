@@ -83,7 +83,25 @@ export type QueueEntry = {
   allowOverlap?: string;
   conflict?: string;
 };
+export type Assignment = { provider: string; account: string; model: string };
+export function assigned(
+  t: Assignment & { executor?: Assignment },
+): Assignment {
+  const { provider, account, model } = t.executor ?? t;
+  return { provider, account, model };
+}
+export function agentLabel(a: Assignment) {
+  const name =
+    a.provider === "codex"
+      ? "Codex"
+      : a.provider === "claude"
+        ? "Claude Code"
+        : a.provider;
+  return name + " · " + a.model;
+}
 export type Task = {
+  // provider/account remain the workspace owner, even when another agent runs.
+  executor?: Assignment;
   feature?: import("../features/model").Membership;
   combined?: import("../combine/types").Combined;
   started?: number;
@@ -157,6 +175,7 @@ export type TaskAction =
   | import("../review/types").ReviewAction
   | {
       type: "import";
+      executor?: Assignment;
       project?: { id: string; version: number };
       ticket: string;
       provider: string;
@@ -191,9 +210,11 @@ export type TaskAction =
       provider: string;
       model: string;
       instruction: string;
+      executor?: Assignment;
     })
   | {
       type: "discuss" | "save" | "approve";
+      executor?: Assignment;
       confirmedBase?: string;
       queueIfBusy?: boolean;
       options?: RunOptions;
@@ -219,6 +240,7 @@ export type TaskAction =
   | { type: "stop"; id: string; operation: string }
   | { type: "refresh" | "open"; id: string };
 export type Result = {
+  reviewPreview?: { input: string; stamp: string };
   project?: import("../projects/model").Snapshot;
   features?: import("../features/model").Feature[];
   diff?: string;

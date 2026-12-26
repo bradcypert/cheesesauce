@@ -37,6 +37,7 @@ export type Session = {
 };
 export type Snapshot = {
   providers: ProviderInfo[];
+  taskProviders?: ProviderInfo[];
   sessions: Session[];
   running?: string;
 };

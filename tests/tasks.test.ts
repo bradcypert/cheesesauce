@@ -54,6 +54,7 @@ function fixture(
   offline = false,
   host?: CodeHost,
   tools?: NpmToolchain,
+  taskProviders: AgentProvider[] = [],
 ) {
   const dir = mkdtempSync(path.join(tmpdir(), "task test ü "));
   t.after(() => rmSync(dir, { force: true, recursive: true, maxRetries: 4 }));
@@ -142,6 +143,8 @@ function fixture(
       notify,
       host ? new Deliveries(host) : undefined,
       tools,
+      undefined,
+      taskProviders,
     );
   const tasks = service();
   async function start() {
@@ -1892,10 +1895,16 @@ test("author fix from a missing remote commit isolates the index, pins evidence,
       type: "previewFix",
       source,
       model: "test",
+      executor: { provider: "claude", account: "unrelated", model: "sonnet" },
       selection: { threads: ["abc"], logs: [], checks: [] },
     })
   ).fix!;
   assert.equal(linked.linked, id);
+  assert.deepEqual(linked.executor, {
+    provider: "a",
+    account: "test",
+    model: "test",
+  });
   responses.push({ plan, message: "Second fix" });
   await again.handle({ type: "startFix", source, token: linked.token });
   const second = await settle();
@@ -2311,8 +2320,9 @@ test("feature validation rejects missing steps, duplicate links and cycles with 
 async function featureFixture(
   t: import("node:test").TestContext,
   plan = exportPlan,
+  taskProviders: AgentProvider[] = [],
 ) {
-  const f = fixture(t, true);
+  const f = fixture(t, true, undefined, undefined, taskProviders);
   const { tasks, responses, storage } = f;
   let feature: Feature;
   storage.saveFeature = (x) => {
@@ -2665,4 +2675,195 @@ test("a private snapshot sees same-size edits made within the original index tim
   } as Task);
   assert.match(captured.patch, /\+value = 2/);
   assert.deepEqual(readFileSync(index), before);
+});
+
+for (const alternateImplements of [false, true])
+  test(
+    "independent review and approved feedback return to the original " +
+      (alternateImplements ? "alternate agent" : "workspace agent"),
+    async (t) => {
+      const alternate = {
+        provider: "claude",
+        account: "team",
+        model: "sonnet",
+      };
+      const owner = { provider: "a", account: "test", model: "test" };
+      const reviewer = alternateImplements ? owner : alternate;
+      const executor = alternateImplements ? alternate : owner;
+      const requests: string[] = [],
+        answers: unknown[] = [];
+      const other = {
+        info: () => ({
+          id: alternate.provider,
+          active: alternate.account,
+          capabilities: { readOnly: true },
+          models: [{ id: alternate.model }],
+        }),
+        run: async (turn: Turn) => {
+          assert.equal(turn.model, alternate.model);
+          requests.push(turn.text);
+          turn.onText(JSON.stringify(answers.shift()));
+        },
+      } as unknown as AgentProvider;
+      const f = fixture(t, false, undefined, undefined, [other]);
+      const { tasks, settle } = f;
+      f.responses.splice(2, 1);
+      if (alternateImplements) answers.push(...f.responses.splice(0));
+      const repo = await tasks.choose(f.root);
+      const request = {
+        type: "start" as const,
+        scope,
+        key: "KEY",
+        base: repo.branches[0],
+        ticket: repo.ticket,
+        provider: owner.provider,
+        model: owner.model,
+        instruction: "private planning conversation",
+        executor,
+      };
+      await tasks.handle(request);
+      const d = await settle();
+      assert.equal(d.error, undefined);
+      assert.deepEqual(d.executor, executor);
+      await assert.rejects(
+        tasks.handle({
+          type: "discuss",
+          id: d.id,
+          version: d.version,
+          plan,
+          executor: reviewer,
+          instruction: "switch",
+        }),
+        /already/,
+      );
+      await tasks.handle({ type: "approve", id: d.id, version: 1, plan });
+      const first = await settle();
+      assert.equal(first.error, undefined);
+      const reviewerCalls = alternateImplements ? f.prompts : requests;
+      const writerCalls = alternateImplements ? requests : f.prompts;
+      const reviewerAnswers = alternateImplements ? f.responses : answers;
+      const writerAnswers = alternateImplements ? answers : f.responses;
+      assert.equal(reviewerCalls.length, 0);
+      await tasks.handle({
+        type: "comment",
+        ...at(first),
+        point: { file: 0, row: 2 },
+        text: "Private local note",
+      });
+      const before = at(tasks.list()[0]);
+      const { reviewPreview } = await tasks.handle({
+        type: "previewReview",
+        ...before,
+        reviewer,
+      });
+      assert.ok(reviewPreview);
+      assert.doesNotMatch(
+        reviewPreview.input,
+        /Private local note|private planning conversation|console output|temporary-access/,
+      );
+      assert.equal(JSON.parse(reviewPreview.input).checks[0].output, undefined);
+      assert.equal(reviewerCalls.length, 0);
+      const action = {
+        type: "analyze" as const,
+        ...before,
+        reviewer,
+        preview: reviewPreview.stamp,
+      };
+      await assert.rejects(
+        tasks.handle({ ...action, reviewer: executor }),
+        /recipient/,
+      );
+      await assert.rejects(
+        tasks.handle({ ...action, preview: "wrong" }),
+        /recipient/,
+      );
+      reviewerAnswers.push({
+        summary: "Check values",
+        findings: [
+          { file: 0, row: 2, text: "Use 43 instead." },
+          { file: 0, row: 2, text: "Other private finding." },
+        ],
+        edits: [{ path: "main.js", delete: true }],
+      });
+      await tasks.handle(action);
+      const reviewed = await settle();
+      assert.equal(reviewed.error, undefined);
+      assert.equal(reviewerCalls.length, 1);
+      assert.ok(reviewerCalls[0].endsWith(reviewPreview.input));
+      assert.equal(reviewed.revision!.tree, first.revision!.tree);
+      assert.deepEqual(reviewed.review!.analyses![0].reviewer, reviewer);
+      const th = reviewed.review!.threads[1];
+      assert.deepEqual(th.reviewer, reviewer);
+      assert.deepEqual(th.sent, []);
+      await assert.rejects(tasks.handle(action), /changed/);
+      writerAnswers.push({ summary: "Another review", findings: [] });
+      await tasks.handle({ type: "analyze", ...at(reviewed) });
+      const twice = await settle();
+      assert.equal(twice.review!.analyses!.length, 2);
+      writerAnswers.push({
+        message: "Updated values",
+        edits: [
+          { path: "main.js", find: "42", replace: "43" },
+          { path: "tests/value.js", find: "42", replace: "43" },
+        ],
+        replies: [{ id: th.id, text: "Changed to 43" }],
+      });
+      await tasks.handle({ type: "revise", ...at(twice), threads: [th.id] });
+      const revised = await settle();
+      assert.equal(revised.error, undefined);
+      assert.equal(revised.checks[0].status, "passed");
+      assert.match(writerCalls.at(-1)!, /Use 43/);
+      assert.doesNotMatch(
+        writerCalls.at(-1)!,
+        /Other private finding|Private local note/,
+      );
+      assert.equal(reviewerCalls.length, 1);
+      assert.equal(revised.review!.accepted, undefined);
+      const reopened = f.service().list()[0];
+      assert.deepEqual(reopened.executor, executor);
+      assert.equal(reopened.review!.analyses![0].tree, first.revision!.tree);
+      assert.notEqual(reopened.revision!.tree, first.revision!.tree);
+    },
+  );
+
+test("a deferred feature task picks an agent before planning without changing its feature owner", async (t) => {
+  const executor = { provider: "claude", account: "team", model: "sonnet" };
+  const calls: string[] = [];
+  const alternate = {
+    info: () => ({
+      id: "claude",
+      active: "team",
+      models: [{ id: "sonnet" }],
+      capabilities: { readOnly: true },
+    }),
+    run: async (turn: Turn) => {
+      calls.push(turn.text);
+      turn.onText(JSON.stringify({ message: "Drafted", plan }));
+    },
+  } as unknown as AgentProvider;
+  const f = await featureFixture(t, exportPlan, [alternate]);
+  const task = await f.prepare("writer");
+  const action = {
+    type: "discuss" as const,
+    id: task.id,
+    version: 0,
+    plan: task.plan,
+    instruction: "Draft the plan.",
+    executor,
+  };
+  await assert.rejects(
+    f.tasks.handle({ ...action, executor: { ...executor, account: "other" } }),
+    /Reconnect/,
+  );
+  assert.equal(calls.length, 0);
+  assert.equal(task.executor, undefined);
+  await f.tasks.handle(action);
+  const planned = await f.settle();
+  assert.equal(planned.error, undefined);
+  assert.equal(calls.length, 1);
+  assert.equal(f.prompts.length, 0);
+  assert.deepEqual(planned.executor, executor);
+  assert.equal(planned.provider, f.feature().provider);
+  assert.equal(planned.account, f.feature().account);
+  assert.deepEqual(f.service().list()[0].executor, executor);
 });

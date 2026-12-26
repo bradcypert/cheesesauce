@@ -215,6 +215,7 @@ Use a disposable locked project and a simulated agent. Start with a missing depe
 | 16 · Share a feature with the team | Publish a feature as a checklist or linked issues in GitHub or Linear, pick up a teammate’s changes automatically and approve a batch of progress updates. |
 | 17 · Plan a feature from the backlog | Start in GitHub or Linear issues, work out the scope with the agent, and save a feature with traceable requirements and no duplicate tracker issues. |
 | 18 · Set up a project once | Inspect a repository, edit and save local settings, then reuse the checkout, dependency setup and checks across tasks in several languages. |
+| 19 · Choose an agent per task | Choose Codex or Claude Code to implement a task. Optionally ask the other to review the diff, then send selected findings back to the original agent for revision. |
 
 **Remote control boundaries** — Keep the desktop responsible for execution and credentials. Require authenticated, revocable device pairing and encrypted transport. Reject stale approvals against changed revisions. Keep raw shell access and the Codex server off the network.
 
@@ -809,3 +810,63 @@ Use disposable checkouts, simulated trackers and a simulated agent on Linux, mac
 3. Override a check for one task. Change the project defaults while a second task is queued. Confirm the queued plan cannot gain commands, the next plan picks up the new defaults and applying them to existing work requires a new approval.
 4. Advance the base branch, replace a checkout at the same path and change a lockfile. Show which actions need review. Open a PR fix and a dependent feature task and verify both retain their actual starting trees. Interrupt setup and restart without repeating a command or download.
 5. Try the mixed TypeScript and Go project. Correct one failing directory without repeating the other. Run two tasks in parallel and verify both can reuse packages while keeping independent installations. Confirm the original checkout and its index are unchanged, including when a check fails.
+
+## Milestone 19 · Choose an agent per task
+
+**Confirmed direction.** Choose Codex or Claude Code for each task without switching the whole app or setting up the same project twice. One agent plans, implements and revises the task. The developer can ask the other for a read-only second review of a specific revision. Either agent can play either role. Skipping the second review leaves the normal review and delivery flow intact.
+
+**Confirmed connection.** Use the developer’s existing sign-in through the installed, unmodified Claude Code CLI. Leave sign-in and credential storage to Claude Code. Disconnecting in Cheesesauce must leave the CLI signed in. Never collect Claude session tokens or fall back to API-key billing.
+
+**First feasibility check.** Verify that [Anthropic’s authentication and distribution terms](https://code.claude.com/docs/en/legal-and-compliance) and the installed CLI support this exact workflow with the existing sign-in. If the sign-in, account or billing route cannot be verified, explain the blocker before sending project content and keep Codex available. Any separately billed alternative needs a new decision.
+
+Use the [CLI reference](https://code.claude.com/docs/en/cli-reference) to check the installed version against the required controls. Test with a disposable working directory and no native file, shell or MCP tools, hooks or project customizations. Verify the actual model and detect configuration that could change the destination or enable tools. Disable unsupported actions when those guarantees cannot be met.
+
+### Implementation status
+
+The desktop now has an experimental Claude Code adapter for tasks and independent local reviews. Codex remains the workspace owner. Claude connections last until disconnect or app exit. A connection test resolves Sonnet to a specific model, which subsequent turns must match. The desktop checks the CLI account before and after each request. It stores an opaque account identifier with the task. Changing the account, model or provider never silently transfers an approval.
+
+The installed Claude Code 2.1.274 CLI reported signed out in the development environment. The developer chose simulated verification. A real signed-in response and confirmation of the intended distribution arrangement remain open. Automated tests use fixtures. No CLI sign-in or token is bundled with the app.
+
+### Which choice applies?
+
+| Where | Behavior |
+| --- | --- |
+| Connections | Show each agent’s connection, account, model choices, billing source when known and supported actions. Checking availability sends no project content. Distinguish an installed CLI, a connected account and a verified response. |
+| New task | Show **Agent** beside the project and base before **Draft plan**. Start with the current choice for new work. Allow a different provider, account and model for this task. Explain what planning will share before the first request. |
+| Plan and queue | Show the selected agent on the plan, approval and queue entry. A change to a default, a model list or the active chat never changes a saved plan. Recheck the approved selection before dispatch, resume and repair. Hold work if the selection is unavailable. |
+| Home and Task activity | Show who is working on each task in the current workspace. Let tasks from different agents use the same queue, concurrency limit and overlap warnings. Opening a task leaves the current chat and its draft intact. |
+| History | Keep the provider and model for each plan, coding pass and review alongside the revision they produced. Show a missing connection as a recoverable state. A reconnect never replays a request. |
+
+### Keep ownership separate from execution
+
+Today a task’s provider and account determine both who can open it and which agent receives requests. Keep the existing account boundary for access to projects, tasks, drafts, feature links and history. Store the chosen agent for execution separately. Existing records default to their original provider, account and model. Connecting another agent grants no access to the workspace by itself.
+
+Resolve the selected agent in the desktop service. Verify workspace access and the selected connection independently. Bind the selection to the version of the plan being approved. Never substitute a different account, model or billing route when a connection expires or a quota is reached. Preserve unsent work, completed checks and the last reviewable revision.
+
+Keep authentication, model discovery, event parsing and cancellation behind the provider interface. Use one shared task protocol for file requests, plans and proposed edits. Only the desktop reads approved context, validates edits, applies changes and runs checks. Keep the existing limits on file scope, setup, retries and publication. Provider conversation identifiers stay private to the originating provider and account.
+
+### Proposed first workflow
+
+Open a GitHub issue from Home. Keep the saved checkout and checks, choose **Codex** and approve the plan after reviewing it. Open a second local task in the same project, choose **Claude Code** and approve a different change. See both in Task activity. Each gets its own worktree. Stopping one leaves the other running.
+
+When the first task reaches review, choose **AI review** and pick a reviewer. Offer the other connected provider as a second opinion. Show the recipient, selected revision, eligible diff, plan and check summary before sending. Let the developer inspect exactly what will leave the desktop. Keep raw logs, chat history, private notes, credentials and other reviews out. Never contact a second provider automatically.
+
+Show findings inline with the reviewer and model. Keep each review’s summary and source revision, even when another review runs. Start with findings unselected. Pick one finding, edit the feedback and preview what goes back to the implementing agent. After approval, rerun the existing checks and show the revision comparison. A late review of an older diff stays with that revision. Only the developer can accept changes or authorize delivery.
+
+### Proposed delivery order
+
+1. **Prove the Claude Code connection.** Detect the existing CLI sign-in. Offer an explicit connection test with synthetic input. Verify the account, billing route, model, cancellation and a structured response with native tools disabled. Report missing software, expired access, unavailable models and unsupported configurations separately. Keep Codex usable throughout.
+2. **Choose the agent before planning.** Add the selector to local and issue tasks. Reuse it for feature steps and PR fixes. Include the recipient and scope of shared data in the existing planning and run previews. Bind queue approvals and retries to the chosen identity. Keep the original workspace visible after restarting.
+3. **Run both providers side by side.** Use the same queue and project settings. Exercise planning, requests for file contents, scoped edits, steering, test failure, repair, cancellation and recovery through both adapters. Show the provider and model in activity and revision history.
+4. **Request an independent review.** Extend the existing local review action with reviewer selection, a disclosure preview and attributed results. Keep the implementation assignment unchanged. Reuse the current feedback and rerun flow.
+
+**Proposed limits.** Keep one implementing agent per task from the first planning request through revisions. Defer mid-task handoffs, competing implementations of the same plan, automatic routing and changes to phone approvals. Keep standalone chat, tracker triage and teammate PR review on their current selection.
+
+### Exit demo
+
+- Open an existing Codex workspace after upgrading. Confirm its saved projects, queued approvals, private drafts and review history remain usable. Verify another account cannot see them.
+- In one saved project, run a GitHub issue with Codex and a local task with the second provider. Restart, reopen both, and verify the correct agent, plan, settings and checks. Confirm changing the chat provider has no effect.
+- Expire the second connection while work waits in the queue. Confirm no other provider receives the prompt, no command starts, and recovery requires the intended account and deliberate confirmation. Cancel an active response and verify late output cannot apply edits.
+- Have Claude Code review a Codex change and Codex review a Claude Code change. Inspect the outgoing content, cancel once and verify nothing was sent. Submit a review, select one finding, revise with the original agent and compare the two revisions. Verify the reviewer cannot edit, accept or publish. Finish a third task without a second opinion and confirm only the chosen agent received its content.
+- Disconnect Claude Code in Cheesesauce and confirm the CLI remains signed in. Simulate a changed CLI account and an unexpected API-key billing route. Confirm both block the request before any project content leaves the desktop.
+- Exercise both adapters with deterministic fixtures on Linux, macOS and Windows. Include malformed output, unsupported capabilities, account changes, overlapping tasks and dummy secrets. Verify a real opt-in turn for each provider with disposable source before declaring support. Keep live credentials and billable calls out of CI.

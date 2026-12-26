@@ -30,6 +30,7 @@ export class Sessions {
     private providers: AgentProvider[],
     private db: Journal,
     private notify: () => void,
+    private taskProviders: AgentProvider[] = [],
   ) {
     this.records = db.list();
     for (const record of this.records)
@@ -46,6 +47,7 @@ export class Sessions {
     const providers = this.providers.map((p) => p.info());
     return {
       providers,
+      taskProviders: this.taskProviders.map((p) => p.info()),
       running: this.running?.id,
       sessions: this.records
         .filter((s) =>
@@ -264,7 +266,11 @@ export class Sessions {
       return;
     }
     if (!("provider" in a)) throw Error("Unknown request");
-    const p = this.providers.find((p) => p.info().id === a.provider);
+    const available =
+      a.type === "login" || a.type === "logout"
+        ? [...this.providers, ...this.taskProviders]
+        : this.providers;
+    const p = available.find((p) => p.info().id === a.provider);
     if (!p) throw Error("Unknown provider");
     if (a.type === "usage") return p.manageUsage();
     if (a.type === "welcome") return p.dismissWelcome();

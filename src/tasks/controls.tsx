@@ -9,7 +9,14 @@ import {
   Terminal,
 } from "lucide-react";
 import { Note, message } from "../issues/components";
-import type { RunOptions, Task, Result, TaskAction } from "./types";
+import {
+  assigned,
+  agentLabel,
+  type RunOptions,
+  type Task,
+  type Result,
+  type TaskAction,
+} from "./types";
 
 type Act = (a: TaskAction) => Promise<Result>;
 export function Policy({
@@ -224,7 +231,8 @@ export function History({ task: t }: { task: Task }) {
         <div key={r.id}>
           <h3>
             {i ? "Earlier run" : "Run history"} ·{" "}
-            {new Date(r.started).toLocaleTimeString()}
+            {new Date(r.started).toLocaleTimeString()} ·{" "}
+            {agentLabel(assigned(t))}
           </h3>
           {!t.project && r.options.setup && (
             <details open={!r.ready}>
@@ -352,8 +360,8 @@ export function CheckActions({ task: t, act }: { task: Task; act: Act }) {
             <>
               <p>
                 Share the plan, relevant files and up to 3,000 characters per
-                failed check with the agent. Review logs for sensitive data. The
-                agent may edit these files.
+                failed check with {agentLabel(assigned(t))}. Review logs for
+                sensitive data. The agent may edit these files.
               </p>
               {t.plan.files.map((f) => (
                 <code className="t-path" key={f}>

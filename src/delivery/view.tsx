@@ -1,3 +1,4 @@
+import { assigned, agentLabel } from "../tasks/types";
 import { useEffect, useState } from "react";
 import {
   ArrowRight,
@@ -374,8 +375,8 @@ export function DeliveryPanel({
                       </code>
                     ))}
                     <p>
-                      One local revision using the selected feedback, plan and
-                      relevant code.{" "}
+                      One local revision with {agentLabel(assigned(t))} using
+                      the selected feedback, plan and relevant code.{" "}
                       {t.plan.checks.length
                         ? "The approved commands run again in the task worktree."
                         : "No checks are configured."}{" "}

@@ -1,3 +1,4 @@
+import { AgentContext } from "./tasks/AgentPicker";
 import { ProjectContext, ProjectsButton } from "./projects/view";
 import { BacklogButton } from "./backlog/view";
 import { useFeatures } from "./features/view";
@@ -476,6 +477,11 @@ function App() {
           warn("Choose up to six files totaling at most 128 KB.");
         else attach(all);
       }
+      if (
+        (action.type === "login" || action.type === "logout") &&
+        r.state.taskProviders?.some((p) => p.id === action.provider)
+      )
+        return r.state;
       if (action.type === "login") {
         if (
           active &&
@@ -1347,6 +1353,7 @@ function App() {
             active && model
               ? {
                   provider: provider.id,
+                  account: active.id,
                   model: model.id,
                   name: provider.name,
                 }
@@ -1358,6 +1365,7 @@ function App() {
         <ImportReview
           act={tasks.act}
           model={model.id}
+          account={owner.account}
           provider={provider.id}
           close={() => showImport(false)}
         />
@@ -1535,13 +1543,23 @@ function App() {
         suspended={settings || provider.welcome}
       />
       {(settings || provider.welcome) && (
-        <div
+        <dialog
+          ref={(node) => {
+            if (node && !node.open) node.showModal();
+          }}
+          aria-label={
+            provider.welcome ? provider.welcomeTitle : "Connection settings"
+          }
+          onCancel={(e) => {
+            e.preventDefault();
+            show(false);
+          }}
           className="scrim"
           onMouseDown={(e) => {
             if (e.target === e.currentTarget) show(false);
           }}
         >
-          <div role="dialog" aria-modal="true" className="modal">
+          <div className="modal">
             {provider.welcome ? (
               <>
                 <ShieldCheck />
@@ -1624,6 +1642,39 @@ function App() {
                     )}
                   </div>
                 ))}
+                {state.taskProviders?.map((p) => (
+                  <section key={p.id} className="agent-connection">
+                    <div className="row">
+                      <strong>{p.name}</strong>
+                      <small>
+                        {p.active
+                          ? "Verified for tasks and reviews"
+                          : "Tasks and reviews"}
+                      </small>
+                    </div>
+                    <p>
+                      {p.active
+                        ? [
+                            p.accounts.find((a) => a.id === p.active)?.label,
+                            p.planLabel,
+                            p.models[0]?.label,
+                          ].join(" · ")
+                        : p.loginHint}
+                    </p>
+                    <button
+                      className="connect"
+                      disabled={locked}
+                      onClick={() =>
+                        act({
+                          type: p.active ? "logout" : "login",
+                          provider: p.id,
+                        })
+                      }
+                    >
+                      {p.active ? "Disconnect from Cheesesauce" : p.loginLabel}
+                    </button>
+                  </section>
+                ))}
                 {banner}
                 <div className="row">
                   {busy === "login" ? (
@@ -1645,16 +1696,23 @@ function App() {
               </>
             )}
           </div>
-        </div>
+        </dialog>
       )}
     </div>
   );
   return (
     <>
-      <ProjectContext.Provider value={owner}>
-        {!panel && activityControl}
-        {shell}
-      </ProjectContext.Provider>
+      <AgentContext.Provider
+        value={{
+          providers: [provider, ...(state.taskProviders ?? [])],
+          settings: () => show(true),
+        }}
+      >
+        <ProjectContext.Provider value={owner}>
+          {!panel && activityControl}
+          {shell}
+        </ProjectContext.Provider>
+      </AgentContext.Provider>
     </>
   );
 }

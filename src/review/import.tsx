@@ -1,3 +1,4 @@
+import { AgentPicker, useAgentChoice } from "../tasks/AgentPicker";
 import { line, type Project } from "../projects/model";
 import { ProjectSelect } from "../projects/view";
 import { useState } from "react";
@@ -8,14 +9,17 @@ type Act = TaskBridge["act"];
 export function ImportReview({
   act,
   provider,
+  account,
   model,
   close,
 }: {
   act: Act;
   provider: string;
+  account: string;
   model: string;
   close: () => void;
 }) {
+  const choice = useAgentChoice({ provider, account, model });
   const [project, select] = useState<Project>();
   const [repo, set] = useState<Repository>(),
     [index, pick] = useState(0),
@@ -34,6 +38,7 @@ export function ImportReview({
             : undefined,
           ticket: repo.ticket,
           provider,
+          executor: choice.selected,
           model,
           base: repo.branches[index],
           checks: text
@@ -119,6 +124,7 @@ export function ImportReview({
             </p>
           </>
         )}
+        <AgentPicker value={choice} disabled={busy} />
         {error && <Note>{error}</Note>}
       </div>
       <div className="i-line i-bottom">
@@ -128,7 +134,7 @@ export function ImportReview({
         <div className="spacer" />
         <button
           className="i-primary"
-          disabled={!repo || busy}
+          disabled={!choice.ready || !repo || busy}
           onClick={() => run(true)}
         >
           Open review

@@ -27,6 +27,7 @@ import { readFile, stat } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import type { Action, Attachment } from "./shared";
 import { describe, Sessions } from "./session";
+import { ClaudeProvider } from "./claude/provider";
 import { CodexProvider } from "./codex/provider";
 import { initial } from "./codex/auth";
 import { executable } from "./codex/runtime";
@@ -142,7 +143,8 @@ async function start() {
     }
   };
   const agents = [codex];
-  const sessions = new Sessions(agents, journal, update);
+  const taskProviders = [new ClaudeProvider(undefined, update)];
+  const sessions = new Sessions(agents, journal, update, taskProviders);
   const trackers = [new GitHub(), new Linear(secret("linear"))];
   const discovery = new Discovery(trackers, () => issues.read().drafts);
   const desk = new IssueDesk(trackers, issues, agents, (url) =>
@@ -186,6 +188,7 @@ async function start() {
     new Deliveries(new GitHubHost((url) => shell.openExternal(url))),
     npm,
     projects,
+    taskProviders,
   );
   taskService = tasks;
   void tasks.recover();

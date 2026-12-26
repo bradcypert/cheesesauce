@@ -103,6 +103,7 @@ export type FixSelection = {
   threads: string[];
 };
 export type FixPreview = {
+  executor?: import("../tasks/types").Assignment;
   token: string;
   root: string;
   linked?: string;
@@ -113,6 +114,7 @@ export type FixPreview = {
 export type FixRequest = (
   | {
       type: "previewFix";
+      executor?: import("../tasks/types").Assignment;
       selection: FixSelection;
       checkout?: string;
       model: string;

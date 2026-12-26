@@ -13,6 +13,7 @@ function approval(t: Task, policy: RunOptions) {
     t.provider,
     t.account,
     t.model,
+    ...(t.executor ? [t.executor] : []),
     t.version,
     t.plan,
     t.base,
