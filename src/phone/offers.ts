@@ -23,6 +23,7 @@ export class PlanOffers {
     const t = this.tasks.list().find((t) => t.id === id);
     if (
       !t ||
+      t.project?.targets.some((x) => x.restore) ||
       !version ||
       t.version !== version ||
       t.phase !== "draft" ||

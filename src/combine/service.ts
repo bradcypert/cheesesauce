@@ -189,8 +189,20 @@ export class Combinations {
         throw Error("Invalid resolutions.");
       const identity = await verifySources(tasks, a.picks);
       const result = await preview(tasks, a);
+      const mixed = tasks.some(
+        (t) => JSON.stringify(t.project) !== JSON.stringify(first.project),
+      );
+      const source = mixed
+        ? tasks.find((t) => t.id === a.projectSource)
+        : first;
+      if (!source)
+        throw Error(
+          "Project settings differ. Choose the setup to use for combined checks.",
+        );
+      const project = source.project;
       let recipe: Recipe | undefined, setupIssue: string | undefined;
       if (
+        !project &&
         !result.files.some((f) =>
           /^(package(-lock)?\.json|npm-shrinkwrap\.json|\.npmrc)$/i.test(
             f.path,
@@ -207,6 +219,8 @@ export class Combinations {
       sources(this.list(), a.picks);
       const binding = digest([
         result.stamp,
+        source.id,
+        project,
         a.feature,
         recipe,
         first.provider,
@@ -223,6 +237,7 @@ export class Combinations {
           tasks: this.list(),
           group: {
             stamp,
+            project,
             files: result.files,
             changes: result.output.length,
             recipe,
@@ -289,6 +304,7 @@ export class Combinations {
         root: first.root,
         base: first.base,
         checkoutIdentity: identity,
+        project,
         repositoryName: first.repositoryName,
         local: true,
         combined,

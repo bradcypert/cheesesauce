@@ -1,3 +1,4 @@
+import { ProjectSelect } from "../projects/view";
 import { useState } from "react";
 import {
   BookOpen,
@@ -115,7 +116,10 @@ export function RepositoryBar({
     [error, warn] = useState(""),
     [work, toggle] = useState(false);
   const context = session?.context;
-  async function load(commit?: string) {
+  async function load(
+    commit?: string,
+    project?: { id: string; version: number },
+  ) {
     wait(true);
     warn("");
     try {
@@ -123,7 +127,7 @@ export function RepositoryBar({
         owner,
         preview && commit
           ? { type: "preview", ticket: preview.ticket, ref: commit }
-          : { type: "choose" },
+          : { type: "choose", project },
       );
       if (result.preview) {
         set(result.preview);
@@ -157,6 +161,13 @@ export function RepositoryBar({
   return (
     <>
       <div className={"x-bar" + (context ? " attached" : "")}>
+        {!context && (
+          <ProjectSelect
+            compact
+            disabled={busy || locked}
+            choose={(p) => load(undefined, { id: p.id, version: p.version })}
+          />
+        )}
         <button
           className="x-repo"
           disabled={locked || busy}

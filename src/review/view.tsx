@@ -1,3 +1,4 @@
+import { ProjectSummary } from "../projects/view";
 import { Sources } from "../combine/view";
 import { nextStep } from "../delivery/types";
 import { CIStatus } from "../delivery/CIStatus";
@@ -796,6 +797,12 @@ export function Review({
                       {f}
                     </code>
                   ))}
+                  {t.project && (
+                    <ProjectSummary
+                      project={t.project}
+                      checks={t.plan.checks}
+                    />
+                  )}
                   <h3>Rerun checks</h3>
                   {t.plan.checks.length ? (
                     t.plan.checks.map((c) => (

@@ -1,3 +1,4 @@
+import { stableRust } from "../projects/runtime";
 import { randomUUID } from "node:crypto";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import {
@@ -20,6 +21,8 @@ export interface CheckRunner {
     command: string,
     signal: AbortSignal,
     output: (text: string) => void,
+    server?: LanguageLaunch,
+    manager?: import("../projects/model").Manager,
   ): Promise<Pick<Check, "code" | "status">>;
 }
 function sandboxConfig(rules: Record<string, string>) {
@@ -57,6 +60,7 @@ export class IsolatedChecks implements CheckRunner {
     signal: AbortSignal,
     output: (text: string) => void,
     server?: LanguageLaunch,
+    manager?: import("../projects/model").Manager,
   ) {
     signal.throwIfAborted();
     await mkdir(this.temp, { recursive: true, mode: 0o700 });
@@ -68,6 +72,11 @@ export class IsolatedChecks implements CheckRunner {
       const entries = (process.env.PATH ?? "")
         .split(path.delimiter)
         .filter((x) => path.isAbsolute(x));
+      let rust = "";
+      if (manager === "cargo") {
+        rust = await stableRust();
+        if (rust) entries.unshift(path.join(rust, "bin"));
+      }
       const rules: Record<string, string> = { ":minimal": "read" };
       if (windows) {
         // Per-user and CI installations usually lack AppContainer read access.
@@ -144,6 +153,24 @@ export class IsolatedChecks implements CheckRunner {
               roots.add(path.dirname(await realpath(entry)));
           }
         }
+        if (rust) roots.add(rust);
+        if (
+          manager === "uv" ||
+          manager === "pnpm" ||
+          manager === "go" ||
+          manager === "pip"
+        ) {
+          const tool = manager === "pip" ? "python3" : manager;
+          const bin = entries.find((x) => existsSync(path.join(x, tool)));
+          if (bin) {
+            const exe = await realpath(path.join(bin, tool));
+            roots.add(exe);
+            if (/\/(go|python)\/[^/]+\/(x64|arm64)\/bin\//i.test(exe))
+              roots.add(path.dirname(path.dirname(exe)));
+            if (manager === "pnpm" && exe.endsWith("/pnpm/bin/pnpm.cjs"))
+              roots.add(path.dirname(path.dirname(exe)));
+          }
+        }
         for (const dir of roots) rules[dir] = "read";
         rules[cwd] = "write";
         rules[path.join(cwd, ".git")] = "read";
@@ -158,7 +185,46 @@ export class IsolatedChecks implements CheckRunner {
       await writeFile(path.join(home, "config.toml"), config, {
         mode: 0o600,
       });
+      if (windows && manager && manager !== "npm") {
+        entries.unshift(
+          path.join(cwd, ".cs-tools", "bin"),
+          path.join(cwd, ".cs-tools"),
+        );
+      }
+      if (manager === "pip" || manager === "uv")
+        entries.unshift(path.join(cwd, ".venv", windows ? "Scripts" : "bin"));
       const env: NodeJS.ProcessEnv = {
+        ...(manager === "go"
+          ? {
+              GOTOOLCHAIN: "local",
+              GOPROXY: "off",
+              GOFLAGS: "-mod=vendor",
+              GOENV: "off",
+              CGO_ENABLED: "0",
+            }
+          : {}),
+        ...(windows && manager === "cargo" ? { LIB: process.env.LIB } : {}),
+        ...(manager === "cargo"
+          ? {
+              CARGO_NET_OFFLINE: "true",
+              CARGO_HOME: path.join(cwd, ".cargo-home"),
+            }
+          : {}),
+        ...(manager === "pnpm"
+          ? {
+              npm_config_manage_package_manager_versions: "false",
+              npm_config_ignore_pnpmfile: "true",
+              COREPACK_ENABLE_NETWORK: "0",
+            }
+          : {}),
+        ...(manager === "pip" || manager === "uv"
+          ? {
+              PYTHONNOUSERSITE: "1",
+              PIP_NO_INDEX: "1",
+              UV_OFFLINE: "1",
+              UV_PYTHON_DOWNLOADS: "never",
+            }
+          : {}),
         CODEX_HOME: home,
         HOME: scratch,
         USERPROFILE: scratch,

@@ -440,6 +440,7 @@ export class Features {
     t.phase = "review";
     t.version = 1;
     t.approved = 1;
+    t.project = source.project;
     t.plan = { ...source.plan, files: contribution.output.map((x) => x.path) };
     t.checks = t.plan.checks.map((command) => ({
       command,

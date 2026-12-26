@@ -1,0 +1,230 @@
+.i-dialog.issues:has(> .pj) {
+  margin: auto;
+  width: min(820px, 94vw);
+  height: auto;
+  max-height: 92vh;
+  border: 1px solid var(--edge);
+  border-radius: 16px;
+}
+.pj {
+  padding: 18px 22px;
+  min-height: 0;
+  overflow: auto;
+}
+.pj small,
+.pj-picker small {
+  display: block;
+  color: var(--soft);
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.pj :is(fieldset, h2, h4) {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.pj h4 {
+  font-size: 12px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--soft);
+}
+.pj-grid {
+  display: grid;
+  grid-template-columns: minmax(145px, 28%) 1fr;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  margin: 14px 0;
+  overflow: hidden;
+}
+.pj-dirs {
+  background: var(--rail);
+  padding: 14px 9px;
+}
+.pj-dirs h4 {
+  padding: 4px 9px 12px;
+}
+.pj-dirs button,
+.pj-item button:first-child {
+  text-align: left;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.pj-dirs button {
+  display: block;
+  width: 100%;
+  padding: 10px;
+}
+.pj-dirs button.current {
+  color: var(--lav);
+  background: #b59af51c;
+}
+.pj-details {
+  padding: 18px;
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  align-content: start;
+}
+.pj-details label,
+.pj-head,
+.pj-line,
+.pj-links,
+.pj-item,
+.pj footer,
+.pj-picker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.pj-details label input {
+  width: auto;
+  accent-color: var(--lav);
+}
+.pj-links,
+.pj-picker {
+  flex-wrap: wrap;
+}
+.pj-links,
+.pj-item {
+  margin: 10px 0;
+}
+.pj-head {
+  margin-bottom: 6px;
+}
+.pj-head input,
+.pj-line input,
+.pj-item button:first-child {
+  flex: 1;
+  min-width: 0;
+}
+.pj-head select {
+  max-width: 32%;
+}
+.pj-head input {
+  font-size: 17px;
+  font-weight: 600;
+}
+.pj-line input,
+.pj code,
+.pj pre {
+  font:
+    12px Jet,
+    monospace;
+}
+.pj-line button {
+  padding: 4px;
+}
+.pj-trial {
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--rail);
+}
+.pj-trial strong {
+  color: var(--lav);
+}
+.pj pre {
+  max-height: 170px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.pj-picker select {
+  max-width: 250px;
+  min-width: 0;
+  background: var(--rail);
+  border: 1px solid var(--edge);
+  color: inherit;
+  border-radius: 7px;
+  padding: 6px;
+}
+.pj-picker {
+  font-size: 13px;
+  margin: 5px 0;
+  min-width: 0;
+}
+.pj-picker small {
+  flex-basis: 100%;
+}
+.pj-picker svg,
+.pj svg {
+  width: 15px;
+  height: 15px;
+}
+.pj-summary,
+.pj-plan {
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.pj-summary {
+  border-left: 2px solid var(--lav);
+  padding: 4px 12px;
+  margin: 10px 0;
+}
+.pj-summary small,
+.pj-summary code {
+  display: block;
+  color: var(--soft);
+  white-space: pre-wrap;
+  font-size: 12px;
+}
+.pj-plan summary {
+  color: var(--lav);
+  cursor: pointer;
+}
+.pj-plan button {
+  font-size: 12px;
+}
+.pj footer {
+  position: sticky;
+  bottom: -18px;
+  background: var(--bg);
+  margin: 0 -22px -18px;
+  padding: 12px 22px;
+  border-top: 1px solid var(--edge);
+}
+.pj summary {
+  cursor: pointer;
+  color: var(--lav);
+  margin-top: 4px;
+}
+.pj pre {
+  margin: 0;
+  padding: 10px;
+}
+.pj .pj-head input,
+.pj .pj-line input {
+  background: #24252e;
+  border: 1px solid var(--edge);
+  padding: 7px 10px;
+  border-radius: 7px;
+}
+.pj-dirs form {
+  border-top: 1px solid var(--edge);
+  margin-top: 12px;
+  padding-top: 12px;
+}
+.pj-dirs input {
+  width: 100%;
+  background: var(--bg);
+  padding: 8px;
+  border-radius: 5px;
+}
+.pj-dirs .pj-status {
+  color: var(--lav);
+  font-size: 11px;
+}
+.pj-details .pj-remove {
+  justify-self: end;
+  font-size: 12px;
+  color: var(--soft);
+}
+.pj-evidence summary {
+  font-size: 12px;
+  margin: 0;
+}

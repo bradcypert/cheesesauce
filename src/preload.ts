@@ -1,6 +1,11 @@
 import { contextBridge, ipcRenderer } from "electron";
 import type { Bridge, Snapshot } from "./shared";
 const api: Bridge = {
+  projects: (owner, request) =>
+    ipcRenderer.invoke("projects", owner, request).then((result) => {
+      if (result.error) throw Error(result.error);
+      return result.value;
+    }),
   reading: (owner, request) =>
     ipcRenderer.invoke("reading", owner, request).then((result) => {
       if (result.error) throw Error(result.error);

@@ -38,7 +38,8 @@ export type Request =
   | { type: "search"; text: string }
   | { type: "discover"; ticket: string }
   | { type: "edit"; changes: Changes }
-  | { type: "plan" | "apply" | "reject" | "choose" | "discard" }
+  | { type: "plan" | "apply" | "reject" | "discard" }
+  | { type: "choose"; project?: { id: string; version: number } }
   | {
       type: "save";
       ticket: string;

@@ -15,7 +15,7 @@ import path from "node:path";
 import type { Repository, Revision, Task } from "./types";
 
 const exec = promisify(execFile);
-const gitExe =
+export const gitExe =
   (process.platform === "win32"
     ? [
         path.join(
@@ -99,7 +99,10 @@ export async function git(
     );
   }
 }
-export async function inspect(folder: string): Promise<Repository> {
+export async function inspect(
+  folder: string,
+  includeStatus = true,
+): Promise<Repository> {
   const root = await realpath(
     (await git(folder, ["rev-parse", "--show-toplevel"])).trimEnd(),
   );
@@ -113,7 +116,9 @@ export async function inspect(folder: string): Promise<Repository> {
     git(root, ["rev-parse", "--verify", "HEAD^{commit}"]).catch(() => {
       throw Error("Choose a repository with at least one commit.");
     }),
-    git(root, ["status", "--porcelain", "--untracked-files=normal"]),
+    includeStatus
+      ? git(root, ["status", "--porcelain", "--untracked-files=normal"])
+      : "",
     git(root, ["remote", "get-url", "origin"]).catch(() => ""),
   ]);
   const branches = refs

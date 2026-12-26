@@ -10,6 +10,35 @@ Ordinary chat sends prompts and selected text files to OpenAI. It accepts up to 
 
 Manage accounts and plan usage from **Connection settings**. OpenAI determines eligibility, limits, and model access. There is no fallback to API-key billing. The subscription connection follows OpenAI’s [local application sign-in flow](https://developers.openai.com/siwc/token-sharing-open-source) and [Codex integration](https://developers.openai.com/siwc/token-sharing-open-source/codex-app-server). Check [preview limitations](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations) before changing distribution or enabling additional tools.
 
+## Set up a project
+
+Open **Projects → Set up project** or start from a task’s checkout picker. Choose a trusted Git checkout, a name and a preferred local branch. Review detected directories, choose a manager where lockfiles conflict and put checks in the order you want. **Add directory** accepts a committed relative path or `.` for the root. You can use manual checks, skip dependency restoration or leave a directory off. **Rescan** keeps your edits. Select **Use detected checks** to replace the commands in one directory.
+
+**Try setup** runs only the selected directory at the displayed commit. Each check gets a fresh disposable copy, so checks should be independent. No uncommitted edits, global writable caches or original checkout are passed to the commands. Trials can execute project code. Expand **Trial output** to inspect a failure and retry that directory. **Save locally** works without a successful trial. Only the result, commit and settings information are saved with the project. A trial never counts toward task verification.
+
+### Prepare offline dependencies
+
+Install the tools on the desktop PATH yourself. Choose a dedicated directory with **Choose offline inputs** when needed. The directory can contain the following subdirectories for the whole project. Keep it small and free of secrets, links and unrelated files. Selected packages are copied into disposable storage. Prepare these inputs separately from Cheesesauce.
+
+| Manager | Dependency inputs |
+| --- | --- |
+| npm | Commit `package.json` and a v2 or v3 `package-lock.json` with SHA-512 public registry tarballs. Cheesesauce checks the npm cache and its own verified downloads. You can approve fetching missing tarballs for one attempt. Install scripts are disabled. |
+| pnpm | Use pnpm 10, `package.json` and `pnpm-lock.yaml`. Populate a dedicated `pnpm/` store with the relevant v10 files and index. Installs are offline and frozen with scripts and pnpmfile hooks disabled. Use manual checks for linked workspaces. |
+| pip | Pin every dependency in `requirements.txt` with `==` and SHA-256 hashes. Provide compatible wheels in a committed `wheels/` or in the offline directory’s `wheels/`. Install Python with venv and ensurepip support. |
+| uv | Commit `pyproject.toml` and `uv.lock`. Supply wheels as for pip. Cheesesauce exports frozen requirements and requires hashes. Python downloads and source builds are disabled. |
+| Go | Commit `go.mod` and vendor any external modules, including `vendor/modules.txt`. The local Go toolchain uses vendor mode with the module proxy and cgo disabled. |
+| Cargo | Commit `Cargo.toml` and `Cargo.lock`. Use a committed `vendor/` or put vendored registry crates with their checksum files under `cargo/` in the offline directory. Install a stable Rust toolchain and linker. Checks can execute build scripts and procedural macros. |
+
+Use one source per package. Disposable copies omit Git metadata, symlinks and common credential paths. Up to 64 directories and 12 checks can be active. Each staged source or offline input set has a 1 GB limit and individual files are limited to 128 MB. Never put secrets in check commands, scripts, source files, packages or logs. Task planning shares the selected commands with the agent.
+
+### Reuse settings
+
+Link a GitHub repository or Linear team to suggest a checkout for matching assignments. A unique account and project match selects the saved checkout. Multiple matches leave the choice to you. New tasks use the current local branch tip. Repository conversations, feature prerequisites and PR fixes retain their pinned starting points. **Reconnect** reviews a moved or replaced checkout. **Forget** removes the local settings and leaves the checkout and task history alone.
+
+Expand project settings in a plan to adjust checks or skip a restore for that task. **Save checks as defaults** opens the project editor for review. **Compare with project** shows newer defaults. Dequeue a waiting plan before applying changes and approving it again. Changing defaults never updates approved runs. If the selected dependency metadata, package inputs or runtime change, review setup again. For a task that intentionally changes dependency files, skip restore for that directory before approval. Project restores require desktop approval. When combining tasks with different settings, choose which setup to use and review the combined checks.
+
+Run `npm run test:projects` with the six tools installed to exercise a trial and two independent task checks per manager using generated fixtures. On Windows, build the AppContainer helper first with `node scripts/windows-check.mjs`.
+
 ## Ask a repository
 
 1. Choose **Add repository** in chat and select a trusted local Git checkout. Pick a branch or enter a commit ID. **Use commit only** keeps all working changes out. At the checked-out commit you can expand changed files, check individual files and choose **Use selected edits**. This includes the previewed working copy of each whole file, including staged and unstaged changes together.
@@ -209,7 +238,7 @@ Choose **Review & run** on a saved plan. By default the desktop skips dependency
 
 ### Restore locked dependencies
 
-For a project with a committed root `package.json` and npm lockfile, choose **Dependencies → Restore from npm cache**. The desktop probes the sandbox and Node/npm versions, then builds a temporary cache from matching, SHA-512-verified tarballs. It runs the displayed `npm ci` command offline with lifecycle scripts disabled in a new staging directory. It moves the result into the isolated task worktree and excludes it from the app’s review snapshot. It never copies your original checkout’s dependency folder, edits ignore rules or replaces an existing installation.
+For a checkout without saved project settings that has a committed root `package.json` and npm lockfile, choose **Dependencies → Restore from npm cache**. The desktop probes the sandbox and Node/npm versions, then builds a temporary cache from matching, SHA-512-verified tarballs. It runs the displayed `npm ci` command offline with lifecycle scripts disabled in a new staging directory. It moves the result into the isolated task worktree and excludes it from the app’s review snapshot. It never copies your original checkout’s dependency folder, edits ignore rules or replaces an existing installation.
 
 If a package is missing, populate the local cache independently and choose **Retry setup**, or select **Approve downloads & retry**. That approval lets the desktop fetch missing locked tarballs directly from `registry.npmjs.org` for this restore. The request reveals package names and versions to that registry. The downloader sends no npm credentials, rejects redirects and verifies each digest. Project code, npm and checks remain offline. You can end the run without granting download permission.
 

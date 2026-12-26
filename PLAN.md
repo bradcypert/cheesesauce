@@ -214,6 +214,7 @@ Use a disposable locked project and a simulated agent. Start with a missing depe
 | 15 · Plan and deliver a feature | Split a feature into dependent tasks with the agent, build on locally accepted work and track delivery through one PR or separate PRs. |
 | 16 · Share a feature with the team | Publish a feature as a checklist or linked issues in GitHub or Linear, pick up a teammate’s changes automatically and approve a batch of progress updates. |
 | 17 · Plan a feature from the backlog | Start in GitHub or Linear issues, work out the scope with the agent, and save a feature with traceable requirements and no duplicate tracker issues. |
+| 18 · Set up a project once | Inspect a repository, edit and save local settings, then reuse the checkout, dependency setup and checks across tasks in several languages. |
 
 **Remote control boundaries** — Keep the desktop responsible for execution and credentials. Require authenticated, revocable device pairing and encrypted transport. Reject stale approvals against changed revisions. Keep raw shell access and the Codex server off the network.
 
@@ -741,3 +742,70 @@ Use simulated GitHub and Linear accounts and disposable repositories on Linux, m
 2. Resolve conflicting requirements, revise the plan with the agent and preserve a manual edit. Reject an invented source and a dependency cycle. Remove a task and verify that the uncovered issue needs a decision.
 3. Save a feature without a parent issue. Reopen it from Home and from a source issue. Confirm that saving twice creates one feature, no duplicate issues, no worktrees and no tracker writes. Verify the shared writer still covers all three issues and the local comparison check remains required for feature verification. Confirm the local gap generates no issue draft and its details stay out of proposed tracker updates.
 4. Merge only the writer. Offer completion for #104 alone. Merge the desktop action and offer #87 once while #93 remains open. Repeat with a combined PR, a changed issue and a lost update response. Verify that only approved, current proposals reach the tracker.
+
+## Milestone 18 · Set up a project once
+
+**Confirmed direction.** Inspect a repository, suggest settings, and let the developer edit and save them locally. Reuse the checkout, dependency setup and checks for future tasks. Support multiple languages and package managers in the first release. Keep the ability to work in an unconfigured repository or override settings for one task.
+
+### The first five minutes
+
+Open **Set up project** from a checkout picker. Choose a trusted local checkout, confirm the usual base branch and give it a recognizable name. Cheesesauce finds a TypeScript client in `web/` and a Go service in `api/`. It shows the files behind each suggestion, including the client’s lockfile and test script. Keep both, add a client type check and put the quicker check first. Link the GitHub repository or selected Linear team if useful.
+
+Choose **Try setup** to see what works in a clean, isolated copy of the selected commit. The client checks pass. The service needs a missing module. Inspect the missing dependency, fix setup and rerun just the service. **Save locally** keeps the reviewed settings on this desktop without writing a file to the repository. Saving is available even when a tool is missing. Mark untested settings clearly.
+
+Tomorrow, open a matching assignment from Home. The task preview shows the project, checkout, branch and current commit, with a short summary of setup and checks. Expand it to see the working directory, commands and where each choice came from. **Change for this task** leaves the project defaults alone. Start a second local task from the same project without opening a folder picker.
+
+If the default branch advances, new tasks start from its current local tip. A saved task, feature prerequisite, PR head or repository conversation keeps its own starting point. A change to project settings never silently changes a plan already under review.
+
+### Proposed first-release toolchains
+
+Cover the five languages already exercised by code navigation. Treat a package manager as supported only when a developer can inspect the evidence, restore a real dependency in isolation, run a check that uses it and repeat the workflow on a second task. These are proposed targets for Milestone 18.
+
+| Language | Manager and evidence | First supported dependency path | Example check |
+| --- | --- | --- | --- |
+| JavaScript / TypeScript | npm · `package.json` and `package-lock.json` | Existing verified public tarballs and offline install with lifecycle scripts disabled | A declared `npm test` script |
+| JavaScript / TypeScript | [pnpm](https://pnpm.io/cli/install) · `package.json` and `pnpm-lock.yaml` | Frozen install from a staged offline store, with install scripts disabled | A declared `pnpm run check` script |
+| Python | [uv](https://docs.astral.sh/uv/reference/cli/) · `pyproject.toml` and `uv.lock` | Locked offline environment from compatible wheels, without building source distributions | The environment's `python -m pytest` when configured |
+| Python | [pip](https://pip.pypa.io/en/stable/topics/secure-installs/) · pinned requirements with hashes | Install verified wheels from a local wheel directory into a fresh virtual environment | The environment's `python -m unittest discover` |
+| Go | [Go modules](https://go.dev/ref/mod) · `go.mod` and `go.sum` or vendored modules | Verified local module inputs with network access disabled, or explicitly selected vendored dependencies | `go test ./...` in the module directory |
+| Rust | [Cargo](https://doc.rust-lang.org/cargo/commands/cargo-test.html) · `Cargo.toml` and `Cargo.lock` | Locked registry dependencies from a staged cache. Build scripts and procedural macros run only as part of approved isolated checks. | `cargo test --frozen` |
+
+Show **Detected**, **Ready to try**, **Needs setup** and **Verified** separately for each directory. Conflicting lockfiles require a choice. A missing tool, unsupported dependency source or unpinned requirement should identify the blocking file and the next action. Keep the rest of the project usable. A rescan compares suggestions with saved settings and preserves manual edits until the developer accepts replacements.
+
+### Which settings apply?
+
+| Starting point | Expected behavior |
+| --- | --- |
+| Local task | Choose from recent projects or browse for a checkout. Allow a different branch for this task. |
+| GitHub issue or Linear assignment | Suggest a verified match for the active tracker account and stable repository or team ID. Show a choice when one team covers several repositories or the same repository has several checkouts. |
+| Repository discussion or feature | Keep the selected checkout and commit. Use compatible project defaults when preparing work. Preserve explicit feature checks and show any additional suggestions separately. |
+| PR fix | Verify the existing repository and PR head. Apply compatible setup and checks without substituting the project's default branch or granting push permission. |
+| Existing or queued plan | Keep its reviewed settings. Offer **Compare with project** to adopt changes intentionally. A changed execution plan needs fresh approval. |
+
+### Proposed delivery order
+
+1. **Remember the project.** Add **Set up project** to checkout selection and **Project settings** to the saved project. Store a local name, checkout binding, preferred branch and optional tracker links. Start with local tasks and issues. Prove the second task works after a restart without browsing for the checkout.
+2. **Suggest a setup.** Inspect a bounded set of committed manifests, lockfiles and script definitions locally. Show the source file beside each suggestion. Let the developer choose setup, edit commands, reorder checks and skip unsupported steps. Reading a repository never runs its code or sends files to the agent. Allow manual checks even when automatic dependency restoration is unavailable.
+3. **Restore dependencies across toolchains.** Extend the existing toolchain interface with manager-specific detection, input validation, offline restore and runtime verification. Prove the shared interface with npm and Go first, then complete the other rows before shipping. Each selected directory has a relative path, manager, dependency inputs and ordered checks. Explicitly select which directories to include for a task. Keep installs and generated files separate from the reviewed source.
+4. **Try it in isolation.** Before execution, show the commit, tools, dependency inputs and exact commands. Run only after approval in a disposable workspace. Report missing tools, unsupported setup, cache misses and failing checks separately. Offer a targeted retry. Remember the last trial with its commit and settings version, including a clear indication when it no longer applies.
+5. **Use it throughout the app.** Resolve project defaults for task plans, feature work, combined verification and PR fixes. Identify project checks, task-specific edits and extra agent suggestions. Keep the user's ordering, collapse identical commands in the same directory and flag conflicting choices. A replan cannot silently drop a selected check. Let the developer explicitly save a useful override as a new default.
+
+**Suggested first scope.** Reuse verified packages, with separate writable environments per task. Preserve the existing one-time approval for missing public npm packages. Start the other managers with offline inputs and actionable instructions for populating a missing cache. Defer private registry credentials, installing runtimes, arbitrary setup scripts, versioned team settings and automatic selection based on changed paths.
+
+### Trust and recovery
+
+- Save the checkout binding locally by agent provider and account. Verify the canonical root, Git identity and expected remote before reuse. Preserve the existing GitHub mismatch warning. Let a developer reconnect a moved checkout explicitly or forget its settings without deleting files, worktrees or history.
+- Keep project preferences separate from execution permissions. Show the effective inputs, working directories and checks before approval. Never persist permission to download packages, execute scripts, retry, publish or expand phone access. Keep credentials, environment values and logs out of settings.
+- Validate each working directory against the verified tree and the isolated workspace. Keep repository hooks and package manager plugins out of discovery. Stage only the dependency inputs a manager needs. Do not expose the developer’s home directory, credentials or writable global caches to project code.
+- Record what each run actually used. Validate the checkout, pinned tree, dependency inputs and relevant runtime before dispatch or resume. Hold on a mismatch and explain how to recover. Preserve earlier reviews and results. A successful setup trial cannot count as a check on an implementation.
+- Use the same project resolution logic for every entry point, independent of the UI, tracker and agent. Reuse the current checkout verification, toolchain, isolated check runner and queue approval logic. Existing tasks without saved settings must still reopen.
+
+### Exit demo
+
+Use disposable checkouts, simulated trackers and a simulated agent on Linux, macOS and Windows.
+
+1. Save a project from a checkout whose path contains spaces and non-ASCII characters. Restart and open a GitHub assignment, a Linear issue and a local task. Confirm the right checkout and checks appear. Link a second checkout and verify ambiguity requires a choice.
+2. Exercise every proposed manager on all three platforms with a pinned dependency and a check that imports it. Verify setup and a second task from offline inputs. Remove a required package, then test a missing runtime, conflicting lockfiles and an unsupported source. No case may silently skip a selected check or fall back to an unrestricted install.
+3. Override a check for one task. Change the project defaults while a second task is queued. Confirm the queued plan cannot gain commands, the next plan picks up the new defaults and applying them to existing work requires a new approval.
+4. Advance the base branch, replace a checkout at the same path and change a lockfile. Show which actions need review. Open a PR fix and a dependent feature task and verify both retain their actual starting trees. Interrupt setup and restart without repeating a command or download.
+5. Try the mixed TypeScript and Go project. Correct one failing directory without repeating the other. Run two tasks in parallel and verify both can reuse packages while keeping independent installations. Confirm the original checkout and its index are unchanged, including when a check fails.

@@ -1,3 +1,4 @@
+import { projectChecks, mergeChecks } from "../projects/model";
 import {
   lstat,
   mkdir,
@@ -93,6 +94,7 @@ export async function work(
       : { title: t.issue.title, body: t.issue.body, labels: t.issue.labels },
     discussion: t.messages.slice(-16),
     plan: t.plan,
+    projectChecks: t.project ? projectChecks(t.project) : undefined,
     paths: inventory.join("\n").slice(0, 90000),
     system: process.platform,
     feedback,
@@ -186,6 +188,12 @@ export async function work(
       const plan = answer?.plan ? validate(answer.plan) : undefined;
       if (!message && !plan) throw Error("No plan or question was returned.");
       t.awaitingInput = !plan;
+      if (plan && t.project) {
+        const required = t.version
+          ? t.plan.checks
+          : mergeChecks(projectChecks(t.project), t.plan.checks);
+        plan.checks = mergeChecks(required, plan.checks);
+      }
       if (plan) t.plan = plan;
       t.messages.push({
         role: "agent",

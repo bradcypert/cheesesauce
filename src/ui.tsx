@@ -1,3 +1,4 @@
+import { ProjectContext, ProjectsButton } from "./projects/view";
 import { BacklogButton } from "./backlog/view";
 import { useFeatures } from "./features/view";
 import type { Task } from "./tasks/types";
@@ -702,6 +703,7 @@ function App() {
             <kbd>{navigator.platform.includes("Mac") ? "⌘" : "Ctrl"} N</kbd>
           </button>
           {features.nav}
+          {active && <ProjectsButton key={JSON.stringify(owner)} />}
           <div className="i-rail">
             <button
               className={issues && !task ? "chosen" : ""}
@@ -1649,8 +1651,10 @@ function App() {
   );
   return (
     <>
-      {!panel && activityControl}
-      {shell}
+      <ProjectContext.Provider value={owner}>
+        {!panel && activityControl}
+        {shell}
+      </ProjectContext.Provider>
     </>
   );
 }

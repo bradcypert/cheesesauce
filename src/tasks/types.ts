@@ -17,7 +17,7 @@ export type Recipe = {
   packages: number;
   command: string;
 };
-export type RunOptions = { repairs: 0 | 1 | 2; setup?: "offline" | "download" };
+export type RunOptions = { repairs: 0 | 1 | 2; setup?: "offline" };
 export type Attempt = {
   kind: "implementation" | "repair" | "checks" | "revision";
   tree: string;
@@ -103,6 +103,7 @@ export type Task = {
   phase: Phase;
   version: number;
   plan: Plan;
+  project?: import("../projects/model").Snapshot;
   recipe?: Recipe;
   installed?: {
     lock: string;
@@ -143,12 +144,20 @@ export function currentChecks(t: Task) {
   return t.changed || t.combined?.stale ? [] : t.checks;
 }
 export type TaskAction =
+  | {
+      type: "compareProject" | "applyProject";
+      id: string;
+      revision: number;
+      expected?: string;
+    }
+  | { type: "toggleRestore"; id: string; revision: number; dir: string }
   | import("../features/model").FeatureAction
   | import("../combine/types").CombineAction
   | import("../delivery/types").DeliveryAction
   | import("../review/types").ReviewAction
   | {
       type: "import";
+      project?: { id: string; version: number };
       ticket: string;
       provider: string;
       model: string;
@@ -210,6 +219,7 @@ export type TaskAction =
   | { type: "stop"; id: string; operation: string }
   | { type: "refresh" | "open"; id: string };
 export type Result = {
+  project?: import("../projects/model").Snapshot;
   features?: import("../features/model").Feature[];
   diff?: string;
   group?: import("../combine/types").Preview;

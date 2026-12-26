@@ -1,3 +1,5 @@
+import { NpmToolchain } from "./tasks/toolchains";
+import { Projects } from "./projects/service";
 import { app, BrowserWindow, dialog, ipcMain, shell, Menu } from "electron";
 import { RepositoryPicker, verifyRepository } from "./explore/repository";
 import type {
@@ -107,6 +109,7 @@ async function start() {
     tasks: taskStore,
     sharing: shareStore,
     backlog: backlogStore,
+    projects: projectStore,
   } = storage(dir);
   const vault = openVault("codex", initial(), (data) => ({
     ...data,
@@ -153,6 +156,18 @@ async function start() {
       ? path.join(process.resourcesPath, "windows-check.exe")
       : undefined,
   );
+  const npm = new NpmToolchain(
+    undefined,
+    undefined,
+    path.join(dir, "verified-npm"),
+  );
+  const projects = new Projects(
+    projectStore,
+    authorized,
+    isolated,
+    path.join(dir, "trials"),
+    npm,
+  );
   const tasks: Tasks = new Tasks(
     taskStore,
     agents,
@@ -169,6 +184,8 @@ async function start() {
       }
     },
     new Deliveries(new GitHubHost((url) => shell.openExternal(url))),
+    npm,
+    projects,
   );
   taskService = tasks;
   void tasks.recover();
@@ -262,6 +279,29 @@ async function start() {
     trust(e);
     return phone!.handle(a);
   });
+  ipcMain.handle("projects", async (e, owner, request) => {
+    const w = trust(e);
+    try {
+      const value = await projects.handle(
+        owner,
+        request,
+        async (inputs) => {
+          const result = await dialog.showOpenDialog(w, {
+            title: inputs
+              ? "Choose a dedicated offline package directory"
+              : "Choose a trusted project checkout",
+            properties: ["openDirectory"],
+          });
+          return result.canceled ? undefined : result.filePaths[0];
+        },
+        (repo) => tasks.selectProject(repo),
+      );
+      if (!authorized(owner)) throw Error("Account changed.");
+      return { value };
+    } catch (error) {
+      return { error: describe(error) };
+    }
+  });
   const backlog = new Backlog(
     trackers,
     agents,
@@ -272,13 +312,19 @@ async function start() {
   ipcMain.handle("backlog", async (e, owner, scope, req, ref) => {
     const w = trust(e);
     try {
+      const saved =
+        req.type === "choose" && req.project
+          ? await projects.checkout(owner, req.project.id, req.project.version)
+          : undefined;
       const value = await backlog.handle(owner, scope, req, ref, async () => {
+        if (saved) return saved.root;
         const picked = await dialog.showOpenDialog(w, {
           title: "Choose the checkout for this feature",
           properties: ["openDirectory"],
         });
         return picked.canceled ? undefined : picked.filePaths[0];
       });
+      if (saved && value.repo) value.repo.branches = saved.branches;
       if (!authorized(owner)) throw Error("Account changed.");
       return { value };
     } catch (error) {
@@ -322,6 +368,15 @@ async function start() {
         switch (request.type) {
           case "choose": {
             let root = prior?.root;
+            const saved =
+              !root && request.project
+                ? await projects.checkout(
+                    owner,
+                    request.project.id,
+                    request.project.version,
+                  )
+                : undefined;
+            root ??= saved?.root;
             if (!root) {
               const result = await dialog.showOpenDialog(w, {
                 title: "Choose a trusted Git repository to explore",
@@ -331,6 +386,12 @@ async function start() {
               root = result.filePaths[0];
             }
             value.preview = await picker.choose(owner, root, prior);
+            if (saved)
+              value.preview = await picker.preview(
+                owner,
+                value.preview.ticket,
+                "branch:" + saved.branches[0].name,
+              );
             break;
           }
           case "preview":
@@ -459,7 +520,10 @@ async function start() {
     try {
       if (a.type === "attach")
         return { state: sessions.snapshot(), files: await attach(window) };
-      if (tasks.busy && (a.type === "login" || a.type === "logout"))
+      if (
+        (tasks.busy || projects.busy) &&
+        (a.type === "login" || a.type === "logout")
+      )
         throw Error("Stop running tasks before switching accounts.");
       const changing = a.type === "login" || a.type === "logout";
       if (changing) phone?.close();

@@ -1,3 +1,5 @@
+import { line, type Project } from "../projects/model";
+import { ProjectSelect } from "../projects/view";
 import { useState } from "react";
 import { ChevronDown, FolderOpen, GitBranch } from "lucide-react";
 import { Modal, Note, message } from "../issues/components";
@@ -14,6 +16,7 @@ export function ImportReview({
   model: string;
   close: () => void;
 }) {
+  const [project, select] = useState<Project>();
   const [repo, set] = useState<Repository>(),
     [index, pick] = useState(0),
     [text, write] = useState(""),
@@ -26,6 +29,9 @@ export function ImportReview({
       if (open && repo) {
         await act({
           type: "import",
+          project: project
+            ? { id: project.id, version: project.version }
+            : undefined,
           ticket: repo.ticket,
           provider,
           model,
@@ -39,6 +45,10 @@ export function ImportReview({
       } else {
         const r = await act({ type: "choose" });
         if (r.repository) {
+          if (project) {
+            select(undefined);
+            write("");
+          }
           set(r.repository);
           pick(0);
         }
@@ -57,6 +67,21 @@ export function ImportReview({
           separate Git worktree for review. Your original folder and staging
           area stay intact.
         </p>
+        <ProjectSelect
+          disabled={busy}
+          selected={repo?.root}
+          use={(r, p) => {
+            select(p);
+            write(
+              p.targets
+                .filter((x) => x.enabled)
+                .flatMap((x) => x.checks.map((c) => line(x.dir, c)))
+                .join("\n"),
+            );
+            set(r);
+            pick(0);
+          }}
+        />
         <button className="t-repo" disabled={busy} onClick={() => run(false)}>
           <FolderOpen />
           <span>{repo?.root ?? "Choose a local Git repository"}</span>

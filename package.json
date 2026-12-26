@@ -7,6 +7,7 @@
   "main": "dist/main.cjs",
   "scripts": {
     "build": "node scripts/windows-check.mjs && node scripts/build.mjs",
+    "test:projects": "node --import tsx --test tests/projects.integration.ts",
     "pretest": "node scripts/windows-check.mjs",
     "start": "npm run build && electron .",
     "check": "tsc --noEmit",

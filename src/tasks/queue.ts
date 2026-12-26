@@ -24,6 +24,7 @@ function approval(t: Task, policy: RunOptions) {
     t.combined,
     t.feature,
     t.recipe,
+    ...(t.project ? [t.project] : []),
     t.fix,
     t.delivery?.destination,
     t.delivery?.pull,

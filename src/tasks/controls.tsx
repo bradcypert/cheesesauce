@@ -1,3 +1,4 @@
+import { ProjectSummary } from "../projects/view";
 import { useState } from "react";
 import {
   ArrowUp,
@@ -158,7 +159,7 @@ export function RunControls({ task: t, act }: { task: Task; act: Act }) {
       {paused && (
         <>
           <p>{r.reason}</p>
-          {r.step === "setup" && r.cacheMiss && (
+          {(r.step === "setup" || r.step === "check") && r.cacheMiss && (
             <>
               <p>
                 Fetch missing, integrity-pinned tarballs from registry.npmjs.org
@@ -225,7 +226,7 @@ export function History({ task: t }: { task: Task }) {
             {i ? "Earlier run" : "Run history"} ·{" "}
             {new Date(r.started).toLocaleTimeString()}
           </h3>
-          {r.options.setup && (
+          {!t.project && r.options.setup && (
             <details open={!r.ready}>
               <summary>npm setup · {r.ready ? "ready" : "pending"}</summary>
               <pre>{r.setupOutput}</pre>
@@ -374,6 +375,9 @@ export function CheckActions({ task: t, act }: { task: Task; act: Act }) {
               : "No tests will run."}{" "}
             This clears local acceptance.
           </p>
+          {t.project && (
+            <ProjectSummary project={t.project} checks={t.plan.checks} />
+          )}
           {t.plan.checks.map((c) => (
             <code key={c} className="t-path">
               <Terminal />

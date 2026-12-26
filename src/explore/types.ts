@@ -55,7 +55,7 @@ export type Request =
       message: number;
       plan: import("../features/model").Breakdown;
     }
-  | { type: "choose" }
+  | { type: "choose"; project?: { id: string; version: number } }
   | { type: "preview"; ticket: string; ref: string }
   | { type: "bind"; ticket: string; paths: string[] }
   | { type: "propose"; messages: number[]; instruction: string }

@@ -514,7 +514,11 @@ export async function testLinear(app, win) {
   await dialog.getByRole("button", { name: "Close panel" }).click();
   await dialog.waitFor({ state: "hidden" });
   await click("Plan issue");
-  await click("Choose a local Git repository");
+  await win
+    .getByRole("dialog")
+    .getByLabel("Saved project")
+    .selectOption({ label: "Orbit desktop · main" });
+  await win.getByLabel("Base branch").waitFor();
   await click("Draft plan");
   await win.getByText("v1", { exact: true }).waitFor({ timeout: 15000 });
   await win.getByLabel("Discuss plan").fill("Keep the empty state.");
@@ -526,7 +530,7 @@ export async function testLinear(app, win) {
     .getByText(/\+  return saved/)
     .first()
     .waitFor({ timeout: 20000 });
-  if (process.platform === "linux") await win.getByText("1/1 passed").waitFor();
+  await win.getByText("2/2 passed").waitFor({ timeout: 60000 });
   await click("Back to issues");
   await win.getByLabel("Quick issue").click();
   await dialog.getByRole("button", { name: "Ask agent", exact: true }).click();

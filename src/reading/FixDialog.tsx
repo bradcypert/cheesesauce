@@ -1,3 +1,4 @@
+import { ProjectSelect } from "../projects/view";
 import { useState } from "react";
 import { FolderOpen, ArrowRight } from "lucide-react";
 import { Modal, Note, message } from "../issues/components";
@@ -195,6 +196,11 @@ export function FixDialog({
                 and index stay in place.
               </p>
             )}
+            <ProjectSelect
+              disabled={!!busy}
+              selected={repo?.root}
+              use={choose}
+            />
             <button disabled={!!busy} onClick={() => run("checkout")}>
               <FolderOpen />
               {linked

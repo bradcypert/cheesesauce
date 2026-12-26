@@ -144,6 +144,20 @@ export function storage(dir: string) {
     };
   }
   return {
+    projects: {
+      list(o) {
+        const value = get(
+          "projects:" + JSON.stringify([o.provider, o.account]),
+        );
+        return value ? JSON.parse(value) : [];
+      },
+      write(o, projects) {
+        set.run(
+          "projects:" + JSON.stringify([o.provider, o.account]),
+          JSON.stringify(projects),
+        );
+      },
+    } satisfies import("./projects/service").ProjectStore,
     backlog: {
       read(key: string) {
         const v = get("backlog:" + key);

@@ -1,3 +1,5 @@
+import { verifyProject } from "../projects/runner";
+import { mergeChecks, projectChecks } from "../projects/model";
 import { Features } from "../features/service";
 import type { Feature } from "../features/model";
 import { Combinations, verifyCombined } from "../combine/service";
@@ -82,6 +84,7 @@ export class Tasks {
     private notify: () => void,
     private deliveries?: Deliveries,
     private tools: Toolchain = new NpmToolchain(),
+    private projects?: import("../projects/service").Projects,
   ) {
     this.tasks = store.list();
     this.features = new Features(
@@ -165,6 +168,7 @@ export class Tasks {
       this.notify,
       async (t) => {
         this.agent(t);
+        await verifyProject(t);
         await this.features.verify(t);
         if (t.combined) await verifyCombined(t, () => this.list(), true);
         if (t.fix) await this.verifyFix(t);
@@ -304,6 +308,9 @@ export class Tasks {
     )
       throw Error("Reconnect the original agent account and model.");
     return p;
+  }
+  selectProject(repo: Repository) {
+    this.chosen = repo;
   }
   async choose(folder: string) {
     this.chosen = await inspect(folder);
@@ -513,6 +520,7 @@ export class Tasks {
             t.plan = { body: "", files: [], checks: [] };
             t.checks = [];
             t.version = 0;
+            t.project = undefined;
             t.recipe = undefined;
             t.setupIssue = undefined;
             t.events.push("Planning a new fix at " + data.head.slice(0, 12));
@@ -670,6 +678,15 @@ export class Tasks {
     }
     this.agent(t);
     if (a.type === "import") {
+      if (a.project) {
+        t.project = await this.projects?.resolve(t);
+        if (
+          !t.project ||
+          t.project.id !== a.project.id ||
+          t.project.version !== a.project.version
+        )
+          throw Error("Select the saved project again.");
+      }
       const config = validate({
         body: "Address selected feedback in the imported files. Preserve unrelated changes.",
         files: [],
@@ -759,6 +776,66 @@ export class Tasks {
     if (!("id" in a)) return { tasks: this.list(), limit: this.limit };
     const t = this.list().find((t) => t.id === a.id);
     if (!t) throw Error("This task is unavailable for the current account.");
+    if (
+      a.type === "compareProject" ||
+      a.type === "applyProject" ||
+      a.type === "toggleRestore"
+    ) {
+      if (
+        !this.projects ||
+        this.checking.has(t.id) ||
+        this.runs.has(t.id) ||
+        t.version !== a.revision ||
+        !["draft", "queued"].includes(t.phase)
+      )
+        throw Error("Review the latest plan.");
+      if (t.phase === "queued" && a.type !== "compareProject")
+        throw Error("Dequeue the plan first.");
+      this.checking.add(t.id);
+      try {
+        const project = await this.projects.resolve(
+          t,
+          t.feature?.start ?? t.base.sha,
+        );
+        if (!project) throw Error("No saved settings for this checkout.");
+        if (!this.list().includes(t) || t.version !== a.revision)
+          throw Error("Review the latest plan.");
+        if (a.type === "compareProject") return { tasks: this.list(), project };
+        if (a.type === "toggleRestore") {
+          const target = t.project?.targets.find((x) => x.dir === a.dir);
+          const original = project.targets.find((x) => x.dir === a.dir);
+          if (
+            !target ||
+            (!target.restore &&
+              (!original?.restore ||
+                project.version !== t.project?.version ||
+                original.stamp !== target.stamp))
+          )
+            throw Error("Compare with project to update this setup.");
+          target.restore = !target.restore;
+        } else {
+          if (a.expected !== JSON.stringify(project))
+            throw Error("Compare with project again. Settings changed.");
+          const old = new Set(projectChecks(t.project));
+          t.plan = validate({
+            ...t.plan,
+            checks: mergeChecks(
+              projectChecks(project),
+              t.plan.checks.filter((c) => !old.has(c)),
+            ),
+          });
+          t.project = project;
+          t.recipe = undefined;
+          t.setupIssue = undefined;
+        }
+        t.version++;
+        t.updated = Date.now();
+        this.persist(t);
+        return { tasks: this.list() };
+      } finally {
+        this.checking.delete(t.id);
+      }
+    }
     if (a.type === "featureDiff") {
       if (!t.feature) throw Error("Open a feature task.");
       await verifyRepository({
@@ -925,7 +1002,7 @@ export class Tasks {
           this.agent(t);
           if (a.download) {
             if (
-              r.step !== "setup" ||
+              (r.step !== "setup" && !(t.project && r.step === "check")) ||
               !r.cacheMiss ||
               r.options.setup !== "offline"
             )
@@ -933,8 +1010,8 @@ export class Tasks {
           }
           this.begin(t, true, {
             mode: "resume",
+            download: a.download,
             prepare(next) {
-              if (a.download) next.run!.options.setup = "download";
               next.run!.reason = undefined;
             },
           });
@@ -1086,6 +1163,7 @@ export class Tasks {
         this.agent(t);
         this.checking.add(t.id);
         try {
+          await verifyProject(t);
           if (t.checkoutIdentity && !t.fix && !t.sourceSession)
             await verifyRepository({
               root: t.root,
@@ -1144,10 +1222,12 @@ export class Tasks {
       instruction,
       policy = { repairs: 0 },
       mode = "start",
+      download = false,
       prepare,
     }: {
       instruction?: string;
       policy?: RunOptions;
+      download?: boolean;
       mode?: "start" | "resume" | "fix" | "rerun";
       prepare?: (next: Task) => void;
     },
@@ -1176,13 +1256,14 @@ export class Tasks {
       }
       next.updated = Date.now();
     });
-    void this.run(t, p, ctrl.signal, implement);
+    void this.run(t, p, ctrl.signal, implement, download);
   }
   private async run(
     t: Task,
     p: AgentProvider,
     signal: AbortSignal,
     implement: boolean,
+    download: boolean,
   ) {
     const log = (line: string) => {
       t.events.push(line);
@@ -1191,14 +1272,24 @@ export class Tasks {
     try {
       if (implement) {
         await executeRun(t, p, this.runner, this.tools, signal, {
+          download,
           save: () => this.persist(t),
           notify: this.notify,
           log,
         });
       } else {
         if (!t.version) {
+          t.project = await this.projects?.resolve(
+            t,
+            t.feature?.start ?? t.base.sha,
+          );
+          if (t.project)
+            t.plan.checks = mergeChecks(
+              projectChecks(t.project),
+              t.plan.checks,
+            );
           try {
-            t.recipe = await this.tools.detect(t);
+            t.recipe = t.project ? undefined : await this.tools.detect(t);
           } catch (e) {
             t.setupIssue = describe(e);
           }

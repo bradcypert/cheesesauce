@@ -1,3 +1,4 @@
+import { ProjectSummary } from "../projects/view";
 import { useState, useEffect, useRef, useLayoutEffect, useMemo } from "react";
 import {
   ArrowLeft,
@@ -288,6 +289,7 @@ export function Combine({
   book,
   capacity,
 }: Props) {
+  const [projectSource, selectSetup] = useState("");
   const [ids, choose] = useState<string[]>(
     () =>
       fixed ??
@@ -312,6 +314,9 @@ export function Combine({
     rows.length >= 2 &&
     rows.length === ids.length &&
     rows.every((t) => !unavailable(t, first));
+  const mixed = rows.some(
+    (t) => JSON.stringify(t.project) !== JSON.stringify(first.project),
+  );
   const conflicts = preview?.files.filter((f) => f.conflict) ?? [];
   const noChanges = preview && !preview.changes && !conflicts.length;
   const current =
@@ -342,6 +347,7 @@ export function Combine({
     try {
       const request = {
         feature: feature?.id,
+        projectSource: mixed ? projectSource : undefined,
         picks: rows.map(input),
         resolutions,
       };
@@ -432,6 +438,27 @@ export function Combine({
                 : "Choose revisions from one checkout and base commit."}{" "}
               The original tasks stay separate.
             </p>
+            {mixed && (
+              <label>
+                These tasks use different project settings. Choose the setup to
+                review.
+                <select
+                  aria-label="Combined project settings"
+                  value={projectSource}
+                  onChange={(e) => selectSetup(e.target.value)}
+                >
+                  <option value="">Choose a task</option>
+                  {rows.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.issue.title} ·{" "}
+                      {t.project
+                        ? t.project.name + " v" + t.project.version
+                        : "No project"}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             {seed?.combined && (
               <p>
                 Rebuilding from current revisions creates a separate result. The
@@ -594,6 +621,9 @@ export function Combine({
                       onChange={(e) => commands(e.target.value)}
                     />
                   </label>
+                  {preview.project && (
+                    <ProjectSummary project={preview.project} checks={suite} />
+                  )}
                   {preview.recipe && !!suite.length && (
                     <label className="cg-cache">
                       <input
@@ -681,7 +711,11 @@ export function Combine({
           {!preview ? (
             <button
               className="i-primary"
-              disabled={!eligible || busy}
+              disabled={
+                !eligible ||
+                busy ||
+                (mixed && !rows.some((t) => t.id === projectSource))
+              }
               onClick={() => inspect()}
             >
               <GitMerge />

@@ -1,3 +1,4 @@
+import { ProjectSelect } from "../projects/view";
 import { Discovery } from "./discovery";
 import { BreakdownReview, ContextPreview } from "./plan";
 import { useEffect, useState, useRef } from "react";
@@ -604,6 +605,16 @@ function Planner({
                   Save the plan to a trusted checkout. Coding begins only after
                   you approve individual task plans.
                 </p>
+                <ProjectSelect
+                  scope={scope}
+                  selected={repo?.root}
+                  choose={(p) =>
+                    run({
+                      type: "choose",
+                      project: { id: p.id, version: p.version },
+                    })
+                  }
+                />
                 <button onClick={() => run({ type: "choose" })}>
                   Choose checkout
                 </button>

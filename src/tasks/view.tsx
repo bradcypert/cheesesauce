@@ -1,3 +1,4 @@
+import { PlanSettings, ProjectSelect, ProjectSummary } from "../projects/view";
 import { useEffect, useState, useRef, useMemo } from "react";
 import {
   ArrowLeft,
@@ -239,6 +240,17 @@ export function Setup({
             <h2>{source.issue.title}</h2>
           </>
         )}
+        {!parent && (
+          <ProjectSelect
+            disabled={busy}
+            selected={repo?.root}
+            scope={source === "local" ? undefined : source.scope}
+            use={(r) => {
+              set(r);
+              pick(0);
+            }}
+          />
+        )}
         <button className="t-repo" disabled={busy} onClick={() => run(false)}>
           <FolderOpen />
           <span>{repo?.root ?? "Choose a local Git repository"}</span>
@@ -474,6 +486,9 @@ export function TaskView({
   }
   const details = (
     <>
+      {t.project && (
+        <ProjectSummary project={t.project} checks={t.plan.checks} />
+      )}
       <h3>Local checks</h3>
       {t.plan.checks.map((c) => (
         <code className="t-path" key={c}>
@@ -685,7 +700,10 @@ export function TaskView({
               <strong>{t.queue.reason ?? "Waiting for a coding slot"}</strong>
               <p>
                 Plan v{t.version} · {t.queue.options.repairs} repairs ·{" "}
-                {t.queue.options.setup ? "Offline setup" : "No setup"}
+                {t.project?.targets.some((x) => x.restore) ||
+                t.queue.options.setup
+                  ? "Offline setup"
+                  : "No setup"}
               </p>
               <QueueActions task={t} act={act} />
             </div>
@@ -770,6 +788,15 @@ export function TaskView({
                     }
                   />
                 </label>
+                <PlanSettings
+                  key={key}
+                  task={t}
+                  act={act}
+                  value={value}
+                  update={set}
+                  dirty={dirty}
+                  disabled={running || busy}
+                />
                 <label>
                   <Terminal />
                   Local checks
@@ -953,7 +980,11 @@ export function TaskView({
             )}
             <Policy task={t} value={policy} change={configure} />
             {details}
-            {!policy.repairs && !policy.setup && <SharePlan task={t} />}
+            {!policy.repairs &&
+              !policy.setup &&
+              !t.project?.targets.some((x) => x.restore) && (
+                <SharePlan task={t} />
+              )}
             <p>
               Approval covers one local pass
               {policy.repairs > 0

@@ -114,7 +114,7 @@ export function contentPath(hash: string) {
     hash.slice(4),
   );
 }
-async function metadata(t: Task, tree: string) {
+async function metadata(t: Pick<Task, "root">, tree: string) {
   const refs = await git(t.root, [
     "ls-tree",
     tree,
@@ -136,7 +136,7 @@ async function metadata(t: Task, tree: string) {
     throw Error("npm shrinkwrap is not supported.");
   return { manifest, lock };
 }
-async function contents(t: Task, id: string) {
+async function contents(t: Pick<Task, "root">, id: string) {
   if (Number(await git(t.root, ["cat-file", "-s", id])) > 4 * 1024 * 1024)
     throw Error("Dependency metadata exceeds 4 MB.");
   return git(t.root, ["cat-file", "blob", id]);
@@ -157,8 +157,13 @@ export class NpmToolchain implements Toolchain {
         ? path.join(process.env.LOCALAPPDATA ?? homedir(), "npm-cache")
         : path.join(homedir(), ".npm")),
     private download = fetchPackage,
+    private verified?: string,
   ) {}
-  async detect(t: Task): Promise<Recipe | undefined> {
+  async detect(t: {
+    root: string;
+    base: { sha: string };
+    feature?: { start?: string };
+  }): Promise<Recipe | undefined> {
     const ids = await metadata(t, t.feature?.start ?? t.base.sha);
     if (!ids) return;
     const packages = lockedPackages(await contents(t, ids.lock));
@@ -219,7 +224,9 @@ export class NpmToolchain implements Toolchain {
     }
   }
   async restore(
-    t: Task,
+    t: Pick<Task, "root" | "folder" | "recipe" | "installed"> & {
+      run?: { tree?: string };
+    },
     runner: CheckRunner,
     download: boolean,
     signal: AbortSignal,
@@ -252,7 +259,9 @@ export class NpmToolchain implements Toolchain {
       for (const { hash, url } of entries) {
         signal.throwIfAborted();
         const rel = contentPath(hash),
-          source = path.join(this.cache, rel),
+          saved = this.verified && path.join(this.verified, rel),
+          source =
+            saved && (await exists(saved)) ? saved : path.join(this.cache, rel),
           dest = path.join(stage, ".cache", rel);
         let data: Buffer | undefined;
         try {
@@ -262,6 +271,7 @@ export class NpmToolchain implements Toolchain {
         } catch (e) {
           if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
         }
+        const fetched = !data;
         if (!data) {
           if (!download)
             throw new CacheMiss(
@@ -278,6 +288,19 @@ export class NpmToolchain implements Toolchain {
           throw Error("Setup exceeds the 1 GB package limit.");
         if (createHash("sha512").update(data).digest("hex") !== hash)
           throw Error("Package integrity mismatch. Refresh the npm cache.");
+        if (fetched && saved) {
+          await mkdir(path.dirname(saved), { recursive: true, mode: 0o700 });
+          const temp = await mkdtemp(
+            path.join(path.dirname(saved), ".package-"),
+          );
+          try {
+            const file = path.join(temp, "data");
+            await writeFile(file, data, { mode: 0o600, signal });
+            await rename(file, saved);
+          } finally {
+            await rm(temp, { recursive: true, force: true, maxRetries: 3 });
+          }
+        }
         await mkdir(path.dirname(dest), { recursive: true });
         await writeFile(dest, data, { flag: "wx" });
       }

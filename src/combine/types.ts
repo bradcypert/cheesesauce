@@ -3,6 +3,7 @@ import type { Task, Recipe } from "../tasks/types";
 export type Picked = { id: string; tree: string };
 export type Resolution = { key: string; result: string | null };
 export type Selection = {
+  projectSource?: string;
   feature?: string;
   picks: Picked[];
   resolutions: Resolution[];
@@ -33,6 +34,7 @@ export type Preview = {
   stamp: string;
   changes: number;
   files: (FileInfo & { conflict?: Conflict; result?: string | null })[];
+  project?: import("../projects/model").Snapshot;
   recipe?: Recipe;
   setupIssue?: string;
 };

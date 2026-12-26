@@ -515,6 +515,41 @@ export async function testTask(app, win) {
     "Offline setup, pause, steering, repair, attempt history and independent rerun passed.",
   );
   await click("Back to session");
+  await click("Projects");
+  await click("Set up project");
+  await win.getByLabel("Project name").fill("Orbit desktop");
+  await click("Add check");
+  await win
+    .getByLabel("Check 1", { exact: true })
+    .fill("node --check session.js");
+  await click("Try setup");
+  await win
+    .locator(".pj-trial")
+    .getByText("Verified", { exact: true })
+    .waitFor({ timeout: 60000 });
+  await win.screenshot({ path: "release/projects.png", scale: "css" });
+  await click("Save locally");
+  await click("New local task");
+  await win.getByLabel("Task title").fill("Reuse project settings");
+  await win
+    .getByRole("dialog")
+    .getByLabel("Saved project")
+    .selectOption({ label: "Orbit desktop · main" });
+  await win.getByLabel("Base branch").waitFor();
+  await click("Draft plan");
+  await win.getByText("v1", { exact: true }).waitFor({ timeout: 15000 });
+  assert.equal(
+    await win.getByLabel("Local checks", { exact: true }).inputValue(),
+    "node --check session.js\nnode session.test.js",
+  );
+  await win.locator(".pj-plan summary").click();
+  await click("Compare with project");
+  await click("Apply to this plan");
+  await win.getByText("v2", { exact: true }).waitFor();
+  await click("Back to session");
+  console.log(
+    "Project discovery, isolated trial, reuse and plan comparison passed.",
+  );
   await click("Issues");
   await win.getByText("What happened").waitFor();
   console.log(
