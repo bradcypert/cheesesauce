@@ -209,13 +209,9 @@ export function setupCommands(t: Target, windows: boolean) {
     go: ["go list -mod=vendor -deps ./..."],
     cargo: ["cargo fetch --frozen"],
     pip: [
-      ...(windows
-        ? [
-            "python -I -m venv --without-pip .venv",
-            "python -I -m ensurepip --upgrade --default-pip",
-          ]
-        : [python + " -I -m venv .venv"]),
-      "python -I -m pip install --disable-pip-version-check --no-index --only-binary=:all: --require-hashes --find-links=wheels -r requirements.txt",
+      python + " -I -m venv " + (windows ? "--without-pip " : "") + ".venv",
+      (windows ? "python -I .cs-tools\\pip-runner.py" : "python -I -m pip") +
+        " install --disable-pip-version-check --no-cache-dir --no-index --only-binary=:all: --require-hashes --find-links=wheels -r requirements.txt",
     ],
     uv: [
       "uv export --offline --frozen --no-emit-project --no-header --no-annotate -o .locked.txt",

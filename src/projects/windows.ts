@@ -59,6 +59,31 @@ export async function stageWindows(
         )
           await copy(path.join(python, file), path.join(bin, file));
     }
+    if (manager === "pip") {
+      // Run the interpreter's own bundled pip wheel in the new venv. Python
+      // 3.12+ makes mode 0700 directories user-only on Windows, excluding
+      // the AppContainer even inside its own scratch directory. Inherit the
+      // scratch ACL only for temp directories created by this pip process.
+      await writeFile(
+        path.join(bin, "pip-runner.py"),
+        `
+import ensurepip, os, runpy, sys, tempfile
+from pathlib import Path
+
+wheel, = (Path(ensurepip.__file__).parent / "_bundled").glob("pip-*.whl")
+sys.path.insert(0, str(wheel))
+scratch = os.path.normcase(os.path.abspath(os.environ["TMPDIR"]))
+tempfile.tempdir = scratch
+mkdir = os.mkdir
+def make_dir(name, mode=0o777, *, dir_fd=None):
+    if mode == 0o700 and dir_fd is None and os.path.normcase(os.path.dirname(os.path.abspath(name))) == scratch:
+        return mkdir(name)
+    return mkdir(name, mode, dir_fd=dir_fd)
+os.mkdir = make_dir
+runpy.run_module("pip", run_name="__main__", alter_sys=True)
+`,
+      );
+    }
     const uv = find("uv.exe");
     if (manager === "uv" && uv)
       await copyFile(path.join(uv, "uv.exe"), path.join(bin, "uv.exe"));
@@ -91,15 +116,41 @@ export async function stageWindows(
     if (entry) {
       await copy(entry, path.join(bin, "pnpm"));
       // Node's JS realpath walks the drive root, which the AppContainer
-      // cannot list. Use the native implementation in the pnpm process only.
+      // cannot list. Even the native API may need volume metadata. For local
+      // files only, verify each path segment from a known canonical root.
+      // Leave links and paths outside these disposable trees to the OS.
       await writeFile(
         path.join(bin, "canonical.cjs"),
         `
 const fs = require("node:fs");
-for (const key of ["realpath", "realpathSync"]) {
-  const native = fs[key].native;
-  fs[key] = Object.assign((...args) => native(...args), {native});
+const path = require("node:path");
+const roots = [process.cwd(), process.env.TMPDIR];
+const native = fs.realpathSync.native;
+function resolve(file, options) {
+  try { return native(file, options); }
+  catch (e) {
+    if (typeof file !== "string" || !["EPERM","EACCES"].includes(e.code)) throw e;
+    const full = path.resolve(file);
+    for (const root of roots) {
+      const rel = path.relative(root, full);
+      if (path.isAbsolute(rel) || rel.split(path.sep).includes("..")) continue;
+      let current = root;
+      for (const part of rel.split(path.sep)) {
+        current = path.join(current, part);
+        if (fs.lstatSync(current).isSymbolicLink()) throw e;
+      }
+      return options === "buffer" || options?.encoding === "buffer" ? Buffer.from(full) : full;
+    }
+    throw e;
+  }
 }
+fs.realpathSync = Object.assign(resolve, {native: resolve});
+fs.promises.realpath = async (file, options) => resolve(file, options);
+function realpath(file, options, callback) {
+  if (typeof options === "function") { callback = options; options = undefined; }
+  fs.promises.realpath(file, options).then(value => callback(null, value), callback);
+}
+fs.realpath = Object.assign(realpath, {native:realpath});
 `,
       );
       await writeFile(

@@ -20,6 +20,8 @@ Open **Projects → Set up project** or start from a task’s checkout picker. C
 
 Install the tools on the desktop PATH yourself. Choose a dedicated directory with **Choose offline inputs** when needed. The directory can contain the following subdirectories for the whole project. Keep it small and free of secrets, links and unrelated files. Selected packages are copied into disposable storage. Prepare these inputs separately from Cheesesauce.
 
+On Windows, Go and Cargo need access to the `NUL` device for child process input. If a check reports access denied for `NUL`, that Windows configuration blocks the tool inside AppContainer. The desktop leaves device permissions unchanged. The Windows Server integration job uses a separate test helper that temporarily grants only its disposable profile access to `NUL`.
+
 | Manager | Dependency inputs |
 | --- | --- |
 | npm | Commit `package.json` and a v2 or v3 `package-lock.json` with SHA-512 public registry tarballs. Cheesesauce checks the npm cache and its own verified downloads. You can approve fetching missing tarballs for one attempt. Install scripts are disabled. |

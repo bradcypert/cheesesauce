@@ -246,6 +246,9 @@ export class IsolatedChecks implements CheckRunner {
         CI: "true",
         NO_COLOR: "1",
         npm_config_offline: "true",
+        // npm and pnpm prepend ancestor node_modules/.bin directories to
+        // PATH. macOS can refuse that search before it reaches the real sh.
+        ...(!windows ? { npm_config_script_shell: shell } : {}),
       };
       for (const key of [
         "SystemRoot",
