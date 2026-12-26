@@ -12,7 +12,7 @@ export type RepositoryContext = {
   files: { path: string; text: string | null }[];
 };
 
-async function identity(root: string) {
+export async function repositoryIdentity(root: string) {
   const top = (await git(root, ["rev-parse", "--show-toplevel"])).trimEnd();
   if ((await realpath(top)) !== root || (await realpath(root)) !== root)
     throw Error("The repository moved. Choose the original checkout.");
@@ -34,7 +34,7 @@ export async function verifyRepository({
   info: Pick<Context, "base">;
   identity: string;
 }) {
-  const current = await identity(root).catch(() => undefined);
+  const current = await repositoryIdentity(root).catch(() => undefined);
   if (current !== key)
     throw Error(
       "The original repository is unavailable. Restore the checkout in its original location or start a new session.",
@@ -109,14 +109,14 @@ export class RepositoryPicker {
   }
   async choose(owner: Owner, folder: string, prior?: RepositoryContext) {
     const repo = await inspect(folder);
-    const key = await identity(repo.root);
+    const key = await repositoryIdentity(repo.root);
     if (prior && (prior.identity !== key || prior.root !== repo.root))
       throw Error("Start a new session to explore another repository.");
     return this.prepare(owner, repo, key, repo.branches[0]);
   }
   async preview(owner: Owner, ticket: string, ref: string) {
     const { repo, key } = this.check(owner, ticket);
-    if ((await identity(repo.root)) !== key)
+    if ((await repositoryIdentity(repo.root)) !== key)
       throw Error("Repository changed. Choose it again.");
     let base = repo.branches.find(
       (b) => "branch:" + b.name === ref || b.sha === ref,

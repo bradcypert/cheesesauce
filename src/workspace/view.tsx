@@ -43,6 +43,7 @@ const groups = [
   "My PRs",
   "Incoming",
   "Running",
+  "Queued",
   "Recent",
 ];
 export function find(items: Item[], query: string) {
@@ -61,9 +62,12 @@ export function Switcher({
   close,
 }: { close: () => void } & Props) {
   const [q, set] = useState(""),
-    [cursor, move] = useState(0);
+    [cursor, move] = useState<string>();
   const list = find(items, q).slice(0, 60);
-  const active = Math.min(cursor, list.length - 1);
+  const active = Math.max(
+    0,
+    list.findIndex((i) => i.id === cursor),
+  );
   useLayoutEffect(() => {
     const frame = requestAnimationFrame(() =>
       document.querySelector<HTMLInputElement>(".w-switch input")?.focus(),
@@ -82,7 +86,7 @@ export function Switcher({
             value={q}
             onChange={(e) => {
               set(e.target.value);
-              move(0);
+              move(undefined);
             }}
             onKeyDown={(e) => {
               if (!list.length) return;
@@ -95,7 +99,7 @@ export function Switcher({
                 const target =
                   (active + (e.key === "ArrowUp" ? -1 : 1) + list.length) %
                   list.length;
-                move(target);
+                move(list[target].id);
                 document
                   .getElementById("result-" + target)
                   ?.scrollIntoView({ block: "nearest" });
@@ -117,7 +121,7 @@ export function Switcher({
                 <span>
                   {i.title}
                   <small>
-                    {i.project} · {i.reason}
+                    {i.project} · {i.reason} <Elapsed since={i.started} />
                   </small>
                 </span>
                 <ChevronRight />
@@ -158,6 +162,21 @@ export function WorkspaceNav({
         Find work<kbd>{mod} K</kbd>
       </button>
     </div>
+  );
+}
+export function Elapsed({ since }: { since?: number }) {
+  const [, tick] = useState(0);
+  useLayoutEffect(() => {
+    if (!since) return;
+    const timer = setInterval(() => tick((n) => n + 1), 1000);
+    return () => clearInterval(timer);
+  }, [since]);
+  if (!since) return null;
+  const s = Math.max(0, Math.floor((Date.now() - since) / 1000));
+  return (
+    <time className="activity-time" title={new Date(since).toLocaleString()}>
+      {Math.floor(s / 60)}:{String(s % 60).padStart(2, "0")}
+    </time>
   );
 }
 function meta(i: Item) {
@@ -280,7 +299,10 @@ export function Home({
             <Icon />
             <span>
               <strong>{i.title}</strong>
-              <small>{meta(i)}</small>
+              <small title={i.latest}>
+                {meta(i)} <Elapsed since={i.started} />{" "}
+                {i.latest && " · " + i.latest}
+              </small>
             </span>
             <span className="w-project" title={i.project}>
               {i.project}

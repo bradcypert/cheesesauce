@@ -1,3 +1,4 @@
+import { queueFixture } from "./queue-flow.mjs";
 import { testPhone } from "./phone-flow.mjs";
 // All mocks run in a temporary test profile, never in the shipped bundle.
 import { taskResponse } from "./task-flow.mjs";
@@ -19,6 +20,7 @@ export async function testInference(app, win, authorization) {
     .setIssuedAt()
     .setExpirationTime("5m")
     .sign(privateKey);
+  const queue = queueFixture();
   const requests = [];
   let regular = 0;
   const api = createServer(async (req, res) => {
@@ -49,7 +51,7 @@ export async function testInference(app, win, authorization) {
             { kind: "create", fields: { title: "Test an empty session" } },
           ],
         }
-      : taskResponse(input);
+      : ((await queue.reply(input)) ?? taskResponse(input));
     if (!task) regular++;
     if (!task && regular === 2) return;
     const answer = task
@@ -195,6 +197,7 @@ export async function testInference(app, win, authorization) {
     await win.getByText("Response stopped.").waitFor();
     await testIssues(app, win);
     await testExplore(app, win, requests);
+    await queue.exercise(win);
     await win.getByLabel("Connection settings").click();
     await win.getByText("Sign out", { exact: true }).click();
     await win.getByText("Signed out").waitFor();

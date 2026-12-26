@@ -23,8 +23,11 @@ const api: Bridge = {
   tasks: {
     act: (action) => ipcRenderer.invoke("task", action),
     subscribe(listener) {
-      const cb = (_: unknown, tasks: import("./tasks/types").Task[]) =>
-        listener(tasks);
+      const cb = (
+        _: unknown,
+        tasks: import("./tasks/types").Task[],
+        limit: number,
+      ) => listener(tasks, limit);
       ipcRenderer.on("tasks", cb);
       return () => {
         ipcRenderer.removeListener("tasks", cb);

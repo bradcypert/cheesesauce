@@ -50,6 +50,25 @@ test("account and provider isolate view history and unsent text", () => {
   assert.deepEqual(book.read(owner), {});
   db.close();
 });
+test("activity distinguishes questions, in-progress checks and completed results", () => {
+  assert.equal(
+    taskItem({ ...task, awaitingInput: true }).action,
+    "Continue planning",
+  );
+  const testing = taskItem({
+    ...task,
+    phase: "testing",
+    started: 17,
+    checks: [
+      { command: "lint", status: "failed", output: "error" },
+      { command: "test", status: "running", output: "" },
+    ],
+  });
+  assert.equal(testing.group, "Running");
+  assert.equal(testing.started, 17);
+  assert.equal(testing.reason, "Testing · 2 of 2");
+  assert.equal(testing.latest, "test");
+});
 test("rank current evidence, avoid duplicate assignment rows and never join by title", () => {
   const review: Task = {
     ...task,

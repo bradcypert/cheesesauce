@@ -1,4 +1,5 @@
 @import "./workspace/style.css";
+@import "./workspace/activity.css";
 @import "./delivery/style.css";
 @import "./tasks/style.css";
 @import "./issues/issues.css";

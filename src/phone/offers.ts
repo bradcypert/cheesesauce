@@ -67,6 +67,7 @@ export class PlanOffers {
     if (approve)
       await this.tasks.handle({
         type: "approve",
+        queueIfBusy: false,
         id,
         version: offer.version,
         plan: offer.plan,

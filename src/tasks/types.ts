@@ -46,6 +46,7 @@ export type Run = {
   started: number;
 };
 export type Phase =
+  | "queued"
   | "paused"
   | "preparing"
   | "planning"
@@ -69,7 +70,26 @@ export type Revision = {
 export type TaskLink = Pick<Issue, "id" | "display" | "title"> & {
   scope: Scope;
 };
+export type QueueEntry = {
+  id: string;
+  order: number;
+  since: number;
+  options: RunOptions;
+  approval: string;
+  identity: string;
+  tip?: string;
+  hold?: "manual" | "restart" | "conflict" | "stale";
+  reason?: string;
+  allowOverlap?: string;
+  conflict?: string;
+};
 export type Task = {
+  started?: number;
+  operation?: string;
+  awaitingInput?: boolean;
+  repositoryName?: string;
+  checkoutIdentity?: string;
+  queue?: QueueEntry;
   id: string;
   provider: string;
   account: string;
@@ -133,6 +153,14 @@ export type TaskAction =
   | { type: "checkBase"; id: string }
   | { type: "followUpBase"; id: string }
   | { type: "list" | "choose" }
+  | { type: "limit"; limit: number }
+  | {
+      type: "queue";
+      id: string;
+      entry: string;
+      operation: "hold" | "resume" | "remove" | "first" | "last" | "separate";
+      conflict?: string;
+    }
   | {
       type: "linkIssue" | "unlinkIssue";
       id: string;
@@ -153,6 +181,7 @@ export type TaskAction =
   | {
       type: "discuss" | "save" | "approve";
       confirmedBase?: string;
+      queueIfBusy?: boolean;
       options?: RunOptions;
       id: string;
       version: number;
@@ -173,8 +202,10 @@ export type TaskAction =
       reviewSerial: number;
       instruction?: string;
     }
-  | { type: "stop" | "refresh" | "open"; id: string };
+  | { type: "stop"; id: string; operation: string }
+  | { type: "refresh" | "open"; id: string };
 export type Result = {
+  limit?: number;
   tip?: string;
   preview?: import("../delivery/types").Preview;
   tasks: Task[];
@@ -184,7 +215,7 @@ export type Result = {
 };
 export type TaskBridge = {
   act: (action: TaskAction) => Promise<Result>;
-  subscribe: (fn: (tasks: Task[]) => void) => () => void;
+  subscribe: (fn: (tasks: Task[], limit?: number) => void) => () => void;
 };
 export const runningTask = (p: Phase) =>
   p === "preparing" ||
@@ -192,6 +223,7 @@ export const runningTask = (p: Phase) =>
   p === "implementing" ||
   p === "testing";
 export const phaseName: Record<Phase, string> = {
+  queued: "Queued",
   preparing: "Preparing",
   paused: "Paused",
   planning: "Planning",

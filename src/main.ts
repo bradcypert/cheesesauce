@@ -160,7 +160,7 @@ async function start() {
         queued = true;
         setTimeout(() => {
           queued = false;
-          win?.webContents.send("tasks", tasks.list());
+          win?.webContents.send("tasks", tasks.list(), tasks.limit);
         }, 60);
       }
     },
@@ -409,7 +409,10 @@ async function start() {
   if (process.platform !== "darwin") Menu.setApplicationMenu(null);
   openWindow();
   app.on("activate", () => {
-    if (!win) openWindow();
+    if (!win) {
+      void tasks.recover();
+      openWindow();
+    }
   });
 }
 if (process.platform !== "win32") process.umask(0o077);

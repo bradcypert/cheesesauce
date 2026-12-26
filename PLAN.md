@@ -207,7 +207,9 @@ Use a disposable locked project and a simulated agent. Start with a missing depe
 | 8 · Daily workspace | Reopen an unfinished review after restart. Jump to Home, discover assignments and review requests from GitHub and Linear across projects, then return without losing the draft. |
 | 9 · Reliability and recovery | Simulate lost access, uncertain writes, partial results, external edits and failed saves. Preserve verified work and recover without replaying actions. |
 | 10 · Ask a repository | Investigate a question in chat, verify the cited code, then save selected work with a link back to the discussion. |
-| 11 · Review a teammate’s PR (in progress) | Open a GitHub review request from Home, investigate a change with the agent, draft feedback and return after the author pushes an update. |
+| 11 · Review a teammate’s PR | Open a GitHub review request from Home, navigate and investigate the change, submit confirmed feedback and compare new commits after the author pushes. |
+| 12 · Finish my pull requests | Find an externally opened PR on Home, reply to a thread, approve a local fix, push to the existing branch and track checks for the published commit. |
+| 13 · Coordinate parallel tasks | Queue three approved tasks, find the one that needs a decision, review one while another runs, and recover after a restart without losing a diff or repeating a command. |
 
 **Remote control boundaries** — Keep the desktop responsible for execution and credentials. Require authenticated, revocable device pairing and encrypted transport. Reject stale approvals against changed revisions. Keep raw shell access and the Codex server off the network.
 
@@ -467,3 +469,45 @@ Use disposable checkouts and simulated GitHub and agent accounts on Linux, macOS
 2. **Reply without a checkout.** Save a draft, restart, then receive a newer comment before confirming. Require a fresh preview. Lose the response to a successful submission and recover the single posted reply without duplicating it or resolving the thread.
 3. **Fix and return.** Select a trusted checkout with unrelated staged and unstaged changes. Approve a fix, inspect only the new edits, then separately approve a commit and push to the original PR branch. Confirm the checkout and index are unchanged. Show checks for the new commit and bring the PR back to attention when the reviewer follows up.
 4. **Handle changes safely.** Repeat with a linked task and verify a single Home entry. Block a push if the remote branch advances. Test incomplete results, a closed PR and revoked access. Preserve local work and keep private content hidden until access is verified.
+
+## Milestone 13 · Coordinate parallel tasks
+
+**Confirmed direction.** Run several tasks in parallel and see what needs your attention across projects. Keep your place in the current task or review when another run changes state.
+
+**Desktop defaults.** Allow two simultaneous coding runs, with a one-at-a-time option. Hold overlapping plans for a decision and resume waiting entries individually after restart. New plan approvals can queue automatically. Checkpoint resumes, reruns and review passes require an available slot when requested.
+
+### The morning test
+
+You approve a Windows CI fix on your PR and a regression test in another project. Both start. You approve a third task that touches the same parser as the PR fix. Cheesesauce identifies the file and the two plans. You leave the third task on hold and start reviewing a teammate’s PR.
+
+The regression test finishes. A quiet update appears without moving your cursor or closing your review. Open the result, inspect the diff, then return to the same review thread with your draft intact. The Windows fix needs a decision about dependencies. Open that prompt directly. When you return to the third task, decide whether to keep its original base or plan again against a newer commit.
+
+### What needs me now?
+
+Show a compact **2 need you · 1 running · 1 queued** control wherever the developer is working. Opening it reveals a short list with project, task, reason and next action. Escape returns focus to the original editor. Home shows the same information with room for details.
+
+| Priority | Example | Where the action lands |
+| --- | --- | --- |
+| Blocked on a decision | Windows fix needs a dependency download | The setup prompt with the requested download and alternatives |
+| Needs inspection | A local check failed after the last repair | The failed command, output and matching diff |
+| Ready for review | All approved checks finished | The latest unreviewed changes and check results |
+| Running or queued | Testing 2 of 5, or waiting for a free slot | Live progress or queue controls |
+
+Count each task once, under its most urgent reason. Keep secondary signals visible inside the entry. Waiting for capacity never increases the attention count. Opening a decision leaves it pending until the developer acts. A change in another task must never steal focus, dismiss an approval or move a selected row under the pointer.
+
+### Delivery order
+
+1. **Make active work easy to follow.** Extend Home and Find work with live task progress, elapsed time, recent activity and the next available action. Show a compact count of running tasks and decisions from other views. Open a blocked task at the question, failed check or setup decision. A completed task opens at the diff. Each task has one entry even when a linked PR also needs attention.
+2. **Queue approved local work.** Start with two simultaneous coding runs across the desktop and an option to run one at a time. Offer **Approve & queue** when capacity is full. Show the order and reason for waiting. Let the developer reorder, hold or remove a waiting task without deleting the task or its plan. A task waiting for a person frees its slot. Keep ordinary chat, read-only investigation and review available.
+3. **Catch conflicting work early.** Compare approved editable paths for tasks in the same repository, including separate checkouts when the repository identity is verified. Show exact overlaps before starting the later task. Hold it for a choice to revise the plan, keep waiting or proceed in a separate worktree. Never run two writers in one worktree or let two tasks update the same PR branch concurrently. A finished run never changes another task’s base.
+4. **Recover and hand back control.** Persist queue order, approval details and run state locally. Return interrupted runs to their saved evidence and hold queued work after restart until the developer resumes the queue. Preserve partial changes and drafts. Show why a stale approval needs another look. Never replay an uncertain operation.
+
+### Approval and scheduling rules
+
+- The desktop owns the queue across windows and providers. Use the existing task service for execution and the same approval checks for immediate and delayed starts. Keep one writer per task. Stop, pause and steering target a specific run.
+- Before dispatch, recheck the agent account and model, plan version, repository and base, approved files, checks and setup policy. For a PR fix also verify the destination, published head and selected findings. A mismatch holds only that task. A queue slot grants no new permissions.
+- Keep approval of the diff, commit, push, replies and tracker updates separate. Defer batch approval, automatic task dependencies, combining branches, unattended schedules and new phone permissions.
+
+### Exit demo
+
+On Linux, macOS and Windows, use disposable repositories and simulated agent and GitHub accounts. Verify that independent tasks can run concurrently, the limit is respected and a held task does not block unrelated work. Pause or cancel one run and check the other continues. Finish tasks out of order while a review draft is open. Verify the correct diff, check output and draft survive navigation. Change a queued PR’s head and confirm no stale agent turn starts. Restart with a partial edit and queued work, switch accounts, and verify isolation, explicit recovery and no duplicate commands or external writes.

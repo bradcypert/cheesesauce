@@ -53,7 +53,8 @@ export type WorkspaceBridge = {
   ) => Promise<SourceResult[]>;
   open: (owner: Audience, id: string) => Promise<void>;
 };
-export type Group = "My PRs" | "Needs you" | "Incoming" | "Running" | "Recent";
+export type Group =
+  "My PRs" | "Needs you" | "Incoming" | "Running" | "Queued" | "Recent";
 export type Item = {
   id: string;
   project: string;
@@ -65,6 +66,8 @@ export type Item = {
   priority: number;
   updated: number;
   keywords: string;
+  started?: number;
+  latest?: string;
   icon:
     | "error"
     | "plan"
@@ -134,17 +137,45 @@ export function taskItem(t: Task): Item {
       view: { ...view, report: report && !!t.revision },
     };
   }
+  if (t.phase === "queued" && t.queue) {
+    const q = t.queue;
+    if (q.hold)
+      return decision(
+        q.hold === "stale" ? 0 : 1,
+        "pause",
+        q.reason ?? "Queue on hold",
+        q.hold === "stale" ? "Review plan" : "Manage queue",
+      );
+    return {
+      ...item,
+      group: "Queued",
+      priority: q.order,
+      icon: "pause",
+      started: q.since,
+      reason: "Waiting for a coding slot",
+      action: "Manage queue",
+    };
+  }
   if (runningTask(t.phase) || t.review?.reviewing) {
-    const passed = t.checks.filter((c) => c.status === "passed").length;
+    const index = t.checks.findIndex((c) => c.status === "running");
+    const done = t.checks.filter(
+      (c) => c.status === "passed" || c.status === "failed",
+    ).length;
     return {
       ...item,
       group: "Running",
+      started: t.started ?? t.run?.started ?? t.updated,
+      latest: t.review?.reviewing
+        ? undefined
+        : index >= 0
+          ? t.checks[index].command
+          : t.events?.at(-1)?.slice(0, 150),
       icon: "run",
       action: "View run",
       reason: t.review?.reviewing
         ? "Reviewing changes"
         : t.phase === "testing"
-          ? `Testing · ${passed} of ${t.checks.length} passed`
+          ? `Testing · ${index >= 0 ? index + 1 : done} of ${t.checks.length}`
           : t.run?.step === "repair" && t.phase === "implementing"
             ? "Repairing failed checks"
             : phaseName[t.phase],
@@ -152,12 +183,12 @@ export function taskItem(t: Task): Item {
   }
   if (t.phase === "paused")
     return decision(
-      t.run?.cacheMiss ? 1 : 4,
+      1,
       "pause",
       t.run?.cacheMiss
         ? "Waiting for missing dependencies"
         : "Paused · " + (t.run?.step ?? "run"),
-      "View checkpoint",
+      t.run?.cacheMiss ? "Review setup" : "View checkpoint",
     );
   if (t.delivery?.pendingCommit || t.delivery?.pendingDraft)
     return decision(
@@ -197,6 +228,8 @@ export function taskItem(t: Task): Item {
       reason: "Saved from a conversation",
       action: "Draft plan",
     };
+  if (t.phase === "draft" && t.awaitingInput)
+    return decision(1, "plan", "Agent needs input", "Continue planning");
   if (t.phase === "draft")
     return decision(
       3,

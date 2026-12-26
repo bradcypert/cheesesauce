@@ -33,6 +33,7 @@ import {
   type TaskAction,
   type Result,
 } from "./types";
+import { QueueActions } from "../workspace/Activity";
 import { Policy, RunControls, History } from "./controls";
 import type { RunOptions } from "./types";
 import { SharePlan } from "../phone/share";
@@ -40,7 +41,8 @@ import { regressionContext } from "../delivery/status";
 type Start = { parent: Task } | { scope: Scope; issue: Issue } | "local";
 type Act = (a: TaskAction) => Promise<Result>;
 type LocalDraft = { version: number; edit?: Plan; text: string };
-export function useTasks(account?: string) {
+export function useTasks(account?: string, provider?: string) {
+  const [limit, setLimit] = useState(2);
   const [list, set] = useState<Task[]>([]);
   const [loaded, loadedFor] = useState<string>();
   const [id, select] = useState("");
@@ -50,10 +52,12 @@ export function useTasks(account?: string) {
     void window.desktop.tasks.act({ type: "list" }).then((r) => {
       if (current) {
         set(r.tasks);
+        setLimit(r.limit ?? 2);
         loadedFor(account);
       }
     });
-    const off = window.desktop.tasks.subscribe((tasks) => {
+    const off = window.desktop.tasks.subscribe((tasks, n) => {
+      if (n) setLimit(n);
       current = false;
       set(tasks);
       loadedFor(account);
@@ -62,10 +66,11 @@ export function useTasks(account?: string) {
       current = false;
       off();
     };
-  }, [account]);
+  }, [account, provider]);
   async function act(action: TaskAction) {
     const result = await window.desktop.tasks.act(action);
     set(result.tasks);
+    if (result.limit) setLimit(result.limit);
     if (result.error) throw Error(result.error);
     if (result.id) {
       select(result.id);
@@ -74,11 +79,16 @@ export function useTasks(account?: string) {
     return result;
   }
   const visible = useMemo(
-    () => list.filter((t) => t.account === account),
-    [list, account],
+    () => list.filter((t) => t.account === account && t.provider === provider),
+    [list, account, provider],
   );
   return {
     id,
+    limit,
+    capacity:
+      list.filter((t) =>
+        ["implementing", "testing", "preparing"].includes(t.phase),
+      ).length < limit && !list.some((t) => t.queue && !t.queue.hold),
     ready: loaded === account,
     list: visible,
     task: visible.find((t) => t.id === id),
@@ -339,21 +349,25 @@ function Checks({ task: t }: { task: Task }) {
   );
 }
 type Props = {
+  capacity: boolean;
   related: React.ReactNode;
   task: Task;
   book: import("../workspace/memory").Memory;
   act: Act;
   fromHome?: boolean;
+  fromActivity?: boolean;
   back: () => void;
   toggle: () => void;
   capture: () => void;
 };
 export function TaskView({
+  capacity,
   task: t,
   related,
   book,
   act,
   fromHome,
+  fromActivity,
   back,
   toggle,
   capture,
@@ -380,7 +394,8 @@ export function TaskView({
   );
   useEffect(() => book.put("tab:" + t.id, page), [book, t.id, page]);
   const log = useRef<HTMLDivElement>(null);
-  const running = runningTask(t.phase),
+  const queued = t.phase === "queued",
+    running = runningTask(t.phase),
     approved = !!t.approved,
     done = t.phase === "review";
   const value = edit ?? t.plan;
@@ -428,12 +443,15 @@ export function TaskView({
             (type === "discuss" && t.sourceSession && !t.version
               ? "Inspect the pinned commit and draft an implementation plan for this task."
               : ""),
+          queueIfBusy: !capacity,
           options: type === "approve" ? policy : undefined,
         });
         set(undefined);
         review(false);
         if (type === "discuss") write("");
-      } else await act({ type, id: t.id });
+      } else if (type === "stop")
+        await act({ type, id: t.id, operation: t.operation! });
+      else await act({ type, id: t.id });
     } catch (e) {
       warn(message(e));
       review(false);
@@ -476,11 +494,13 @@ export function TaskView({
         <button
           onClick={back}
           aria-label={
-            fromHome
-              ? "Back to Home"
-              : t.local
-                ? "Back to session"
-                : "Back to issues"
+            fromActivity
+              ? "Back to previous view"
+              : fromHome
+                ? "Back to Home"
+                : t.local
+                  ? "Back to session"
+                  : "Back to issues"
           }
         >
           <ArrowLeft />
@@ -521,7 +541,9 @@ export function TaskView({
             )}
             {t.sourceSession && !t.version && !running
               ? "Unplanned"
-              : phaseName[t.phase]}
+              : t.phase === "draft" && t.awaitingInput
+                ? "Needs input"
+                : phaseName[t.phase]}
           </span>
           <span title={t.root} className="t-branch">
             <GitBranch />
@@ -632,7 +654,17 @@ export function TaskView({
               </div>
             )}
           </div>
-          {!approved && (
+          {t.queue && (
+            <div className="t-queued">
+              <strong>{t.queue.reason ?? "Waiting for a coding slot"}</strong>
+              <p>
+                Plan v{t.version} · {t.queue.options.repairs} repairs ·{" "}
+                {t.queue.options.setup ? "Offline setup" : "No setup"}
+              </p>
+              <QueueActions task={t} act={act} />
+            </div>
+          )}
+          {!approved && !queued && (
             <form
               className="t-form"
               onSubmit={(e) => {
@@ -696,14 +728,14 @@ export function TaskView({
                   }
                   value={value.body}
                   onChange={(e) => set({ ...value, body: e.target.value })}
-                  disabled={running || busy}
+                  disabled={running || busy || queued}
                 />
                 <label>
                   <FileCode2 />
                   Files in scope
                   <textarea
                     aria-label="Files in scope"
-                    disabled={running || busy}
+                    disabled={running || busy || queued}
                     rows={Math.min(6, Math.max(2, value.files.length))}
                     placeholder="One relative file path per line"
                     value={value.files.join("\n")}
@@ -717,7 +749,7 @@ export function TaskView({
                   Local checks
                   <textarea
                     aria-label="Local checks"
-                    disabled={running || busy}
+                    disabled={running || busy || queued}
                     rows={Math.min(5, Math.max(2, value.checks.length))}
                     placeholder="One shell command per line"
                     value={value.checks.join("\n")}
@@ -728,7 +760,9 @@ export function TaskView({
                 </label>
               </div>
               <div className="t-toolbar t-foot">
-                {dirty ? (
+                {queued ? (
+                  <span>Dequeue to edit the approved plan.</span>
+                ) : dirty ? (
                   <>
                     <button onClick={() => set(undefined)}>
                       Discard edits
@@ -869,6 +903,12 @@ export function TaskView({
               <GitCommitHorizontal />
               {t.base.name} · {t.base.sha}
             </code>
+            {!capacity && (
+              <Note>
+                The queue will start this plan when a coding slot is free. You
+                can hold or dequeue it before it starts.
+              </Note>
+            )}
             <Policy task={t} value={policy} change={configure} />
             {details}
             {!policy.repairs && !policy.setup && <SharePlan task={t} />}
@@ -893,7 +933,7 @@ export function TaskView({
               onClick={() => run("approve")}
             >
               <ShieldCheck />
-              Approve & implement
+              {capacity ? "Approve & implement" : "Approve & queue"}
             </button>
           </div>
         </Modal>

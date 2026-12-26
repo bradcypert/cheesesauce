@@ -34,11 +34,13 @@ type Draft = { point: Point; text: string };
 type Props = {
   book: import("../workspace/memory").Memory;
   report?: boolean;
+  onReportOpened: () => void;
   related: React.ReactNode;
   task: Task;
   act: Act;
   toggle: () => void;
   fromHome?: boolean;
+  fromActivity?: boolean;
   back: () => void;
   capture: (text?: string) => void;
   openPR: () => void;
@@ -48,10 +50,12 @@ type Props = {
 export function Review({
   book,
   report,
+  onReportOpened,
   related,
   task: t,
   act,
   fromHome,
+  fromActivity,
   back,
   toggle,
   capture,
@@ -92,6 +96,13 @@ export function Review({
     [modal, show] = useState<
       "send" | "accept" | "report" | "analyze" | "delivery" | undefined
     >(report ? "report" : undefined);
+  useEffect(() => {
+    if (report) {
+      view(undefined);
+      show("report");
+      onReportOpened();
+    }
+  }, [report]);
   const [panel, open] = useState<"threads" | "files">();
   const body = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -268,11 +279,13 @@ export function Review({
         <button
           onClick={back}
           aria-label={
-            fromHome
-              ? "Back to Home"
-              : t.local
-                ? "Back to session"
-                : "Back to issues"
+            fromActivity
+              ? "Back to previous view"
+              : fromHome
+                ? "Back to Home"
+                : t.local
+                  ? "Back to session"
+                  : "Back to issues"
           }
         >
           <ArrowLeft />
@@ -563,7 +576,11 @@ export function Review({
       </Guide>
       <div className="r-foot i-line">
         {r.reviewing ? (
-          <button onClick={() => perform({ type: "stop", id: t.id })}>
+          <button
+            onClick={() =>
+              perform({ type: "stop", id: t.id, operation: t.operation! })
+            }
+          >
             <Square />
             Stop review
           </button>

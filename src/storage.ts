@@ -79,6 +79,10 @@ export function storage(dir: string) {
     },
   };
   const tasks: import("./tasks/service").TaskStore = {
+    limit: () => Number(get("coding-limit") ?? 2),
+    setLimit: (n) => {
+      set.run("coding-limit", String(n));
+    },
     list: () =>
       db
         .prepare("SELECT data FROM state WHERE key LIKE 'task:%'")

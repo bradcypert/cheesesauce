@@ -164,7 +164,13 @@ test("private HTTPS pairing needs desktop consent, exact origin, one-use invitat
     assert.equal((await post("approve", { key })).code, 409);
   }
   assert.deepEqual(approvals, [
-    { type: "approve", id: task.id, version: 1, plan: task.plan },
+    {
+      type: "approve",
+      id: task.id,
+      version: 1,
+      plan: task.plan,
+      queueIfBusy: false,
+    },
   ]);
   advance(3600001);
   assert.equal((await phone.handle({ type: "state" })).session, undefined);

@@ -1,4 +1,5 @@
 import { RepositoryBar, Sources } from "./explore/view";
+import { activity, ActivityButton, ActivityPanel } from "./workspace/Activity";
 import { reviewKey } from "./workspace/model";
 import { PhoneControl } from "./phone/view";
 import { Home, Switcher, WorkspaceNav } from "./workspace/view";
@@ -102,7 +103,28 @@ function App() {
     provider?.models.find((m) => m.id === choice) ??
     provider?.models.find((m) => m.id === selectedSession?.model) ??
     provider?.models[0];
-  const tasks = useTasks(active?.id);
+  const tasks = useTasks(active?.id, provider?.id);
+  const [activityOpen, displayActivity] = useState(false);
+  const entries = useMemo(() => activity(tasks.list), [tasks.list]);
+  const previousActivity = useRef<(() => void) | undefined>(undefined);
+  function visitActivity(i: Item) {
+    displayActivity(false);
+    const id = i.view?.id;
+    if (!id) return;
+    if (id !== tasks.id) {
+      const returning = returnHome.current;
+      previousActivity.current = () => {
+        tasks.select(tasks.id);
+        setHome(home);
+        setPull(pull);
+        focusPull(undefined);
+        activate(issues);
+        returnHome.current = returning;
+        setReport(report);
+      };
+      openTask(id, i.view?.report, true);
+    } else if (i.view?.report) setReport(true);
+  }
   const task = tasks.task;
   const [pull, setPull] = useState<PullKey>();
   const [pullFocus, focusPull] = useState<AuthorTarget>();
@@ -121,6 +143,7 @@ function App() {
     navigation = useRef(0);
   const follow = useRef(true);
   function showHome() {
+    previousActivity.current = undefined;
     focusFixThread(undefined);
     setPull(undefined);
     navigation.current++;
@@ -144,7 +167,8 @@ function App() {
     );
     setPull(task.fix.key);
   }
-  function openTask(id: string, showReport = false) {
+  function openTask(id: string, showReport = false, fromActivity = false) {
+    if (!fromActivity) previousActivity.current = undefined;
     navigation.current++;
     if (home) returnHome.current = true;
     setHome(false);
@@ -157,6 +181,8 @@ function App() {
     const carry =
       !!active && !priorOwner.current.account && !book.getItem("view");
     priorOwner.current = owner;
+    previousActivity.current = undefined;
+    displayActivity(false);
     setPull(undefined);
     request(undefined);
     mark(undefined);
@@ -314,6 +340,12 @@ function App() {
   }
   const [importing, showImport] = useState(false);
   function leaveTask() {
+    if (previousActivity.current) {
+      const restore = previousActivity.current;
+      previousActivity.current = undefined;
+      restore();
+      return;
+    }
     if (returnHome.current) {
       showHome();
       return;
@@ -498,6 +530,7 @@ function App() {
   function go(id?: string) {
     setPull(undefined);
     if (busy) return;
+    previousActivity.current = undefined;
     navigation.current++;
     returnHome.current = home;
     setHome(false);
@@ -519,6 +552,11 @@ function App() {
       if (document.querySelector('dialog[open],[role="dialog"]') && !settings)
         return;
       if ((e.ctrlKey || e.metaKey) && !settings && !provider?.welcome) {
+        if (e.shiftKey && e.key.toLowerCase() === "a" && active) {
+          e.preventDefault();
+          displayActivity(true);
+          return;
+        }
         if (e.shiftKey && e.key.toLowerCase() === "h") {
           e.preventDefault();
           showHome();
@@ -610,9 +648,16 @@ function App() {
       </button>
     </div>
   );
-  return (
+  const activityControl = active && (
+    <ActivityButton
+      compact={!panel}
+      entries={entries}
+      open={() => displayActivity(true)}
+    />
+  );
+  const shell = (
     <div
-      className="shell"
+      className={active ? "shell has-activity" : "shell"}
       onChange={(e) => {
         if (task && !(e.target as HTMLElement).closest("dialog"))
           ws.worked("task:" + task.id);
@@ -624,6 +669,7 @@ function App() {
             <Logo />
             Cheesesauce
           </div>
+          {activityControl}
           <WorkspaceNav
             home={showHome}
             search={() => ws.find(true)}
@@ -960,7 +1006,9 @@ function App() {
                   session={selectedSession}
                   locked={locked}
                   bound={async (id) => {
-                    const result = await window.desktop.invoke({ type: "get" });
+                    const result = await window.desktop.invoke({
+                      type: "get",
+                    });
                     if (!result.state.sessions.some((s) => s.id === id))
                       throw Error("The session is unavailable.");
                     set(result.state);
@@ -984,7 +1032,11 @@ function App() {
                       session: selectedSession!.id,
                       id,
                     });
-                    request({ type: "drafts", draftId: id, destination: dest });
+                    request({
+                      type: "drafts",
+                      draftId: id,
+                      destination: dest,
+                    });
                   }}
                 />
               )}
@@ -1226,6 +1278,15 @@ function App() {
           }
         />
       )}
+      {activityOpen && active && (
+        <ActivityPanel
+          entries={entries}
+          limit={tasks.limit}
+          act={tasks.act}
+          close={() => displayActivity(false)}
+          open={visitActivity}
+        />
+      )}
       {ws.search && (
         <Switcher
           items={ws.items}
@@ -1244,7 +1305,11 @@ function App() {
           }}
           agent={
             active && model
-              ? { provider: provider.id, model: model.id, name: provider.name }
+              ? {
+                  provider: provider.id,
+                  model: model.id,
+                  name: provider.name,
+                }
               : undefined
           }
         />
@@ -1278,9 +1343,11 @@ function App() {
           }
           book={book}
           report={report}
+          onReportOpened={() => setReport(false)}
           key={reviewKey(task)}
           task={task}
           act={tasks.act}
+          fromActivity={!!previousActivity.current}
           fromHome={returnHome.current}
           back={leaveTask}
           toggle={() => toggle(!panel)}
@@ -1328,6 +1395,7 @@ function App() {
       ) : (
         task && (
           <TaskView
+            capacity={tasks.capacity}
             related={
               <>
                 {task.sourceSession && (
@@ -1348,6 +1416,7 @@ function App() {
             task={task}
             book={book}
             act={tasks.act}
+            fromActivity={!!previousActivity.current}
             fromHome={returnHome.current}
             back={leaveTask}
             toggle={() => toggle(!panel)}
@@ -1520,6 +1589,12 @@ function App() {
         </div>
       )}
     </div>
+  );
+  return (
+    <>
+      {!panel && activityControl}
+      {shell}
+    </>
   );
 }
 createRoot(document.getElementById("root")!).render(<App />);

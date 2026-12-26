@@ -353,7 +353,15 @@ test("stop preserves partial work and interruption recovery never replays comman
   const interrupted = service();
   assert.equal(interrupted.list()[0].phase, "review");
   assert.match(db.get(d.id)!.error!, /Interrupted/);
-  await tasks.handle({ type: "stop", id: d.id });
+  await assert.rejects(
+    tasks.handle({ type: "stop", id: d.id, operation: d.operation! }),
+    /changed/,
+  );
+  await tasks.handle({
+    type: "stop",
+    id: d.id,
+    operation: tasks.list()[0].operation!,
+  });
   const done = await settle();
   assert.match(done.error!, /Stopped/);
   assert.match(done.revision!.patch, /keep me/);

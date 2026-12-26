@@ -256,6 +256,23 @@ export async function testTask(app, win) {
   await win
     .getByLabel("Discuss plan")
     .fill("Keep the empty state on first launch.");
+  const activity = win.getByRole("dialog", { name: "Task activity" });
+  await win.getByLabel("Discuss plan").press("Control+Shift+a");
+  await activity.getByText("Plan v1 ready for approval").waitFor();
+  await activity.getByLabel("Parallel coding runs").selectOption("1");
+  await win.keyboard.press("Escape");
+  await activity.waitFor({ state: "hidden" });
+  await win
+    .locator('textarea[aria-label="Discuss plan"]:focus')
+    .waitFor({ timeout: 2500 });
+  assert.equal(
+    await win.getByLabel("Discuss plan").inputValue(),
+    "Keep the empty state on first launch.",
+  );
+  await click("Task activity");
+  await activity.getByLabel("Parallel coding runs").selectOption("2");
+  await win.screenshot({ path: "release/task-activity.png", scale: "css" });
+  await activity.getByLabel("Close panel").click();
   await click("Send feedback");
   await win.getByText("v2", { exact: true }).waitFor({ timeout: 15000 });
   await win.screenshot({ path: "release/task-plan.png", scale: "css" });

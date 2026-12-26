@@ -4,13 +4,15 @@ import type { Audience } from "../workspace/model";
 import type { PullFix, Delivery } from "../delivery/types";
 import { runId, interrupt } from "../phone/runs";
 import type { RemoteTask } from "../phone/types";
+import { origin } from "../delivery/git";
 import { taskStatus } from "../delivery/status";
 import { Deliveries } from "../delivery/service";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import type { AgentProvider } from "../provider";
 import { sameScope, type Issue, type Scope } from "../issues/types";
-import { verifyRepository } from "../explore/repository";
+import { CodingQueue } from "./queue";
+import { repositoryIdentity, verifyRepository } from "../explore/repository";
 import { describe } from "../session";
 import { beginRun, executeRun, options, steer } from "./run";
 import { NpmToolchain, type Toolchain } from "./toolchains";
@@ -45,11 +47,18 @@ import {
 } from "./types";
 
 export interface TaskStore {
+  limit?(): number;
+  setLimit?(limit: number): void;
   list(): Task[];
   save(t: Task): void;
 }
 export class Tasks {
   private tasks: Task[];
+  private queue: CodingQueue;
+  private publishing = new Set<string>();
+  get limit() {
+    return this.queue.limit;
+  }
   private chosen?: Repository;
   private checking = new Set<string>();
   private runs = new Map<string, AbortController>();
@@ -64,7 +73,24 @@ export class Tasks {
     private tools: Toolchain = new NpmToolchain(),
   ) {
     this.tasks = store.list();
+    this.queue = new CodingQueue(
+      store,
+      () => this.list(),
+      this.notify,
+      async (t) => {
+        this.agent(t);
+        if (t.fix) await this.verifyFix(t);
+        if (t.sourceSession && !t.fix)
+          await verifyRepository({
+            root: t.root,
+            info: t,
+            identity: t.sourceSession.identity,
+          });
+      },
+      (t, policy) => this.startPlan(t, policy),
+    );
     for (const t of this.tasks) {
+      this.queue.recover(t);
       if (t.revision && !t.review) {
         t.review = emptyReview();
         if (t.reviewedSnapshot && t.reviewedSnapshot.tree !== t.revision.tree) {
@@ -102,6 +128,7 @@ export class Tasks {
     }
   }
   async recover() {
+    this.queue.open();
     // Do not open another account's worktrees or hold the account switch
     // lock for background Git operations while signed out.
     for (const t of this.list().filter((t) => t.phase === "review"))
@@ -133,10 +160,14 @@ export class Tasks {
     return this.list().some((t) => interrupt(this.runs.get(t.id), id));
   }
   close() {
-    for (const ctrl of this.runs.values()) ctrl.abort();
+    try {
+      this.queue.close();
+    } finally {
+      for (const ctrl of this.runs.values()) ctrl.abort();
+    }
   }
   get busy() {
-    return this.runs.size > 0 || this.checking.size > 0;
+    return this.queue.busy || this.runs.size > 0 || this.checking.size > 0;
   }
   list() {
     return this.tasks
@@ -320,6 +351,7 @@ export class Tasks {
       if (
         this.checking.has(linked.id) ||
         this.runs.has(linked.id) ||
+        linked.phase === "queued" ||
         !this.list().includes(linked)
       )
         throw Error(
@@ -474,6 +506,12 @@ export class Tasks {
               },
             },
       root: repo.root,
+      checkoutIdentity:
+        source?.link.identity ?? (await repositoryIdentity(repo.root)),
+      repositoryName: (
+        pull?.fix.key.repository ??
+        (await origin({ folder: repo.root }, false).catch(() => undefined))
+      )?.toLowerCase(),
       base,
       provider: a.provider,
       model: a.model,
@@ -522,6 +560,32 @@ export class Tasks {
     });
     return { tasks: this.list(), id };
   }
+  private async verifyFix(t: Task) {
+    if (!this.deliveries) throw Error("Delivery unavailable.");
+    await this.deliveries.verifyPlan(t);
+    if (
+      t.revision &&
+      ((await git(t.folder, ["rev-parse", "HEAD"])).trim() !== t.base.sha ||
+        (await git(t.folder, ["symbolic-ref", "HEAD"])).trim() !==
+          "refs/heads/" + t.branch ||
+        (await git(t.folder, ["status", "--porcelain"])))
+    )
+      throw Error(
+        "The linked worktree changed. Review the checkout before continuing.",
+      );
+  }
+  private startPlan(t: Task, policy: RunOptions) {
+    this.begin(t, true, {
+      policy: options(t, policy),
+      prepare: (next) => {
+        next.queue = undefined;
+        if (next.fix) {
+          (next.review ??= emptyReview()).pending = [];
+          next.delivery!.selected = next.fix.items;
+        }
+      },
+    });
+  }
   async handle(
     a: TaskAction,
     open?: (folder: string) => Promise<string>,
@@ -529,9 +593,22 @@ export class Tasks {
     if (a.type === "start" || a.type === "import" || a.type === "local") {
       return this.create(a, this.chosen);
     }
-    if (!("id" in a)) return { tasks: this.list() };
+    if (a.type === "limit") this.queue.setLimit(a.limit);
+    if (!("id" in a)) return { tasks: this.list(), limit: this.limit };
     const t = this.list().find((t) => t.id === a.id);
     if (!t) throw Error("This task is unavailable for the current account.");
+    if (a.type === "queue") {
+      this.queue.act(t, a);
+      return { tasks: this.list() };
+    }
+    if (
+      t.phase === "queued" &&
+      a.type !== "linkIssue" &&
+      a.type !== "unlinkIssue"
+    )
+      throw Error("Dequeue this plan to change it.");
+    if ("version" in a && this.checking.has(t.id))
+      throw Error("Wait for the current operation.");
     if (t.fix && (a.type === "discuss" || a.type === "approve")) {
       if (
         !this.deliveries ||
@@ -542,17 +619,7 @@ export class Tasks {
         throw Error("Wait for the current operation.");
       this.checking.add(t.id);
       try {
-        await this.deliveries.verifyPlan(t);
-        if (
-          t.revision &&
-          ((await git(t.folder, ["rev-parse", "HEAD"])).trim() !== t.base.sha ||
-            (await git(t.folder, ["symbolic-ref", "HEAD"])).trim() !==
-              "refs/heads/" + t.branch ||
-            (await git(t.folder, ["status", "--porcelain"])))
-        )
-          throw Error(
-            "The linked worktree changed. Review the checkout before continuing.",
-          );
+        await this.verifyFix(t);
         if (!this.list().includes(t)) throw Error("Account changed.");
       } finally {
         this.checking.delete(t.id);
@@ -714,6 +781,20 @@ export class Tasks {
       verify(t, a);
       if (this.checking.has(t.id) || this.runs.has(t.id))
         throw Error("Wait for the current task operation.");
+      const d = t.delivery;
+      const destination =
+        a.type === "confirmDelivery" && d?.destination
+          ? JSON.stringify([
+              d.destination.host,
+              d.destination.repositoryId,
+              d.branch ?? t.branch,
+            ])
+          : undefined;
+      if (destination && this.publishing.has(destination))
+        throw Error(
+          "Another task is updating this branch. Refresh the PR before continuing.",
+        );
+      if (destination) this.publishing.add(destination);
       this.checking.add(t.id);
       try {
         const preview = await this.deliveries.act(
@@ -726,6 +807,7 @@ export class Tasks {
         );
         return { tasks: this.list(), preview };
       } finally {
+        if (destination) this.publishing.delete(destination);
         this.checking.delete(t.id);
       }
     } else if ("serial" in a) {
@@ -744,6 +826,8 @@ export class Tasks {
       } else t.links = keep();
       this.persist(t);
     } else if (a.type === "stop") {
+      if (!a.operation || a.operation !== t.operation || !this.runs.has(t.id))
+        throw Error("This operation already ended or changed.");
       this.runs.get(t.id)?.abort();
     } else if (a.type === "open") {
       if (!t.approved || !open) throw Error("No worktree yet.");
@@ -764,18 +848,33 @@ export class Tasks {
           throw Error(
             "Save the edited plan and review its new version before approving.",
           );
-        this.begin(t, true, {
-          policy: options(t, a.options),
-          prepare: (next) => {
-            if (next.fix) {
-              (next.review ??= emptyReview()).pending = [];
-              next.delivery!.selected = next.fix.items;
-            }
-          },
-        });
+        this.agent(t);
+        this.checking.add(t.id);
+        try {
+          if (t.checkoutIdentity && !t.fix && !t.sourceSession)
+            await verifyRepository({
+              root: t.root,
+              identity: t.checkoutIdentity,
+              info: t,
+            });
+          if (
+            !this.list().includes(t) ||
+            t.phase !== "draft" ||
+            t.version !== a.version
+          )
+            throw Error("The task changed. Review the plan again.");
+          await this.queue.approve(
+            t,
+            options(t, a.options),
+            a.queueIfBusy ?? true,
+          );
+        } finally {
+          this.checking.delete(t.id);
+        }
       } else if (a.type === "save" || a.type === "discuss") {
         if (a.type === "discuss") this.agent(t);
         if (JSON.stringify(plan) !== JSON.stringify(t.plan)) {
+          t.awaitingInput = false;
           t.plan = plan;
           t.version++;
           t.updated = Date.now();
@@ -792,6 +891,8 @@ export class Tasks {
   private register(t: Task, prepare: (next: Task) => void) {
     const next = structuredClone(t);
     prepare(next);
+    next.started = Date.now();
+    next.operation = randomUUID();
     next.error = undefined;
     this.store.save(next);
     Object.assign(t, next);
@@ -816,6 +917,11 @@ export class Tasks {
       prepare?: (next: Task) => void;
     },
   ) {
+    if (implement) this.queue.ensureExclusive(t);
+    if (implement && this.queue.full)
+      throw Error(
+        "All coding slots are busy. Retry when a run finishes or pauses.",
+      );
     const p = this.agent(t);
     const ctrl = this.register(t, (next) => {
       prepare?.(next);
@@ -871,6 +977,7 @@ export class Tasks {
       if (t.phase === "paused") {
         this.runs.delete(t.id);
         this.persist(t);
+        this.queue.dispatch();
         return;
       }
       if (implement && t.run) {
@@ -889,6 +996,7 @@ export class Tasks {
       t.phase = implement ? "review" : "draft";
       t.updated = Date.now();
       this.persist(t);
+      if (implement) this.queue.dispatch();
     }
   }
 }

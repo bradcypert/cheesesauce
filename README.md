@@ -35,6 +35,19 @@ If a tracker rate-limits a refresh, Home keeps the pages it received and marks e
 
 The desktop reopens your last main view for the signed-in account. It remembers Home filters and pins, the current conversation, unsent messages, plan edits and revision-specific inline comment drafts. Attachments must be selected again. A changed revision keeps earlier comment text separate so you can check its placement. Restarting never reopens confirmation dialogs or resumes a command.
 
+## Run several tasks at once
+
+Open **Task activity** from the sidebar or press **Ctrl/Cmd+Shift+A**, even with the sidebar hidden. Filter by **Needs you**, **Running** or **Queued**. A task appears once, with its next action. A failed check opens the report for that revision. A task waiting for capacity stays out of the attention count. Press **Escape** to return to your editor.
+
+The desktop runs up to two coding tasks at once, each in its own Git worktree. Choose **One at a time** in Task activity to lower the limit. Active runs finish normally. Dependency setup, implementation, repairs and tests use a slot. A paused run frees its slot. Chat, planning and read-only review stay available.
+
+- When both slots are occupied, review the files, checks and setup choices and choose **Approve & queue**. The first eligible plan starts automatically when a slot opens. Resuming a paused run, requesting another review pass and rerunning checks are interactive actions. Retry them when capacity is available.
+- Use **First** or **Last** to change the order. **Hold** keeps a plan from starting. **Dequeue** returns it to editing with the plan intact.
+- If an active plan touches the same files, inspect the paths and task title. Leave the new plan on hold and choose **Check again** later, revise it, or explicitly allow the overlap in separate worktrees. Changes are reviewed independently. You still need to reconcile conflicting edits before merging.
+- Queued plans are checked again before starting. If the branch moved or the approval is stale, return to the plan and review it again. After restarting Cheesesauce, resume waiting entries individually. Interrupted commands are never replayed automatically.
+
+Each run stops for local review. Committing, pushing, publishing and sending replies still require separate confirmation.
+
 ## Work through my pull requests
 
 Open **Home → My PRs** to see open and draft GitHub PRs you authored, including PRs created from the terminal or on GitHub. Use **Open my PR** to paste a GitHub.com PR URL. You can read, investigate and reply without a checkout or a local task. If a PR is linked to an active task, its shortcut appears alongside the task.

@@ -184,6 +184,7 @@ export async function work(
     if (!implement) {
       const plan = answer?.plan ? validate(answer.plan) : undefined;
       if (!message && !plan) throw Error("No plan or question was returned.");
+      t.awaitingInput = !plan;
       if (plan) t.plan = plan;
       t.messages.push({
         role: "agent",
