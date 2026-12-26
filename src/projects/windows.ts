@@ -35,6 +35,14 @@ export async function stageWindows(
       errorOnExist: true,
       filter: async (file) => {
         signal.throwIfAborted();
+        // pnpm forces clone-or-copy for buildable packages even with
+        // --package-import-method=copy. Its native clone aborts on denied
+        // volume queries. Omit it here so pnpm falls back to ordinary copies.
+        if (
+          manager === "pnpm" &&
+          /^reflink\.win32-.*\.node$/i.test(path.basename(file))
+        )
+          return false;
         const stat = await lstat(file);
         return (
           !stat.isSymbolicLink() &&
