@@ -87,7 +87,9 @@ export async function work(
   };
   if (implement) await load(t.plan.files, true);
   const data = {
-    issue: { title: t.issue.title, body: t.issue.body, labels: t.issue.labels },
+    issue: t.fix
+      ? { title: t.fix.title, findings: t.fix.items }
+      : { title: t.issue.title, body: t.issue.body, labels: t.issue.labels },
     discussion: t.messages.slice(-16),
     plan: t.plan,
     paths: inventory.join("\n").slice(0, 90000),
@@ -96,7 +98,7 @@ export async function work(
     steering: pass?.guidance,
     failedChecks: pass?.failures,
     previousChecks:
-      feedback && !t.review!.history.at(-1)?.changed
+      feedback && !t.fix && !t.review!.history.at(-1)?.changed
         ? t.review!.history.at(-1)?.checks.map(({ command, code, status }) => ({
             command,
             code,

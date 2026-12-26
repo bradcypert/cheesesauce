@@ -1,3 +1,5 @@
+import { nextStep } from "../delivery/types";
+import { CIStatus } from "../delivery/CIStatus";
 import { Guide } from "../reading/Guide";
 import { reviewKey } from "../workspace/model";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -39,6 +41,7 @@ type Props = {
   fromHome?: boolean;
   back: () => void;
   capture: (text?: string) => void;
+  openPR: () => void;
   update: () => Promise<void>;
 };
 
@@ -53,6 +56,7 @@ export function Review({
   toggle,
   capture,
   update,
+  openPR,
 }: Props) {
   const r = t.review ?? emptyReview(),
     number = r.history.length + 1;
@@ -301,7 +305,7 @@ export function Review({
         </button>
       </div>
       <div className="r-title">
-        <h2>{t.issue.title}</h2>
+        <h2>{t.fix?.title ?? t.issue.title}</h2>
         <div className="i-line">
           <span className="r-state">
             <CircleCheck />
@@ -417,6 +421,12 @@ export function Review({
           {error || t.error}
         </Note>
       )}
+      {!past &&
+        t.fix &&
+        t.delivery?.ci &&
+        t.delivery.ci.head === t.delivery.pushed && (
+          <CIStatus task={t} act={act} disabled={locked || !!modal} />
+        )}
       {!past && t.delivery?.replies?.some((r) => r.revision === current) && (
         <button className="r-analysis" onClick={() => show("report")}>
           <MessageSquare />
@@ -462,7 +472,7 @@ export function Review({
           head: revision.tree,
           base: isDelta
             ? (r.history[current - 2]?.revision.tree ?? t.base.sha)
-            : t.base.sha,
+            : (round?.base ?? t.base.sha),
         }}
         book={book}
         body={body}
@@ -513,6 +523,17 @@ export function Review({
             <Sparkles />
             {r.analysis}
           </div>
+        )}
+        {round?.priorPlan && (
+          <details className="r-summary">
+            <summary>Earlier plan and discussion</summary>
+            <Rich text={round.priorPlan.plan.body} />
+            {round.priorPlan.messages.map((m, i) => (
+              <p key={i}>
+                {m.role} · {m.text}
+              </p>
+            ))}
+          </details>
         )}
         <div className="r-tip">
           {(round ? round.summary : t.summary) && (
@@ -572,13 +593,23 @@ export function Review({
             {approval &&
               !["merged", "closed"].includes(
                 t.delivery?.lifecycle?.stage ?? "",
-              ) && (
+              ) &&
+              (t.fix &&
+              nextStep(t.revision!.tree, t.delivery) === "feedback" ? (
+                <button
+                  className="i-primary"
+                  disabled={locked}
+                  onClick={openPR}
+                >
+                  Review checks & replies
+                </button>
+              ) : (
                 <DeliveryButton
                   task={t}
                   disabled={locked || !!draft}
                   open={() => show("delivery")}
                 />
-              )}
+              ))}
             {!approval && (
               <button
                 disabled={locked || !!draft || approval}

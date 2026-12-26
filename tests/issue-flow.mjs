@@ -274,6 +274,7 @@ export async function mockGitHub(app) {
                 head: {
                   sha: (globalThis.largeReview ? "e" : "a").repeat(40),
                   ref: "fix/shortcut-palette",
+                  repo: projects[1],
                 },
                 base: { repo: projects[1], sha: "b".repeat(40), ref: "main" },
                 requested_reviewers: id === 85 ? [] : [{ id: 35 }],

@@ -1,5 +1,6 @@
 import { phaseName, runningTask, type Task } from "../tasks/types";
 import type { Session } from "../shared";
+import { accountId } from "../delivery/types";
 import { taskStatus } from "../delivery/status";
 import type { Scope } from "../issues/types";
 
@@ -100,7 +101,7 @@ export function taskItem(t: Task): Item {
     view,
     project: project.title ?? project.name,
     projectId: scopeId(t.scope),
-    title: t.issue.title,
+    title: t.fix?.title ?? t.issue.title,
     updated: t.updated,
     icon: "diff",
     action: "Open task",
@@ -205,6 +206,18 @@ export function taskItem(t: Task): Item {
         : "Plan needs attention",
       "Review plan",
     );
+  if (t.fix && t.revision && t.review?.accepted === t.revision.tree) {
+    const last = t.delivery?.commits.at(-1);
+    if (!last || last.tree !== t.revision.tree)
+      return decision(
+        3,
+        "diff",
+        "Accepted locally · Ready to commit",
+        "Review commit",
+      );
+    if (last.sha !== t.delivery?.pushed)
+      return decision(3, "diff", "Committed · Ready to push", "Review push");
+  }
   if (t.revision && t.review?.accepted !== t.revision.tree) {
     const failed = t.checks.filter((c) => c.status === "failed").length;
     if (failed)
@@ -305,7 +318,8 @@ export function combine(
       const linked = tasks.find(
         (t) =>
           t.delivery?.pull?.url.toLowerCase() === r.url?.toLowerCase() &&
-          t.delivery?.destination?.account === r.account &&
+          t.delivery?.destination &&
+          accountId(t.delivery.destination.account) === r.account &&
           t.delivery.destination.repositoryId === r.scope?.project.id,
       );
       const target = linked && byId.get("task:" + linked.id);

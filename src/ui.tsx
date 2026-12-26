@@ -106,6 +106,7 @@ function App() {
   const task = tasks.task;
   const [pull, setPull] = useState<PullKey>();
   const [pullFocus, focusPull] = useState<AuthorTarget>();
+  const [fixThread, focusFixThread] = useState<string>();
   const [home, setHome] = useState(false),
     [report, setReport] = useState(false);
   const owner = useMemo(
@@ -120,6 +121,7 @@ function App() {
     navigation = useRef(0);
   const follow = useRef(true);
   function showHome() {
+    focusFixThread(undefined);
     setPull(undefined);
     navigation.current++;
     tasks.select("");
@@ -129,6 +131,18 @@ function App() {
     ws.find(false);
     ws.inspect(undefined);
     returnHome.current = false;
+  }
+  function openFixPR() {
+    if (!task?.fix) return;
+    showHome();
+    const thread = task.fix.items
+      .find((item) => item.id.startsWith("thread-"))
+      ?.id.slice(7);
+    focusFixThread(thread);
+    focusPull(
+      task.delivery?.ci?.failed?.length || !thread ? "Checks" : "Threads",
+    );
+    setPull(task.fix.key);
   }
   function openTask(id: string, showReport = false) {
     navigation.current++;
@@ -670,11 +684,11 @@ function App() {
                   key={item.id}
                   className={task?.id === item.id ? "current" : ""}
                   onClick={() => openTask(item.id)}
-                  title={item.issue.title}
+                  title={item.fix?.title ?? item.issue.title}
                 >
                   <span>
                     {item.local ? item.links?.[0]?.display : item.issue.display}{" "}
-                    {item.issue.title}
+                    {item.fix?.title ?? item.issue.title}
                   </span>
                   <small>
                     {item.local && "Local · "}
@@ -1151,6 +1165,11 @@ function App() {
       </main>
       {home && !task && pull && restored === book && (
         <PullReview
+          start={async (id) => {
+            await tasks.act({ type: "list" });
+            setPull(undefined);
+            openTask(id);
+          }}
           agent={
             active && provider && model
               ? { name: provider.name, model: model.id }
@@ -1159,6 +1178,7 @@ function App() {
           owner={owner}
           item={pull}
           initialFocus={pullFocus}
+          initialThread={fixThread}
           back={showHome}
           capture={(text) => capture("create", undefined, text)}
           toggle={() => toggle(!panel)}
@@ -1239,12 +1259,18 @@ function App() {
       )}
       {task?.phase === "review" && task.revision ? (
         <Review
+          openPR={openFixPR}
           related={
             <>
               {task.sourceSession && (
                 <button onClick={() => origin(task.sourceSession!)}>
                   <MessageSquare />
                   Source session
+                </button>
+              )}
+              {task.fix && (
+                <button onClick={openFixPR}>
+                  Review PR #{task.fix.key.number}
                 </button>
               )}
               <Related tasks={tasks} />
@@ -1308,6 +1334,11 @@ function App() {
                   <button onClick={() => origin(task.sourceSession!)}>
                     <MessageSquare />
                     Source session
+                  </button>
+                )}
+                {task.fix && (
+                  <button onClick={openFixPR}>
+                    Review PR #{task.fix.key.number}
                   </button>
                 )}
                 <Related tasks={tasks} />

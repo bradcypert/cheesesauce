@@ -15,16 +15,19 @@ import { anchor, label, locate, type Anchor } from "../review/diff";
 import { Editor } from "../review/thread";
 import { useReviewActions } from "./Actions";
 import { Guide } from "./Guide";
+import { FixDialog } from "./FixDialog";
 import { AuthorPanel } from "./AuthorPanel";
 import type { AuthorFocus, AuthorTarget } from "./types";
 import { SubmitReview } from "./SubmitReview";
 import { outcomes } from "./types";
 import type { Launch, PullKey, ReviewDraft as Draft } from "./types";
 type Props = {
+  start: (id: string) => Promise<void>;
   owner: Audience;
   agent?: { name: string; model: string };
   item: PullKey;
   initialFocus?: AuthorTarget;
+  initialThread?: string;
   back: () => void;
   toggle: () => void;
   capture: (text: string) => void;
@@ -83,9 +86,13 @@ export function PullReview(props: Props) {
           (props.initialFocus === "Threads" || props.initialFocus === "Waiting")
         ) {
           const waiting = props.initialFocus === "Waiting";
-          const thread = launch.pull.authorDetails?.threads.find(
-            (t) => !t.resolved && t.comments.at(-1)?.mine === waiting,
-          );
+          const thread =
+            launch.pull.authorDetails?.threads.find(
+              (t) => t.id === props.initialThread && !t.resolved,
+            ) ??
+            launch.pull.authorDetails?.threads.find(
+              (t) => !t.resolved && t.comments.at(-1)?.mine === waiting,
+            );
           if (thread) book.setItem("author-thread", thread.id);
         }
         set({ launch, book });
@@ -163,6 +170,7 @@ export function PullReview(props: Props) {
   );
 }
 function Workspace({
+  start,
   agent,
   initialFocus,
   owner,
@@ -171,6 +179,7 @@ function Workspace({
   book,
   reload,
 }: Props & { launch: Launch; book: Memory; reload: () => void }) {
+  const [fix, planFix] = useState(false);
   const { pull, source } = launch;
   const version = [pull.base, pull.mergeBase, pull.head].join("/");
   const body = useRef<HTMLDivElement>(null);
@@ -198,7 +207,11 @@ function Workspace({
     [delta, compare] = useState<Launch>(),
     [loading, wait] = useState(false);
   const [moving, move] = useState<Draft>();
-  const { baseline, pending, receipt } = launch.publication ?? {};
+  const { pending, receipt } = launch.publication ?? {};
+  const comparison = launch.fixComparison;
+  const baseline = comparison
+    ? { head: comparison.from, base: pull.base }
+    : launch.publication?.baseline;
   const newer = baseline && baseline.head !== pull.head;
   useEffect(
     () => () => {
@@ -211,7 +224,8 @@ function Workspace({
   );
   const comparisonKey = baseline?.head + "/" + version;
   useEffect(() => {
-    if (newer && book.getItem("comparison") === comparisonKey) void since();
+    if (newer && !initialFocus && book.getItem("comparison") === comparisonKey)
+      void since();
   }, [comparisonKey]);
   async function since() {
     wait(true);
@@ -555,6 +569,12 @@ function Workspace({
           </div>
         </div>
         {actions.modal}
+        {fix && (
+          <FixDialog
+            {...{ owner, launch, agent, start }}
+            close={() => planFix(false)}
+          />
+        )}
         {pull.mine && (
           <div className="i-line a-summary">
             <strong>Your PR{own?.summary.draft ? " · Draft" : ""}</strong>
@@ -574,6 +594,11 @@ function Workspace({
             {own?.summary.review && (
               <button onClick={() => open("Overview")}>
                 {own.summary.review}
+              </button>
+            )}
+            {own && (
+              <button className="i-primary" onClick={() => planFix(true)}>
+                Plan a fix
               </button>
             )}
             {launch.pendingReply && (
@@ -596,7 +621,9 @@ function Workspace({
               baseline && (
                 <span>
                   {newer
-                    ? "New commits since "
+                    ? comparison?.published
+                      ? "Fix published since "
+                      : "New commits since "
                     : baseline.base !== pull.base
                       ? "Base changed since "
                       : "Reviewed "}
@@ -635,7 +662,11 @@ function Workspace({
                   ? "Comparing…"
                   : delta
                     ? "Full comparison"
-                    : "Since my last review"}
+                    : comparison
+                      ? comparison.published
+                        ? "Compare published fix"
+                        : "Compare new commits"
+                      : "Since my last review"}
               </button>
             )}
           </div>
@@ -687,8 +718,13 @@ function Workspace({
           after={() => null}
         >
           <div className="r-tip">
-            Since my last review · {delta.pull.mergeBase.slice(0, 10)} →{" "}
-            {pull.head.slice(0, 10)} · Return to the full comparison to comment.
+            {comparison
+              ? comparison.published
+                ? "Published fix"
+                : "New commits"
+              : "Since my last review"}{" "}
+            · {delta.pull.mergeBase.slice(0, 10)} → {pull.head.slice(0, 10)} ·
+            Return to the full comparison to comment.
           </div>
           {receipt?.feedback && receipt.head === baseline?.head && (
             <details className="g-prior" open>
@@ -707,7 +743,7 @@ function Workspace({
             </details>
           )}
           {!delta.pull.files.length && (
-            <p>No file changes since this review.</p>
+            <p>No file changes between these commits.</p>
           )}
           {delta.pull.warnings.length > 0 && (
             <Note>{delta.pull.warnings.join(" ")}</Note>

@@ -188,3 +188,55 @@ test("common embedded credentials block delivery previews", () => {
   assert.throws(() => checkText(url.href), /credential/);
   checkText("No secrets in this message");
 });
+
+test("GitHub verifies the exact authored PR and its source without treating the PR tip as a fork of the target tip", async () => {
+  const head = "a".repeat(40),
+    base = "b".repeat(40);
+  const source = {
+    ...target,
+    start: head,
+    head,
+    branch: "feature/ci#1",
+    existingPull: 44,
+  };
+  const current = {
+    ...pr,
+    user: { id: 1 },
+    head: {
+      ref: source.branch,
+      repo: { id: 42, full_name: "org/repo" },
+      sha: head,
+    },
+    base: { ref: "main", repo: { id: 42 } },
+  };
+  const host = new GitHubHost(
+    async () => {},
+    async (path, method) => {
+      assert.notEqual(method, "POST");
+      if (path === "user") return { id: 1, login: "dev" };
+      if (path === "repos/org/repo")
+        return { id: 42, full_name: "org/repo", visibility: "private" };
+      if (path.endsWith("/branches/main")) return { commit: { sha: base } };
+      if (path.includes("/matching-refs/heads/feature/ci%231?"))
+        return [{ ref: "refs/heads/" + source.branch, object: { sha: head } }];
+      if (path === "repos/org/repo/pulls/44") return current;
+      assert.fail("Unexpected endpoint " + path);
+    },
+  );
+  const remote = await host.inspect(source);
+  assert.equal(remote.baseHead, base);
+  assert.equal(remote.remoteHead, head);
+  assert.equal(remote.existing?.number, 44);
+  await assert.rejects(host.draft(source, "New PR", ""), /already/);
+  current.head.repo.id = 4;
+  await assert.rejects(host.inspect(source), /source branch/);
+  current.head.repo.id = 42;
+  current.user.id = 11;
+  await assert.rejects(host.inspect(source), /author/);
+  current.user.id = 1;
+  current.state = "closed";
+  await assert.rejects(host.inspect(source), /closed/);
+  current.state = "open";
+  current.head.sha = base;
+  await assert.rejects(host.inspect(source), /updating/);
+});

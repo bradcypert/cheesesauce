@@ -7,7 +7,7 @@ function preview(t: Task) {
   return {
     version: t.version,
     plan: t.plan,
-    title: t.issue.title,
+    title: t.fix?.title ?? t.issue.title,
     base: t.base,
     project: t.scope.project.title ?? t.scope.project.name,
     model: t.model,

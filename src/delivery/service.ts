@@ -1,6 +1,10 @@
 import { randomUUID } from "node:crypto";
+import { git } from "../tasks/git";
+import { verifyCheckout, verifyEvidence } from "../reading/fixes";
+import type { PullData } from "../reading/types";
+import { accountId, type CI, type Delivery, type PullFix } from "./types";
 import type { Task } from "../tasks/types";
-import type { CodeHost, Target } from "./host";
+import type { CodeHost, Target, Remote } from "./host";
 import { nextStep, type Preview, type DeliveryAction } from "./types";
 import {
   checkText,
@@ -21,15 +25,133 @@ export class Deliveries {
     { preview: Preview; serial: number; tree: string }
   >();
   constructor(private host: CodeHost) {}
+  async prepareFix(
+    root: string,
+    data: PullData,
+    fix: PullFix,
+  ): Promise<Delivery> {
+    const { key, head, branch, target: base } = data;
+    if (
+      !data.mine ||
+      data.headRepositoryId !== key.repositoryId ||
+      !this.host.author ||
+      !/^[a-f0-9]{40}$/.test(head) ||
+      branch === base
+    )
+      throw Error("Choose an open same-repository pull request.");
+    await verifyCheckout(root, key.repository);
+    await git(root, ["check-ref-format", "refs/heads/" + branch]);
+    const target = {
+      repository: key.repository,
+      head,
+      branch,
+      base,
+      start: head,
+      existingPull: key.number,
+    };
+    const remote = await this.host.inspect(target);
+    const d = remote.destination;
+    if (
+      !remote.existing ||
+      remote.existing.number !== key.number ||
+      d.host.toLowerCase() !== key.host ||
+      d.repositoryId !== key.repositoryId ||
+      accountId(d.account) !== key.account ||
+      remote.remoteHead !== head ||
+      remote.baseHead !== data.base
+    )
+      throw Error("The PR or publishing account changed. Refresh your PR.");
+    try {
+      await git(root, ["cat-file", "-e", head + "^{commit}"]);
+    } catch {
+      if (!this.host.fetchHead)
+        throw Error("Fetch the published commit and retry.");
+      await this.host.fetchHead(target, root);
+    }
+    verifyEvidence(fix, await this.host.author(key, head, remote.baseHead));
+    return {
+      commits: [],
+      destination: d,
+      pull: remote.existing,
+      pushed: head,
+      branch,
+    };
+  }
+  async verifyPlan(t: Task) {
+    if (!t.fix || !this.host.author || t.delivery?.pushed !== t.base.sha)
+      throw Error("Reopen the PR to plan this fix.");
+    await verifyCheckout(t.root, t.fix.key.repository);
+    const { remote } = await this.inspect(t, t.base.sha);
+    verifyEvidence(
+      t.fix,
+      await this.host.author(t.fix.key, t.base.sha, remote.baseHead),
+    );
+  }
+  private async track(t: Task, verified?: Remote): Promise<CI> {
+    const d = t.delivery!,
+      head = d.pushed!;
+    const result: CI = { head, checked: Date.now(), state: "unknown" };
+    try {
+      const remote =
+        verified ?? (await this.host.inspect(await this.target(t, head)));
+      if (
+        !same(remote.destination, d.destination) ||
+        !same(remote.existing, d.pull)
+      )
+        return result;
+      if (remote.remoteHead !== head) return { ...result, state: "moved" };
+      if (!this.host.author || !t.fix) return result;
+      const { summary, checks, incompleteChecks } = await this.host.author(
+        t.fix.key,
+        head,
+        remote.baseHead,
+      );
+      const passed = checks.filter((c) => c.status === "SUCCESS").length;
+      const incomplete =
+        incompleteChecks ||
+        checks.some(
+          (c) =>
+            !c.failed &&
+            !c.pending &&
+            !["SUCCESS", "NEUTRAL", "SKIPPED"].includes(c.status),
+        );
+      return {
+        ...result,
+        failed: summary.failed,
+        running: summary.running,
+        passed,
+        unanswered: summary.unanswered,
+        state: summary.failed.length
+          ? "failed"
+          : summary.running
+            ? "running"
+            : incomplete
+              ? "unknown"
+              : !checks.length
+                ? "waiting"
+                : passed
+                  ? "passed"
+                  : "unknown",
+      };
+    } catch {
+      return result;
+    }
+  }
   private async target(t: Task, head: string): Promise<Target> {
-    if (t.base.name === "HEAD")
+    if (!t.fix && t.base.name === "HEAD")
       throw Error(
         "Choose a published base branch for delivery. This task started from a detached commit.",
       );
+    const d = t.delivery;
+    if (t.fix && (!d?.branch || !d.pull || !d.destination || !d.pushed))
+      throw Error("The PR link is incomplete. Reopen this PR.");
     return {
-      repository: await origin(t),
-      branch: t.branch,
-      base: t.base.name,
+      repository: await origin({
+        folder: t.fix && !t.approved ? t.root : t.folder,
+      }),
+      branch: d?.branch ?? t.branch,
+      base: d?.branch ? d.destination!.base : t.base.name,
+      ...(t.fix ? { existingPull: d!.pull!.number, expected: d!.pushed } : {}),
       start: t.base.sha,
       head,
     };
@@ -48,7 +170,9 @@ export class Deliveries {
       );
     if (remote.remoteHead !== d.pushed && remote.remoteHead !== head)
       throw Error(
-        "The remote task branch changed. Inspect it on the code host. No force push will be attempted.",
+        t.fix
+          ? "The remote task branch changed. Open the PR and compare new commits before continuing."
+          : "The remote task branch changed. Inspect it on the code host. No force push will be attempted.",
       );
     return { target, remote };
   }
@@ -58,6 +182,13 @@ export class Deliveries {
     save: () => void,
     revise: () => void,
   ): Promise<Preview | undefined> {
+    if (a.type === "trackCI") {
+      if (!t.fix || !t.delivery?.pushed || !t.delivery.pull)
+        throw Error("No published fix to check.");
+      t.delivery.ci = await this.track(t);
+      save();
+      return;
+    }
     if (a.type === "openPull") {
       if (!t.delivery?.pull) throw Error("No linked pull request.");
       await this.host.open(t.delivery.pull);
@@ -73,7 +204,7 @@ export class Deliveries {
         const status = await this.host.lifecycle(
           d.destination,
           d.pull,
-          t.branch,
+          d.branch ?? t.branch,
         );
         const prior = d.lifecycle;
         if (
@@ -87,6 +218,8 @@ export class Deliveries {
             : prior.lastVerified;
         }
         d.lifecycle = status;
+        if (d.ci && status.head !== d.ci.head)
+          d.ci = { head: d.ci.head, state: "moved", checked: status.checked };
         save();
       }
       return;
@@ -112,6 +245,7 @@ export class Deliveries {
         if (remote.remoteHead === head && step === "push") {
           d.pushed = head;
           d.destination = remote.destination;
+          if (t.fix) d.ci = await this.track(t, remote);
           t.events.push("Verified remote branch at " + head.slice(0, 12));
           save();
         }
@@ -125,6 +259,12 @@ export class Deliveries {
           throw Error(
             "Draft creation is unconfirmed. Check the host and refresh to reconcile it. No duplicate will be submitted.",
           );
+        if (preview.step === "feedback" && t.fix) {
+          if (step === "push") return;
+          throw Error(
+            "Open this PR to select fresh findings and approve a new plan.",
+          );
+        }
         if (preview.step === "feedback") {
           preview.inbox = await this.host.feedback(target, d.pull!);
         }
@@ -187,9 +327,18 @@ export class Deliveries {
       save();
       await this.host.push(target, t.folder);
       const after = await this.host.inspect(target);
-      if (after.remoteHead !== head || !same(after.destination, d.destination))
+      if (
+        after.remoteHead !== head ||
+        !same(after.destination, d.destination) ||
+        (d.pull && !same(after.existing, d.pull))
+      )
         throw Error("Push not confirmed. Refresh to check the branch.");
       d.pushed = head;
+      if (t.fix) {
+        d.ci = { head, checked: Date.now(), state: "waiting" };
+        save();
+        d.ci = await this.track(t, after);
+      }
       t.events.push("Pushed " + head.slice(0, 12) + " to " + target.repository);
     } else if (step === "draft") {
       if (d.pendingDraft || remote.existing || remote.remoteHead !== head)

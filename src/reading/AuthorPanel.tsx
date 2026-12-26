@@ -327,6 +327,16 @@ export function AuthorPanel({
           )}
           {!current.resolved && !current.incomplete && (
             <>
+              {launch.fixComparison?.threads.includes(current.id) && !draft && (
+                <button
+                  disabled={!!busy || !!pending}
+                  onClick={() =>
+                    edit("Fixed in " + pull.head.slice(0, 12) + ". ")
+                  }
+                >
+                  Draft “Fixed in {pull.head.slice(0, 8)}”
+                </button>
+              )}
               <textarea
                 aria-label="Reply to thread"
                 rows={4}

@@ -133,6 +133,43 @@ export async function testLinear(app, win) {
   const beforeReplies = await app.evaluate(() => globalThis.writes.length);
   await click("Windows failed");
   await win.getByText("Expected an empty shortcut to be ignored.").waitFor();
+  await app.evaluate(({ app, dialog }) => {
+    const dir = process
+      .getBuiltinModule("node:path")
+      .join(app.getPath("userData"), "trusted studio");
+    process.getBuiltinModule("node:fs").mkdirSync(dir);
+    const git = (...args) =>
+      process
+        .getBuiltinModule("node:child_process")
+        .execFileSync("git", args, { cwd: dir });
+    git("init", "-b", "main");
+    git(
+      "-c",
+      "user.name=Test",
+      "-c",
+      "user.email=test@example.invalid",
+      "commit",
+      "--allow-empty",
+      "-m",
+      "Fixture",
+    );
+    git("remote", "add", "origin", "https://github.com/northstar/studio.git");
+    globalThis.previousPicker = dialog.showOpenDialog;
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [dir] });
+  });
+  await click("Plan a fix");
+  await dialog.getByRole("checkbox", { name: /Windows/ }).check();
+  await dialog.getByRole("checkbox", { name: /Unanswered/ }).check();
+  await click("Choose checkout");
+  await click("Preview context · 2");
+  await dialog.getByText(/Can an empty shortcut reach the lookup/).waitFor();
+  assert.equal(await dialog.getByText(/Previously resolved note/).count(), 0);
+  await win.screenshot({ path: "release/pr-fix.png", scale: "css" });
+  await click("Back");
+  await click("Cancel");
+  await app.evaluate(({ dialog }) => {
+    dialog.showOpenDialog = globalThis.previousPicker;
+  });
   assert.equal(
     await win.getByRole("button", { name: "Finish review" }).count(),
     0,

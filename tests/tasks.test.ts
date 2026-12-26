@@ -1533,3 +1533,381 @@ test("the repair allowance is a hard stop even if the error changes", async (t) 
   assert.equal(result.checks[0].status, "failed");
   assert.equal(responses.length, 1);
 });
+
+import { FixSession } from "../src/reading/fixes";
+import { fetchHead } from "../src/delivery/git";
+import type { AuthorDetails, PullData } from "../src/reading/types";
+test("author fix from a missing remote commit isolates the index, pins evidence, updates only the existing branch, tracks CI and reuses the task", async (t) => {
+  const branch = "feature/my-fix",
+    repository = "example/test",
+    key = {
+      host: "github",
+      account: "7",
+      repositoryId: "9",
+      repository,
+      number: 43,
+    };
+  const pull = { number: 43, url: "https://github.com/example/test/pull/43" };
+  const destination = {
+    account: "dev (7)",
+    host: "GitHub",
+    base: "main",
+    repository,
+    repositoryId: "9",
+    visibility: "private",
+  };
+  const details: AuthorDetails = {
+    login: "dev",
+    checks: [
+      {
+        name: "Windows",
+        failed: true,
+        pending: false,
+        status: "FAILURE",
+        job: "123",
+        details: "Expected 42",
+      },
+      {
+        name: "Unrelated failure",
+        failed: true,
+        pending: false,
+        status: "FAILURE",
+      },
+    ],
+    summary: {
+      draft: true,
+      blockers: [],
+      failed: ["Windows"],
+      unanswered: 1,
+      waiting: 0,
+      running: 0,
+      warnings: [],
+    },
+    threads: [
+      {
+        id: "abc",
+        path: "main.js",
+        side: "next",
+        resolved: false,
+        outdated: false,
+        incomplete: false,
+        comments: [
+          {
+            id: "51",
+            author: "sam",
+            mine: false,
+            body: "Please fix the value",
+            updated: "today",
+          },
+        ],
+      },
+    ],
+  };
+  let live = structuredClone(details),
+    moved = false,
+    denied = false,
+    closed = false,
+    pushes = 0;
+  const host: CodeHost = {
+    async inspect(target) {
+      assert.equal(target.branch, branch);
+      assert.equal(target.base, "main");
+      assert.equal(target.existingPull, 43);
+      if (denied) throw Error("Account unavailable");
+      return {
+        destination,
+        existing: closed ? undefined : pull,
+        remoteHead: moved ? "e".repeat(40) : git(remote, "rev-parse", branch),
+        baseHead: base,
+      };
+    },
+    async fetchHead(target, folder) {
+      await fetchHead(folder, target.head, target.branch, remote, "");
+    },
+    async push(target, folder) {
+      assert.equal(target.expected, head);
+      pushes++;
+      await pushCommit(
+        folder,
+        target.head,
+        target.branch,
+        remote,
+        "",
+        target.expected,
+      );
+    },
+    async author(k, sha) {
+      assert.deepEqual(k, key);
+      assert.equal(sha, git(remote, "rev-parse", branch));
+      return live;
+    },
+    async lifecycle() {
+      assert.fail();
+    },
+    async openRelease() {
+      assert.fail();
+    },
+    async open() {
+      assert.fail();
+    },
+    async draft() {
+      assert.fail();
+    },
+    async feedback() {
+      assert.fail();
+    },
+  };
+  const { root, git, tasks, settle, prompts, responses, service } = fixture(
+    t,
+    true,
+    host,
+  );
+  const base = git(root, "rev-parse", "HEAD"),
+    remote = path.join(path.dirname(root), "remote");
+  mkdirSync(remote);
+  git(remote, "init", "--bare");
+  git(root, "push", remote, "HEAD:refs/heads/main");
+  const head = git(
+    remote,
+    "-c",
+    "user.name=Test",
+    "-c",
+    "user.email=test@example.invalid",
+    "commit-tree",
+    base + "^{tree}",
+    "-p",
+    base,
+    "-m",
+    "External work",
+  );
+  git(remote, "update-ref", "refs/heads/" + branch, head);
+  git(root, "config", "user.name", "Test");
+  git(root, "config", "user.email", "test@example.invalid");
+  git(root, "remote", "add", "origin", "https://github.com/example/test.git");
+  git(root, "add", "main.js");
+  writeFileSync(path.join(root, "main.js"), "Unstaged developer notes");
+  const index = git(root, "write-tree");
+  const data = {
+    mine: true,
+    key,
+    authorDetails: details,
+    headRepositoryId: "9",
+    head,
+    base,
+    branch,
+    target: "main",
+    title: "Value",
+    body: "Private unselected description",
+  } as PullData;
+  const owner = { provider: "a", account: "test" };
+  const authors = {
+    async details() {
+      return live;
+    },
+    async log() {
+      return "Trace from failed step";
+    },
+    async reply() {
+      assert.fail();
+    },
+    async resolve() {
+      assert.fail();
+    },
+  };
+  const session = (d: PullData) =>
+    new FixSession(d, authors, tasks, owner, () => true);
+  const review = session(data);
+  const source = { kind: "pull", ticket: "pr" } as const;
+  const req = {
+    type: "previewFix",
+    source,
+    selection: { checks: [0], threads: ["abc"], logs: [0] },
+    checkout: (await tasks.choose(root)).ticket,
+    model: "test",
+  } as const;
+  await assert.rejects(
+    session({ ...data, headRepositoryId: "11" }).handle({
+      ...req,
+      selection: { checks: [0], threads: [], logs: [] },
+    }),
+    /same-repository/,
+  );
+  const preview = async () =>
+    (
+      await review.handle({
+        ...req,
+        selection: { checks: [0], threads: ["abc"], logs: [0] },
+      })
+    ).fix!;
+  const start = (token: string) =>
+    review.handle({ type: "startFix", token, source });
+  git(
+    root,
+    "remote",
+    "set-url",
+    "--push",
+    "origin",
+    "https://github.com/example/unrelated.git",
+  );
+  await assert.rejects(preview(), /checkout/);
+  git(
+    root,
+    "remote",
+    "set-url",
+    "--push",
+    "origin",
+    "https://github.com/example/test.git",
+  );
+  const first = await preview();
+  assert.equal(prompts.length, 0);
+  assert.equal(first.items.length, 2);
+  assert.match(first.items[0].text, /Trace from failed step/);
+  live.threads[0].comments[0].body = "Changed";
+  await assert.rejects(start(first.token), /feedback changed/);
+  await assert.rejects(start(first.token), /Preview/);
+  live = structuredClone(details);
+  const { taskId: id } = await start((await preview()).token);
+  const draft = await settle();
+  assert.equal(draft.id, id);
+  assert.equal(draft.base.sha, head);
+  assert.equal(draft.error, undefined);
+  assert.equal(existsSync(draft.folder), false);
+  assert.match(prompts[0], /Please fix the value/);
+  assert.doesNotMatch(
+    prompts.join(""),
+    /Private unselected|Unrelated failure|Keep my edits|developer notes/,
+  );
+  const implement = () =>
+    tasks.handle({ type: "approve", plan, version: draft.version, id: id! });
+  live.threads[0].resolved = true;
+  await assert.rejects(implement(), /feedback changed/);
+  live = structuredClone(details);
+  moved = true;
+  await assert.rejects(implement(), /remote task branch/);
+  moved = false;
+  responses.shift();
+  Object.assign(responses[0]!, {
+    replies: [
+      { id: "thread-abc", text: "Changed the value." },
+      { id: "check-0", text: "Added regression coverage." },
+    ],
+  });
+  await implement();
+  const result = await settle();
+  assert.equal(result.error, undefined);
+  assert.equal(result.checks[0].status, "passed");
+  assert.equal(result.delivery?.replies?.[1].text, "Changed the value.");
+  assert.equal(git(result.folder, "rev-parse", "HEAD"), head);
+  assert.match(result.revision!.patch, /module.exports = 42/);
+  assert.notEqual(result.branch, branch);
+  const cur = () => tasks.list()[0],
+    prepare = async () =>
+      (await tasks.handle({ type: "prepareDelivery", ...at(cur()) })).preview!;
+  const confirm = (token: string) =>
+    tasks.handle({
+      type: "confirmDelivery",
+      token,
+      ...at(cur()),
+      title: "Fix value",
+      body: "",
+      selection: [],
+    });
+  await assert.rejects(prepare(), /Accept/);
+  await tasks.handle({ type: "accept", ...at(cur()) });
+  const commit = await prepare();
+  assert.equal(commit.step, "commit");
+  await confirm(commit.token);
+  const push = await prepare();
+  assert.equal(push.step, "push");
+  assert.equal(push.remoteHead, head);
+  moved = true;
+  await assert.rejects(confirm(push.token), /remote task branch/);
+  moved = false;
+  closed = true;
+  await assert.rejects(prepare(), /closed/);
+  closed = false;
+  assert.equal(pushes, 0);
+  live.checks = [];
+  live.summary.failed = [];
+  await confirm((await prepare()).token);
+  const published = git(remote, "rev-parse", branch);
+  assert.equal(pushes, 1);
+  assert.equal(published, git(result.folder, "rev-parse", "HEAD"));
+  assert.equal(git(remote, "rev-parse", "main"), base);
+  assert.equal(cur().delivery?.ci?.state, "waiting");
+  assert.equal(cur().delivery?.ci?.head, published);
+  const refresh = async () => {
+    await tasks.handle({ type: "trackCI", ...at(cur()) });
+    return cur().delivery?.ci?.state;
+  };
+  live.summary.running = 1;
+  assert.equal(await refresh(), "running");
+  live.summary.running = 0;
+  live.checks = [
+    { name: "Tests", status: "SUCCESS", failed: false, pending: false },
+  ];
+  live.incompleteChecks = true;
+  assert.equal(await refresh(), "unknown");
+  live.incompleteChecks = false;
+  assert.equal(await refresh(), "passed");
+  assert.equal(service().list()[0].delivery?.ci?.head, published);
+  moved = true;
+  assert.equal(await refresh(), "moved");
+  moved = false;
+  denied = true;
+  assert.equal(await refresh(), "unknown");
+  denied = false;
+  live = structuredClone(details);
+  assert.equal(await refresh(), "failed");
+  assert.equal(git(root, "write-tree"), index);
+  assert.equal(git(root, "rev-parse", "HEAD"), base);
+  assert.equal(
+    readFileSync(path.join(root, "main.js"), "utf8"),
+    "Unstaged developer notes",
+  );
+  assert.equal(git(root, "branch", "--show-current"), "main");
+  assert.equal(git(root, "branch", "--list", branch), "");
+  const again = session({ ...data, head: published });
+  assert.equal(again.linked()?.id, id);
+  assert.equal(again.comparison()?.from, head);
+  const linked = (
+    await again.handle({
+      type: "previewFix",
+      source,
+      model: "test",
+      selection: { threads: ["abc"], logs: [], checks: [] },
+    })
+  ).fix!;
+  assert.equal(linked.linked, id);
+  responses.push({ plan, message: "Second fix" });
+  await again.handle({ type: "startFix", source, token: linked.token });
+  const second = await settle();
+  assert.equal(second.id, id);
+  assert.equal(second.version, 1);
+  assert.equal(tasks.list().length, 1);
+  assert.equal(second.base.sha, published);
+  assert.equal(second.review?.history.length, 1);
+  assert.doesNotMatch(prompts.at(-1)!, /Trace from failed step/);
+  responses.push({
+    edits: [{ path: "main.js", find: "= 42", replace: "= 42 + 0" }],
+    replies: [{ id: "thread-abc", text: "Follow-up." }],
+  });
+  await implement();
+  const last = await settle();
+  assert.equal(last.error, undefined);
+  assert.equal(last.folder, result.folder);
+  assert.match(last.revision!.patch, /42 \+ 0/);
+  assert.doesNotMatch(last.revision!.patch, /tests\/value/);
+  assert.equal(git(remote, "rev-parse", branch), published);
+  // A rewind between inspection and push must fail even for a fast-forward.
+  git(remote, "update-ref", "refs/heads/" + branch, base);
+  await assert.rejects(
+    pushCommit(result.folder, published, branch, remote, "", head),
+    /not confirmed/,
+  );
+  assert.equal(git(remote, "rev-parse", branch), base);
+  await assert.rejects(
+    pushCommit(result.folder, base, branch, remote, "", published),
+    /fast-forward/,
+  );
+});

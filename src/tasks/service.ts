@@ -1,3 +1,7 @@
+import { verifyLinked } from "../reading/fixes";
+import type { PullData } from "../reading/types";
+import type { Audience } from "../workspace/model";
+import type { PullFix, Delivery } from "../delivery/types";
 import { runId, interrupt } from "../phone/runs";
 import type { RemoteTask } from "../phone/types";
 import { taskStatus } from "../delivery/status";
@@ -293,10 +297,106 @@ export class Tasks {
       { id, link },
     );
   }
+  checkout(ticket?: string) {
+    if (!ticket || this.chosen?.ticket !== ticket)
+      throw Error("Choose a trusted checkout again.");
+    return this.chosen.root;
+  }
+  async startFix(
+    owner: Audience,
+    model: string,
+    root: string,
+    data: PullData,
+    fix: PullFix,
+    linked: Task | undefined,
+    active: () => boolean,
+  ) {
+    if (!this.deliveries) throw Error("Delivery unavailable.");
+    const delivery = await this.deliveries.prepareFix(root, data, fix);
+    const base = { name: data.branch, sha: data.head };
+    const instruction =
+      "Plan a focused fix for the selected PR findings. Include regression checks and explain how each finding will be verified.";
+    if (linked) {
+      if (
+        this.checking.has(linked.id) ||
+        this.runs.has(linked.id) ||
+        !this.list().includes(linked)
+      )
+        throw Error(
+          "Finish any pending task operation or choose a separate checkout.",
+        );
+      this.checking.add(linked.id);
+      try {
+        await verifyLinked(linked, data.head);
+        if (!active() || linked.delivery?.pushed !== data.head)
+          throw Error("Reopen the PR.");
+        this.begin(linked, false, {
+          instruction,
+          prepare: (t) => {
+            archiveRound(t, []);
+            for (const r of t.review!.history) r.base ??= t.base.sha;
+            t.review!.history.at(-1)!.priorPlan = {
+              plan: t.plan,
+              messages: t.messages,
+            };
+            t.model = model;
+            this.agent(t);
+            t.review!.pending = undefined;
+            t.delivery = {
+              ...t.delivery,
+              ...delivery,
+              commits: t.delivery!.commits,
+              ci: undefined,
+              lifecycle: undefined,
+            };
+            t.fix = fix;
+            t.base = base;
+            t.messages = [];
+            t.approved = undefined;
+            t.plan = { body: "", files: [], checks: [] };
+            t.checks = [];
+            t.version = 0;
+            t.recipe = undefined;
+            t.setupIssue = undefined;
+            t.events.push("Planning a new fix at " + data.head.slice(0, 12));
+          },
+        });
+        return linked.id;
+      } finally {
+        this.checking.delete(linked.id);
+      }
+    }
+    if (
+      !active() ||
+      !this.agents.some(
+        (a) =>
+          a.info().id === owner.provider && a.info().active === owner.account,
+      )
+    )
+      throw Error("Reopen this PR with the original agent account.");
+    const ticket = randomUUID();
+    const result = await this.create(
+      {
+        type: "local",
+        base,
+        title: fix.title,
+        body: "Selected findings from PR #" + data.key.number,
+        ticket,
+        model,
+        provider: owner.provider,
+        instruction,
+      },
+      { root, ticket, branches: [base], dirty: false },
+      undefined,
+      { fix, delivery },
+    );
+    return result.id!;
+  }
   private async create(
     a: Extract<TaskAction, { type: "start" | "local" | "import" }>,
     repo?: Repository,
     source?: { id: string; link: NonNullable<Task["sourceSession"]> },
+    pull?: { fix: PullFix; delivery: Delivery },
   ): Promise<Result> {
     const base = repo?.branches.find(
       (b) => b.name === a.base.name && b.sha === a.base.sha,
@@ -356,6 +456,7 @@ export class Tasks {
             url: "",
           };
     const t: Task = {
+      ...pull,
       id,
       issue,
       parentId,
@@ -431,7 +532,34 @@ export class Tasks {
     if (!("id" in a)) return { tasks: this.list() };
     const t = this.list().find((t) => t.id === a.id);
     if (!t) throw Error("This task is unavailable for the current account.");
+    if (t.fix && (a.type === "discuss" || a.type === "approve")) {
+      if (
+        !this.deliveries ||
+        this.checking.has(t.id) ||
+        this.runs.has(t.id) ||
+        t.phase !== "draft"
+      )
+        throw Error("Wait for the current operation.");
+      this.checking.add(t.id);
+      try {
+        await this.deliveries.verifyPlan(t);
+        if (
+          t.revision &&
+          ((await git(t.folder, ["rev-parse", "HEAD"])).trim() !== t.base.sha ||
+            (await git(t.folder, ["symbolic-ref", "HEAD"])).trim() !==
+              "refs/heads/" + t.branch ||
+            (await git(t.folder, ["status", "--porcelain"])))
+        )
+          throw Error(
+            "The linked worktree changed. Review the checkout before continuing.",
+          );
+        if (!this.list().includes(t)) throw Error("Account changed.");
+      } finally {
+        this.checking.delete(t.id);
+      }
+    }
     if (
+      !t.fix &&
       t.sourceSession &&
       (a.type === "checkBase" || a.type === "discuss" || a.type === "approve")
     ) {
@@ -575,6 +703,7 @@ export class Tasks {
       return { tasks: this.list(), repository };
     }
     if (
+      a.type === "trackCI" ||
       a.type === "trackPull" ||
       a.type === "openRelease" ||
       a.type === "prepareDelivery" ||
@@ -635,7 +764,15 @@ export class Tasks {
           throw Error(
             "Save the edited plan and review its new version before approving.",
           );
-        this.begin(t, true, { policy: options(t, a.options) });
+        this.begin(t, true, {
+          policy: options(t, a.options),
+          prepare: (next) => {
+            if (next.fix) {
+              (next.review ??= emptyReview()).pending = [];
+              next.delivery!.selected = next.fix.items;
+            }
+          },
+        });
       } else if (a.type === "save" || a.type === "discuss") {
         if (a.type === "discuss") this.agent(t);
         if (JSON.stringify(plan) !== JSON.stringify(t.plan)) {

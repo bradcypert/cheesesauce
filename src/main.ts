@@ -194,6 +194,7 @@ async function start() {
     undefined,
     agents,
     authorized,
+    tasks,
   );
   reader = reading;
   app.on("before-quit", () => reading.close());

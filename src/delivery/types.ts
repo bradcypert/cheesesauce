@@ -6,6 +6,9 @@ export type Destination = {
   visibility: string;
   base: string;
 };
+export function accountId(value: string) {
+  return value.match(/ \((\d+)\)$/)?.[1] ?? value;
+}
 export type Pull = { number: number; url: string };
 export type Commit = { sha: string; tree: string; message: string };
 export type Signal = {
@@ -36,7 +39,24 @@ export type Lifecycle = {
   incomplete?: boolean;
   lastVerified?: { tag: string; checked: number };
 };
+export type PullFix = {
+  key: import("../reading/types").PullKey;
+  title: string;
+  items: Signal[];
+  fingerprints: string[];
+};
+export type CI = {
+  head: string;
+  checked: number;
+  state: "waiting" | "running" | "failed" | "passed" | "unknown" | "moved";
+  failed?: string[];
+  running?: number;
+  passed?: number;
+  unanswered?: number;
+};
 export type Delivery = {
+  branch?: string;
+  ci?: CI;
   lifecycle?: Lifecycle;
   commits: Commit[];
   destination?: Destination;
@@ -70,6 +90,7 @@ export type DeliveryAction = { id: string; tree: string; serial: number } & (
       selection: string[];
     }
   | { type: "openPull" }
+  | { type: "trackCI" }
   | { type: "trackPull" }
   | { type: "openRelease" }
 );

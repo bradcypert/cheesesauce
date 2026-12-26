@@ -11,7 +11,7 @@ type Raw = {
   state: string;
   body?: string;
   user: { login: string };
-  head: { sha: string; ref: string };
+  head: { sha: string; ref: string; repo?: { id: number } | null };
   base: { sha: string; ref: string; repo: { id: number; full_name: string } };
   changed_files: number;
 };
@@ -377,6 +377,7 @@ export class GitHubReviews implements ReviewHost {
       title: p.title,
       body: p.body?.slice(0, 12000) ?? "",
       author: p.user.login,
+      headRepositoryId: p.head.repo?.id ? String(p.head.repo.id) : undefined,
       branch: p.head.ref,
       target: p.base.ref,
       files,

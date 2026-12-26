@@ -14,6 +14,7 @@ import type {
 
 type Connection<T> = { totalCount: number; nodes: T[] };
 type Context = {
+  id?: string;
   name?: string;
   context?: string;
   conclusion?: string;
@@ -80,8 +81,8 @@ const fields = (detail: boolean) => `
  repository {databaseId nameWithOwner isPrivate isArchived}
  isDraft mergeable mergeStateStatus reviewDecision
  commits(last:1){nodes{commit{oid statusCheckRollup{contexts(first:100){totalCount nodes{
-   ... on CheckRun {name status conclusion ${detail ? "isRequired(pullRequestNumber:$number) detailsUrl summary text" : ""}}
-   ... on StatusContext {context state ${detail ? "isRequired(pullRequestNumber:$number) description" : ""}}
+   ... on CheckRun {id name status conclusion ${detail ? "isRequired(pullRequestNumber:$number) detailsUrl summary text" : ""}}
+   ... on StatusContext {id context state ${detail ? "isRequired(pullRequestNumber:$number) description" : ""}}
  }}}}}}
  reviewThreads(first:${detail ? 100 : 40}){totalCount nodes{id path line diffSide isResolved isOutdated
    comments(last:${detail ? 50 : 1}){totalCount nodes{viewerDidAuthor updatedAt ${detail ? "fullDatabaseId author{login} body" : ""}}}
@@ -129,7 +130,7 @@ function checksFor(p: Pull, warnings: string[]): AuthorCheck[] {
   }
   const items = commit.statusCheckRollup?.contexts;
   if (!items || !items.totalCount) {
-    warnings.push("No check results reported.");
+    warnings.push("Waiting for CI · No results reported.");
     return [];
   }
   if (items.totalCount > items.nodes.length)
@@ -162,6 +163,7 @@ function checksFor(p: Pull, warnings: string[]): AuthorCheck[] {
             .match(/^\d+\/job\/(\d+)(?:[?#].*)?$/)?.[1]
         : undefined;
       return {
+        id: c.id,
         name: c.name ?? c.context ?? "Check",
         status,
         failed,
@@ -265,7 +267,12 @@ function inspect(p: Pull, viewer: Viewer, detail: boolean): AuthorDetails {
     waiting,
     warnings: [...new Set(warnings)],
   };
-  return { summary, threads, checks, login: viewer.login };
+  const commit = p.commits?.nodes[0]?.commit,
+    contexts = commit?.statusCheckRollup?.contexts;
+  const incompleteChecks =
+    commit?.oid !== p.headRefOid ||
+    (!!contexts && contexts.totalCount !== contexts.nodes.length);
+  return { summary, threads, checks, login: viewer.login, incompleteChecks };
 }
 export async function authoredPage(
   api: Api,
@@ -365,7 +372,7 @@ export class GitHubAuthor implements AuthorHost {
       number: p.number,
     };
   }
-  async details(data: PullData) {
+  async details(data: Pick<PullData, "key" | "head" | "base">) {
     const k = data.key,
       [owner, repo] = k.repository.split("/");
     const { viewer, repository } = await query(this.api, single, {

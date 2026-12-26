@@ -64,7 +64,7 @@ export function DeliveryPanel({
   const [preview, set] = useState<Preview>();
   const [busy, wait] = useState(true),
     [error, warn] = useState("");
-  const [title, name] = useState(t.issue.title.slice(0, 200)),
+  const [title, name] = useState((t.fix?.title ?? t.issue.title).slice(0, 200)),
     [body, write] = useState("");
   const [selection, pick] = useState<string[]>([]);
   const [confirm, review] = useState(false);
@@ -80,7 +80,9 @@ export function DeliveryPanel({
     pick([]);
     review(false);
     try {
-      set((await act({ type: "prepareDelivery", ...ref })).preview);
+      const next = (await act({ type: "prepareDelivery", ...ref })).preview;
+      if (!next) close();
+      else set(next);
     } catch (e) {
       set(undefined);
       warn(message(e));
@@ -127,7 +129,7 @@ export function DeliveryPanel({
       <div className="i-scroll d-panel">
         <div className="d-route">
           <GitBranch />
-          {t.branch}
+          {step === "commit" ? t.branch : (d?.branch ?? t.branch)}
           {dest && (
             <>
               <ArrowRight />
@@ -177,10 +179,19 @@ export function DeliveryPanel({
             {step === "push" && (
               <>
                 <h3>
-                  {preview.remoteHead
-                    ? "Update the task branch"
-                    : "Publish the task branch"}
+                  {d?.branch
+                    ? "Update " + d.branch
+                    : preview.remoteHead
+                      ? "Update the task branch"
+                      : "Publish the task branch"}
                 </h3>
+                {d?.branch && (
+                  <p>
+                    Local <code>{t.branch}</code> · Expected remote commit{" "}
+                    <code>{preview.remoteHead?.slice(0, 12)}</code> →{" "}
+                    <code>{preview.head.slice(0, 12)}</code>
+                  </p>
+                )}
                 <p>
                   Push via HTTPS using GitHub CLI. The repository’s workflows
                   may run.

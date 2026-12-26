@@ -237,6 +237,8 @@ test("a linked delivery and a discovered PR share one row only for the same acco
     );
   assert.equal(items().length, 1);
   assert.equal(items()[0].source?.task, "task");
+  task.delivery!.destination!.account = "dev (8)";
+  assert.equal(items().length, 1);
   task.delivery!.destination!.account = "other";
   assert.equal(items().length, 2);
 });

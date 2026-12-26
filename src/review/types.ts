@@ -10,6 +10,8 @@ export type Thread = {
   sent: number[];
 };
 export type Round = {
+  base?: string;
+  priorPlan?: Pick<import("../tasks/types").Task, "plan" | "messages">;
   revision: Revision;
   checks: Check[];
   summary?: string;

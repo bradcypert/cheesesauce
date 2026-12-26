@@ -416,7 +416,7 @@ Use disposable repositories, simulated GitHub and agent responses, real local la
 
 ## Milestone 12 · Finish my pull requests
 
-**In progress.** My PRs on Home and agent-assisted replies are implemented locally. Both work for PRs opened outside Cheesesauce. The next stages cover scoped fixes, pushing to the existing PR branch and tracking new checks after publication.
+**Implemented.** My PRs covers discovery, replies, approved local fixes, updates to the original same-repository branch and CI tracking for the verified commit. The [author workflow](README.md#fix-a-failing-check-or-reviewer-request) describes each approval. The packaged desktop demo uses simulated accounts. The task integration test uses a disposable Git remote for fetch, push and branch-race checks.
 
 ### The morning test
 

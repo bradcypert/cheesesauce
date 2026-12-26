@@ -7,14 +7,21 @@ import {
 } from "../issues/github";
 import type { CodeHost, Target } from "./host";
 import type { Pull, Signal, Destination, Lifecycle } from "./types";
-import { pushCommit } from "./git";
+import { GitHubAuthor } from "../reading/github-author";
+import type { PullKey } from "../reading/types";
+import { pushCommit, fetchHead } from "./git";
 
 type RawPull = {
   number: number;
   state: string;
   draft: boolean;
-  head: { ref: string; sha: string; repo: { full_name: string } | null };
-  base: { ref: string };
+  user?: { id: number };
+  head: {
+    ref: string;
+    sha: string;
+    repo: { full_name: string; id?: number } | null;
+  };
+  base: { ref: string; repo?: { id: number } };
 };
 type Note = {
   id: number;
@@ -160,16 +167,31 @@ export class GitHubHost implements CodeHost {
         commit: { sha: string };
       }>,
       this.pages<{ ref: string; object: { sha: string } }>(
-        path + "/git/matching-refs/heads/" + t.branch,
-      ),
-      this.pages<RawPull>(
         path +
-          "/pulls?state=all&head=" +
-          encodeURIComponent(t.repository.split("/")[0] + ":" + t.branch),
+          "/git/matching-refs/heads/" +
+          t.branch.split("/").map(encodeURIComponent).join("/"),
       ),
+      t.existingPull
+        ? this.api(path + "/pulls/" + t.existingPull).then((p) => [
+            p as RawPull,
+          ])
+        : this.pages<RawPull>(
+            path +
+              "/pulls?state=all&head=" +
+              encodeURIComponent(t.repository.split("/")[0] + ":" + t.branch),
+          ),
     ]);
     const baseHead = base.commit.sha;
-    if (baseHead !== t.start) {
+    if (
+      t.existingPull &&
+      (prs[0]?.number !== t.existingPull ||
+        prs[0].user?.id !== actor.id ||
+        prs[0].head.repo?.id !== repo.id ||
+        prs[0].base.repo?.id !== repo.id ||
+        !/^[a-f0-9]{40}$/.test(baseHead))
+    )
+      throw Error("Check the author, source branch and repository of this PR.");
+    if (!t.existingPull && baseHead !== t.start) {
       const comparison = (await this.api(
         path + "/compare/" + t.start + "..." + baseHead,
       )) as { merge_base_commit: { sha: string } };
@@ -183,7 +205,7 @@ export class GitHubHost implements CodeHost {
     if (prs.length > 1)
       throw Error("Multiple pull requests use this task branch. Check GitHub.");
     const existing = prs[0] ? pull(t, prs[0]) : undefined;
-    if (existing && prs[0].head.sha !== remoteHead)
+    if (existing && (!remoteHead || prs[0].head.sha !== remoteHead))
       throw Error("GitHub is updating this pull request. Refresh shortly.");
     return {
       destination: {
@@ -199,19 +221,38 @@ export class GitHubHost implements CodeHost {
       existing,
     };
   }
-  async push(t: Target, folder: string) {
+  author(key: PullKey, head: string, base: string) {
+    return new GitHubAuthor(this.api, this.log).details({ key, head, base });
+  }
+  private helper() {
     const gh = githubBinary().replaceAll("\\", "/");
     if (!/^[\w .:/()-]+$/.test(gh))
       throw Error("Unsupported GitHub CLI location.");
+    return '!"' + gh + '" auth git-credential';
+  }
+  async fetchHead(t: Target, folder: string) {
+    await fetchHead(
+      folder,
+      t.head,
+      t.branch,
+      "https://github.com/" + t.repository + ".git",
+      this.helper(),
+    );
+  }
+  async push(t: Target, folder: string) {
+    if (t.existingPull && !t.expected)
+      throw Error("Verify the published PR commit before pushing.");
     await pushCommit(
       folder,
       t.head,
       t.branch,
       "https://github.com/" + t.repository + ".git",
-      '!"' + gh + '" auth git-credential',
+      this.helper(),
+      t.expected,
     );
   }
   async draft(t: Target, title: string, body: string) {
+    if (t.existingPull) throw Error("This task already has a pull request.");
     const result = (await this.api(root(t) + "/pulls", "POST", {
       head: t.branch,
       base: t.base,

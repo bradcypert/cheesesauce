@@ -1,3 +1,5 @@
+import { FixSession } from "./fixes";
+import type { Tasks } from "../tasks/service";
 import { Replies } from "./replies";
 import { Publication } from "./publication";
 import { RecentReviews } from "./recent";
@@ -38,6 +40,7 @@ function local(t: Task, tree: string): Snapshot {
   };
 }
 type Open = {
+  fixes?: FixSession;
   publication?: Publication;
   replies?: Replies;
   parent?: string;
@@ -105,6 +108,7 @@ export class Reading {
     private discover = serverFor,
     private agents: AgentProvider[] = [],
     private authorized: (owner: Audience) => boolean = () => true,
+    private fixTasks?: Tasks,
   ) {
     this.recent = new RecentReviews(book, hosts);
   }
@@ -166,7 +170,18 @@ export class Reading {
               () => this.authorized(owner),
             )
           : undefined;
+      const fixes =
+        data.mine && host.authors && this.fixTasks
+          ? new FixSession(
+              data,
+              host.authors,
+              this.fixTasks,
+              owner,
+              () => this.open.has(ticket) && this.authorized(owner),
+            )
+          : undefined;
       this.open.set(ticket, {
+        fixes,
         publication,
         replies,
         work: new ReviewWork(
@@ -190,6 +205,8 @@ export class Reading {
           pull: data,
           publication: publication.status(),
           pendingReply: replies?.status(),
+          linkedFix: fixes?.linked()?.id,
+          fixComparison: fixes?.comparison(),
           memory: this.book.read(store),
         },
       };
@@ -210,6 +227,11 @@ export class Reading {
     if (s.kind === "pull") {
       const open = this.open.get(s.ticket);
       if (!open || open.owner !== actor) throw Error("Reopen this review.");
+      if (req.type === "previewFix" || req.type === "startFix") {
+        if (open.parent || !open.fixes)
+          throw Error("Reopen your PR to plan a fix.");
+        return open.fixes.handle(req);
+      }
       if (
         req.type === "previewReply" ||
         req.type === "sendReply" ||
@@ -222,10 +244,12 @@ export class Reading {
         return open.replies.handle(req);
       }
       if (req.type === "sinceReview") {
-        const last = open.publication?.status().baseline;
+        const last = open.data.mine
+          ? open.fixes?.comparison()?.from
+          : open.publication?.status().baseline?.head;
         if (!last || !open.host.publication || this.open.size >= 6)
           throw Error("No earlier review available.");
-        const data = await open.host.publication.since(open.data, last.head);
+        const data = await open.host.publication.since(open.data, last);
         if (!this.open.has(s.ticket)) throw Error("Review closed.");
         const ticket = randomUUID();
         this.open.set(ticket, {
@@ -327,7 +351,8 @@ export class Reading {
           (tree, i) =>
             tree &&
             s.head === tree &&
-            (s.base === t.base.sha || (i > 0 && s.base === revisions[i - 1])),
+            (s.base === (t.review?.history[i]?.base ?? t.base.sha) ||
+              (i > 0 && s.base === revisions[i - 1])),
         );
       if (!t || !valid) throw Error("Reopen the local review.");
       if (req.type === "close") {

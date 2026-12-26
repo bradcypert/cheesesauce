@@ -360,7 +360,8 @@ export function TaskView({
 }: Props) {
   const [tip, confirmTip] = useState<string>();
   const [policy, configure] = useState<RunOptions>({ repairs: 0 });
-  const key = "plan:" + t.id + ":" + t.version;
+  const key =
+    "plan:" + t.id + ":" + (t.fix ? t.base.sha + ":" : "") + t.version;
   const saved = book.get<LocalDraft | undefined>(key, undefined);
   const [edit, set] = useState<Plan | undefined>(
       saved?.version === t.version ? saved.edit : undefined,
@@ -404,6 +405,7 @@ export function TaskView({
       if (type === "approve" || type === "save" || type === "discuss") {
         if (
           type === "discuss" &&
+          !t.fix &&
           t.sourceSession &&
           !t.version &&
           !confirmedBase
@@ -507,7 +509,7 @@ export function TaskView({
         </button>
       </div>
       <div className="t-head">
-        <h2>{t.issue.title}</h2>
+        <h2>{t.fix?.title ?? t.issue.title}</h2>
         <div className="i-line">
           <span className="t-status">
             {running ? (
@@ -554,7 +556,9 @@ export function TaskView({
               open={!!t.sourceSession && !t.version && !running}
             >
               <summary>
-                {t.local ? (
+                {t.fix ? (
+                  "Selected PR findings · " + t.fix.items.length
+                ) : t.local ? (
                   "Task description"
                 ) : (
                   <>
@@ -562,7 +566,16 @@ export function TaskView({
                   </>
                 )}
               </summary>
-              <Rich text={t.issue.body || "No description."} />
+              {t.fix ? (
+                t.fix.items.map((i) => (
+                  <article key={i.id}>
+                    <strong>{i.title}</strong>
+                    <p>{i.text}</p>
+                  </article>
+                ))
+              ) : (
+                <Rich text={t.issue.body || "No description."} />
+              )}
             </details>
             {!approved &&
               t.messages.map((m, i) => (
@@ -850,9 +863,7 @@ export function TaskView({
           close={busy ? undefined : () => review(false)}
         >
           <div className="i-scroll t-confirm">
-            <h2>
-              {t.issue.display} {t.issue.title}
-            </h2>
+            <h2>{t.fix?.title ?? t.issue.display + " " + t.issue.title}</h2>
             <p>{t.root}</p>
             <code className="t-path">
               <GitCommitHorizontal />

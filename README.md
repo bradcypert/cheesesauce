@@ -44,7 +44,17 @@ Open **Home → My PRs** to see open and draft GitHub PRs you authored, includin
 - Write a reply directly or choose **Draft with agent**. Review the thread and optional source line, add guidance and choose **Send to agent**. Your private draft, unrelated threads and logs are excluded. Inspect the suggestion before copying it into the editor. Reply drafts are saved locally for that PR, thread and account.
 - Choose **Preview reply** to check the destination, identity and exact message. Only **Post reply** sends it. A new commit, edited comment or resolved conversation invalidates the preview. Refresh and read the latest thread before confirming again. Posting leaves the thread open. If a response is lost, **Check submission** looks for a matching reply. Further replies on this PR are blocked while the result is uncertain.
 
-Home checks up to 45 recently updated PRs outside archived repositories, with up to 100 check results and 40 review threads per PR. Opening a PR requests up to 100 threads and the latest 50 comments in each. Check GitHub directly for incomplete results. Cheesesauce disables replies to incomplete threads. Applying fixes to an outside PR branch is planned for the next stage.
+Home checks up to 45 recently updated PRs outside archived repositories, with up to 100 check results and 40 review threads per PR. Opening a PR requests up to 100 threads and the latest 50 comments in each. Check GitHub directly for incomplete results. Cheesesauce disables replies to incomplete threads.
+
+### Fix a failing check or reviewer request
+
+1. Choose **Plan a fix** on your PR. Select up to 30 failed checks and complete, open threads. Log excerpts are opt-in. Select a trusted checkout with the same GitHub.com repository as its fetch and push origin. If the app already has a matching accepted revision, you can reuse its worktree and history.
+2. Choose **Preview context**. Check the agent, commit, findings and any log excerpts for sensitive data. **Draft plan** lets the agent inspect eligible files at the published commit. If that commit is missing, the desktop fetches it through GitHub CLI without checking out the branch or changing your index. Your local edits stay out of the task.
+3. Review the plan, editable paths and test commands. Approve local work, then inspect the new diff against the published commit. The report includes the agent’s response to each finding and the local test output. A failed check or an incomplete response still needs your attention.
+4. **Accept locally**, review and approve the commit, then separately review and approve the push. Verify the GitHub account, repository, existing PR branch and expected commit. The app allows only fast-forward updates and checks the expected remote commit again during the push. If the branch changed, open the PR and choose **Compare new commits**. If the push result is uncertain, use **Review push** again to check the remote before retrying.
+5. The task shows CI for the verified push, with a timestamp and **Refresh CI**. While the review is visible, checks refresh every 30 seconds when waiting or running and every two minutes after results arrive. Home refreshes My PRs on return. **Review checks & replies** opens the full PR. Choose **Compare published fix**, return to **Full comparison**, and check any proposed “Fixed in” reply before posting. A reply leaves the thread open.
+
+The workflow updates an existing same-repository PR. Fork PRs remain available for reading and replies. Cheesesauce never creates another PR for a fix, rebases your changes, reruns remote jobs or merges the PR. Selected findings and the local review history are saved with the task on this desktop.
 
 ## Review a teammate’s pull request
 

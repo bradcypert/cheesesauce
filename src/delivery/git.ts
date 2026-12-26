@@ -32,9 +32,15 @@ export async function verifyLocal(t: Task) {
     );
   return head;
 }
-export async function origin(t: Task) {
+export async function origin(t: Pick<Task, "folder">, push = true) {
   const raw = (
-    await git(t.folder, ["remote", "get-url", "--push", "--all", "origin"])
+    await git(t.folder, [
+      "remote",
+      "get-url",
+      ...(push ? ["--push"] : []),
+      "--all",
+      "origin",
+    ])
   ).trim();
   const match = raw.match(
     /^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([\w-]+\/[\w.-]+?)(?:\.git)?\/?$/i,
@@ -140,6 +146,70 @@ export async function reconcile(t: Task, save: () => void) {
   } else throw Error("The branch changed during commit. Check its history.");
 }
 
+// Import only objects. Never update a branch, remote-tracking ref or FETCH_HEAD
+// in the user's checkout, even when the PR branch is checked out there.
+export async function fetchHead(
+  folder: string,
+  sha: string,
+  branch: string,
+  url: string,
+  helper: string,
+) {
+  if (!/^[a-f0-9]{40}$/.test(sha)) throw Error("Invalid PR head.");
+  const ref = "refs/heads/" + branch;
+  await git(folder, ["check-ref-format", ref]);
+  const temp = await mkdtemp(path.join(tmpdir(), "cheesesauce-fetch-"));
+  const env = {
+    GH_PROMPT_DISABLED: "1",
+    GH_DEBUG: "",
+    GH_NO_UPDATE_NOTIFIER: "1",
+    GIT_CONFIG_NOSYSTEM: "1",
+    GIT_CONFIG_GLOBAL: path.join(temp, "empty"),
+  };
+  const args = [
+    "fetch",
+    "--no-tags",
+    "--no-recurse-submodules",
+    "--no-auto-maintenance",
+    "--no-write-fetch-head",
+  ];
+  try {
+    await git(temp, ["init", "--bare"], env);
+    await git(
+      temp,
+      [
+        "-c",
+        path.isAbsolute(url)
+          ? "protocol.file.allow=always"
+          : "protocol.https.allow=always",
+        "-c",
+        "http.followRedirects=false",
+        "-c",
+        "credential.helper=" + helper,
+        ...args,
+        url,
+        ref + ":refs/heads/incoming",
+      ],
+      env,
+    );
+    if ((await git(temp, ["rev-parse", "refs/heads/incoming"])).trim() !== sha)
+      throw Error("Head moved");
+    await git(
+      folder,
+      ["-c", "protocol.file.allow=always", ...args, temp, sha],
+      env,
+    );
+    await git(folder, ["cat-file", "-e", sha + "^{commit}"]);
+  } catch {
+    throw Error(
+      "Could not fetch the published commit. Check GitHub CLI access and refresh the PR.",
+    );
+  } finally {
+    await rm(temp, { recursive: true, force: true });
+  }
+}
+
+class DivergedHistory extends Error {}
 // Push one pinned object from a disposable bare repository. The checkout's
 // push defaults, URL rewrites, hooks, remote helpers and tags do not apply.
 export async function pushCommit(
@@ -148,7 +218,15 @@ export async function pushCommit(
   branch: string,
   url: string,
   helper: string,
+  expected?: string,
 ) {
+  await git(folder, ["check-ref-format", "refs/heads/" + branch]);
+  if (expected) {
+    // The lease pins the advertised old ref, even after deletion or rewind.
+    // Independently require a fast-forward before using it.
+    if (!/^[a-f0-9]{40}$/.test(expected) || !/^[a-f0-9]{40}$/.test(sha))
+      throw Error("Invalid commit.");
+  }
   const objects = (
     await git(folder, [
       "rev-parse",
@@ -168,6 +246,13 @@ export async function pushCommit(
   };
   try {
     await git(temp, ["init", "--bare"], env);
+    if (expected) {
+      try {
+        await git(temp, ["merge-base", "--is-ancestor", expected, sha], env);
+      } catch {
+        throw new DivergedHistory("Only fast-forward updates are allowed.");
+      }
+    }
     await git(
       temp,
       [
@@ -181,6 +266,9 @@ export async function pushCommit(
         "credential.helper=" + helper,
         "push",
         "--porcelain",
+        ...(expected
+          ? ["--force-with-lease=refs/heads/" + branch + ":" + expected]
+          : []),
         "--no-follow-tags",
         "--recurse-submodules=no",
         url,
@@ -188,7 +276,8 @@ export async function pushCommit(
       ],
       env,
     );
-  } catch {
+  } catch (error) {
+    if (error instanceof DivergedHistory) throw error;
     throw Error(
       "Push not confirmed. Check GitHub CLI access and refresh to verify the branch before retrying.",
     );

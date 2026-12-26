@@ -29,6 +29,7 @@ export type Inspection = {
   server?: string;
 };
 export type AuthorCheck = {
+  id?: string;
   name: string;
   status: string;
   failed: boolean;
@@ -66,6 +67,7 @@ export type AuthorSummary = {
   warnings: string[];
 };
 export type AuthorDetails = {
+  incompleteChecks?: boolean;
   login: string;
   summary: AuthorSummary;
   threads: ReviewThread[];
@@ -95,7 +97,30 @@ export type AuthorRequest = (
   | { type: "stopReply" }
   | { type: "failedLog"; job: string }
 ) & { source: Source };
+export type FixSelection = {
+  checks: number[];
+  logs: number[];
+  threads: string[];
+};
+export type FixPreview = {
+  token: string;
+  root: string;
+  linked?: string;
+  title: string;
+  model: string;
+  items: import("../delivery/types").Signal[];
+};
+export type FixRequest = (
+  | {
+      type: "previewFix";
+      selection: FixSelection;
+      checkout?: string;
+      model: string;
+    }
+  | { type: "startFix"; token: string }
+) & { source: Source };
 export type PullData = {
+  headRepositoryId?: string;
   mine?: boolean;
   authorDetails?: AuthorDetails;
   key: PullKey;
@@ -113,6 +138,8 @@ export type PullData = {
   checks: { name: string; status: string }[];
 };
 export type Launch = {
+  fixComparison?: { from: string; published: boolean; threads: string[] };
+  linkedFix?: string;
   publication?: PublicationState;
   pendingReply?: ReplyAttempt;
   source: Source;
@@ -185,6 +212,7 @@ export type WorkRequest = (
   | { type: "stopWork" }
 ) & { source: Source };
 export type Request =
+  | FixRequest
   | AuthorRequest
   | { type: "resolvePull"; url: string }
   | PublishRequest
@@ -197,6 +225,8 @@ export type Request =
   | { type: "enable"; source: Source; token: string }
   | { type: "cancel"; source: Source };
 export type Response = {
+  fix?: FixPreview;
+  taskId?: string;
   resolvedKey?: PullKey;
   suggestion?: string;
   replyPreview?: ReplyPreview;

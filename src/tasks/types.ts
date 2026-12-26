@@ -100,6 +100,7 @@ export type Task = {
   revision?: Revision;
   reviewedSnapshot?: Revision;
   review?: import("../review/types").ReviewState;
+  fix?: import("../delivery/types").PullFix;
   delivery?: import("../delivery/types").Delivery;
   local?: boolean;
   parentId?: string;
