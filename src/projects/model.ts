@@ -203,18 +203,27 @@ export function setupCommands(t: Target, windows: boolean) {
       "npm ci --offline --ignore-scripts --no-audit --no-fund --no-update-notifier --cache .cache",
     ],
     pnpm: [
-      "pnpm install --offline --frozen-lockfile --ignore-scripts --ignore-pnpmfile --store-dir .offline-store",
+      "pnpm install --offline --frozen-lockfile --ignore-scripts --ignore-pnpmfile --store-dir .offline-store" +
+        (windows ? " --node-linker=hoisted --package-import-method=copy" : ""),
     ],
     go: ["go list -mod=vendor -deps ./..."],
     cargo: ["cargo fetch --frozen"],
     pip: [
-      python + " -I -m venv .venv",
+      ...(windows
+        ? [
+            "python -I -m venv --without-pip .venv",
+            "python -I -m ensurepip --upgrade --default-pip",
+          ]
+        : [python + " -I -m venv .venv"]),
       "python -I -m pip install --disable-pip-version-check --no-index --only-binary=:all: --require-hashes --find-links=wheels -r requirements.txt",
     ],
     uv: [
       "uv export --offline --frozen --no-emit-project --no-header --no-annotate -o .locked.txt",
-      "uv venv --offline --no-python-downloads .venv",
-      "uv pip install --offline --no-index --no-build --no-python-downloads --require-hashes --find-links=wheels -r .locked.txt",
+      "uv venv --offline --no-python-downloads " +
+        (windows ? "--python .cs-tools\\python.exe " : "") +
+        ".venv",
+      "uv pip install --offline --no-index --no-build --no-python-downloads --require-hashes --find-links=wheels -r .locked.txt" +
+        (windows ? " --python .venv\\Scripts\\python.exe" : ""),
     ],
   }[t.manager];
 }

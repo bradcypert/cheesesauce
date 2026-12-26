@@ -21,7 +21,26 @@ typedef struct {
     PACL original;
     PSECURITY_DESCRIPTOR descriptor;
     BOOL applied;
+    SE_OBJECT_TYPE type;
 } Grant;
+
+static DWORD apply(Grant *item, PSID sid, SE_OBJECT_TYPE type, EXPLICIT_ACCESS_W rule) {
+    item->type = type;
+    DWORD err = GetSecurityInfo(item->file, type, DACL_SECURITY_INFORMATION,
+        NULL, NULL, &item->original, NULL, &item->descriptor);
+    if (err) return err;
+    if (!item->original) return ERROR_INVALID_ACL;
+    rule.Trustee.TrusteeForm = TRUSTEE_IS_SID;
+    rule.Trustee.ptstrName = (LPWSTR)sid;
+    PACL acl = NULL;
+    err = SetEntriesInAclW(1, &rule, item->original, &acl);
+    if (err) return err;
+    err = SetSecurityInfo(item->file, item->type, DACL_SECURITY_INFORMATION,
+        NULL, NULL, acl, NULL);
+    LocalFree(acl);
+    item->applied = !err;
+    return err;
+}
 
 // Hold the original object open through cleanup. Never follow a link in place
 // of the checkout, scratch directory or worktree metadata.
@@ -44,10 +63,6 @@ static DWORD grant(Grant *item, WCHAR *path, PSID sid, BOOL metadata) {
         (!!(info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == metadata) ||
         (metadata && info.nNumberOfLinks != 1)) return ERROR_INVALID_DATA;
 
-    DWORD err = GetSecurityInfo(item->file, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION,
-        NULL, NULL, &item->original, NULL, &item->descriptor);
-    if (err) return err;
-    if (!item->original) return ERROR_INVALID_ACL;
     EXPLICIT_ACCESS_W rule = {0};
     rule.grfAccessMode = metadata ? DENY_ACCESS : GRANT_ACCESS;
     rule.grfAccessPermissions = FILE_WRITE_DATA | FILE_APPEND_DATA | FILE_WRITE_EA | FILE_WRITE_ATTRIBUTES | DELETE;
@@ -55,21 +70,27 @@ static DWORD grant(Grant *item, WCHAR *path, PSID sid, BOOL metadata) {
         rule.grfInheritance = SUB_CONTAINERS_AND_OBJECTS_INHERIT;
         rule.grfAccessPermissions |= FILE_GENERIC_READ | FILE_GENERIC_EXECUTE;
     }
-    rule.Trustee.TrusteeForm = TRUSTEE_IS_SID;
-    rule.Trustee.ptstrName = (LPWSTR)sid;
-    PACL acl = NULL;
-    err = SetEntriesInAclW(1, &rule, item->original, &acl);
-    if (err) return err;
-    err = SetSecurityInfo(item->file, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION,
-        NULL, NULL, acl, NULL);
-    LocalFree(acl);
-    item->applied = !err;
-    return err;
+    return apply(item, sid, SE_FILE_OBJECT, rule);
 }
+
+#ifdef TEST_SERVER_NULL
+// The ephemeral Windows Server runner denies AppContainers even the NUL
+// device. Go and Cargo need it for child stdio. Scope the exception to the
+// fresh test SID and revoke it when the process tree exits. Never shipped.
+static DWORD grantNull(Grant *item, PSID sid) {
+    item->file = CreateFileW(L"\\\\.\\NUL", READ_CONTROL | WRITE_DAC,
+        FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
+    if (item->file == INVALID_HANDLE_VALUE) return GetLastError();
+    EXPLICIT_ACCESS_W rule = {0};
+    rule.grfAccessMode = GRANT_ACCESS;
+    rule.grfAccessPermissions = FILE_GENERIC_READ | FILE_GENERIC_WRITE;
+    return apply(item, sid, SE_KERNEL_OBJECT, rule);
+}
+#endif
 
 static DWORD restore(Grant *item) {
     DWORD err = 0;
-    if (item->applied) err = SetSecurityInfo(item->file, SE_FILE_OBJECT,
+    if (item->applied) err = SetSecurityInfo(item->file, item->type,
         DACL_SECURITY_INFORMATION, NULL, NULL, item->original, NULL);
     if (item->descriptor) LocalFree(item->descriptor);
     if (item->file && item->file != INVALID_HANDLE_VALUE) CloseHandle(item->file);
@@ -81,6 +102,9 @@ int wmain(int argc, wchar_t **argv) {
     WCHAR *name = argv[1], *cwd = argv[2], *metadata = argv[3],
           *scratch = argv[4], *shell = argv[5], *command = argv[6];
     Grant work = {0}, temp = {0}, git = {0};
+#ifdef TEST_SERVER_NULL
+    Grant devNull = {0};
+#endif
     SECURITY_CAPABILITIES caps = {0}; // In particular, no internet or LAN.
     STARTUPINFOEXW si = {0};
     PROCESS_INFORMATION proc = {0};
@@ -94,6 +118,9 @@ int wmain(int argc, wchar_t **argv) {
     // A SID alone has no profile store on a clean Windows host.
     REQUIRE(GetFileAttributesW(shell) != INVALID_FILE_ATTRIBUTES);
     CHECK(CreateAppContainerProfile(name, name, L"Cheesesauce project check", NULL, 0, &caps.AppContainerSid));
+#ifdef TEST_SERVER_NULL
+    CHECK(grantNull(&devNull, caps.AppContainerSid));
+#endif
     CHECK(grant(&git, metadata, caps.AppContainerSid, TRUE));
     CHECK(grant(&work, cwd, caps.AppContainerSid, FALSE));
     CHECK(grant(&temp, scratch, caps.AppContainerSid, FALSE));
@@ -126,6 +153,13 @@ cleanup:
     if (proc.hProcess) CloseHandle(proc.hProcess);
     if (initialized) DeleteProcThreadAttributeList(si.lpAttributeList);
     if (si.lpAttributeList) HeapFree(GetProcessHeap(), 0, si.lpAttributeList);
+#ifdef TEST_SERVER_NULL
+    DWORD nullError = restore(&devNull);
+    if (nullError) {
+        fprintf(stderr, "AppContainer: NUL cleanup failed (%lu)\n", nullError);
+        result = FAILED_SETUP;
+    }
+#endif
     if (caps.AppContainerSid) {
         FreeSid(caps.AppContainerSid);
         HRESULT removed = DeleteAppContainerProfile(name);

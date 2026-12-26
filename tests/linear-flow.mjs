@@ -526,11 +526,15 @@ export async function testLinear(app, win) {
   await win.getByText("v2", { exact: true }).waitFor({ timeout: 15000 });
   await click("Review & run");
   await click("Approve & implement");
+  // Both offline installs must finish before the review replaces the hidden attempt diff.
   await win
-    .getByText(/\+  return saved/)
+    .locator(".r-title")
+    .getByText("2/2 passed")
+    .waitFor({ timeout: 120000 });
+  await win
+    .getByText(/^\+  return saved/)
     .first()
-    .waitFor({ timeout: 20000 });
-  await win.getByText("2/2 passed").waitFor({ timeout: 60000 });
+    .waitFor();
   await click("Back to issues");
   await win.getByLabel("Quick issue").click();
   await dialog.getByRole("button", { name: "Ask agent", exact: true }).click();

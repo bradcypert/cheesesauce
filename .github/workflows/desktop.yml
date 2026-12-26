@@ -27,7 +27,12 @@ jobs:
       - if: runner.os == 'Windows'
         uses: ilammy/msvc-dev-cmd@v1
       - run: npm ci
-      - run: node scripts/windows-check.mjs
+      - if: runner.os == 'Windows'
+        name: Build the project test helper for Windows Server
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force release/native
+          clang -O2 -DTEST_SERVER_NULL native/windows-check.c -o release/native/windows-check.exe -luserenv -ladvapi32
       - run: npm install --global --ignore-scripts pnpm@10.29.3
       - run: python -m pip install uv==0.11.11
       - name: Add installed tool launchers to the runner PATH

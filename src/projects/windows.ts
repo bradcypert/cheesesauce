@@ -90,9 +90,21 @@ export async function stageWindows(
       .find((d) => existsSync(path.join(d, "bin", "pnpm.cjs")));
     if (entry) {
       await copy(entry, path.join(bin, "pnpm"));
+      // Node's JS realpath walks the drive root, which the AppContainer
+      // cannot list. Use the native implementation in the pnpm process only.
+      await writeFile(
+        path.join(bin, "canonical.cjs"),
+        `
+const fs = require("node:fs");
+for (const key of ["realpath", "realpathSync"]) {
+  const native = fs[key].native;
+  fs[key] = Object.assign((...args) => native(...args), {native});
+}
+`,
+      );
       await writeFile(
         path.join(bin, "pnpm.cmd"),
-        '@node "%~dp0pnpm\\bin\\pnpm.cjs" %*\r\n',
+        '@node --require "%~dp0canonical.cjs" "%~dp0pnpm\\bin\\pnpm.cjs" %*\r\n',
       );
     } else {
       const pnpm = find("pnpm.exe");
