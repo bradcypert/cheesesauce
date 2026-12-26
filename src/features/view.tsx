@@ -1,5 +1,7 @@
+import { SharePanel, useSharing } from "./share-view";
+import type { Summary } from "./share-model";
 import type { Item } from "../workspace/model";
-import { useState, useLayoutEffect } from "react";
+import { useState, useLayoutEffect, useEffect } from "react";
 import {
   GitFork,
   ArrowRight,
@@ -53,6 +55,7 @@ type Props = {
   book: Memory;
   open: (id: string) => void;
   capacity: boolean;
+  homeVisible: boolean;
   owner: Omit<Owner, "model">;
 };
 const repo = (f: Feature) => f.root.split(/[\\/]/).at(-1)!;
@@ -97,13 +100,16 @@ export function useFeatures(props: Props) {
   const { book, owner, tasks } = props;
   const [records, set] = useState<Feature[]>([]),
     [view, show] = useState(""),
+    [review, reviewOnOpen] = useState(false),
     [drafts, write] = useState<Draft[]>([]),
     [error, warn] = useState("");
   const draft = drafts.find((d) => view === "edit:" + d.id);
   const features = records.filter(
     (f) => f.account === owner.account && f.provider === owner.provider,
   );
-  function visit(id: string) {
+  const sharing = useSharing(features, props.homeVisible, view, tasks);
+  function visit(id: string, review = false) {
+    reviewOnOpen(review);
     show(id);
     book.put("features:view", id);
   }
@@ -227,6 +233,7 @@ export function useFeatures(props: Props) {
   const items: Item[] = features.map((f) => {
     const rows = progress(f, tasks),
       next = nextRow(rows);
+    const tracker = sharing.state.get(f.id);
     const target = f.mode === "one" ? combinedFor(f, tasks) : next.branch;
     const focus = rows.every((r) => r.ok) ? target : next.task;
     const done =
@@ -247,15 +254,21 @@ export function useFeatures(props: Props) {
       title: f.title,
       project: repo(f),
       projectId: JSON.stringify(["local", f.account, f.root]),
-      reason: "Feature · " + summary(f, tasks),
-      action: "Open feature",
-      group: done
-        ? "Recent"
-        : running
-          ? "Running"
-          : queued
-            ? "Queued"
-            : "Needs you",
+      reason: tracker?.attention
+        ? tracker.offline
+          ? "Feature · Tracker unavailable"
+          : "Feature · Review tracker changes"
+        : "Feature · " + summary(f, tasks),
+      action: tracker?.attention ? "Review changes" : "Open feature",
+      group: tracker?.attention
+        ? "Needs you"
+        : done
+          ? "Recent"
+          : running
+            ? "Running"
+            : queued
+              ? "Queued"
+              : "Needs you",
       priority: focus?.queue?.order ?? 2,
       icon: running ? "run" : "plan",
       updated: Math.max(
@@ -289,7 +302,7 @@ export function useFeatures(props: Props) {
   function openFeature(id: string) {
     const f = features.find((f) => f.id === id);
     if (f) book.put("feature:step:" + id, nextRow(progress(f, tasks)).s.key);
-    visit(id);
+    visit(id, sharing.state.get(id)?.attention);
   }
   return {
     begin,
@@ -323,7 +336,11 @@ export function useFeatures(props: Props) {
         {...props}
         f={feature}
         close={close}
-        edit={() =>
+        review={review}
+        tracker={sharing.state.get(feature.id)}
+        update={(s) => sharing.change(feature.id, s)}
+        hasDraft={drafts.some((d) => d.id === feature.id)}
+        edit={(plan) =>
           begin(
             drafts.find((x) => x.id === feature.id) ?? {
               id: feature.id,
@@ -334,7 +351,7 @@ export function useFeatures(props: Props) {
               name: repo(feature),
               message: feature.source.message,
               version: "",
-              plan: {
+              plan: plan ?? {
                 title: feature.title,
                 outcome: feature.outcome,
                 steps: feature.steps,
@@ -379,9 +396,25 @@ function Workspace({
   open,
   close,
   edit,
+  tracker,
+  review,
+  update,
+  hasDraft,
   book,
   capacity,
-}: Props & { f: Feature; close: () => void; edit: () => void }) {
+}: Props & {
+  f: Feature;
+  close: () => void;
+  edit: (plan?: Breakdown) => void;
+  tracker?: Summary;
+  review: boolean;
+  update: (s: Summary) => void;
+  hasDraft: boolean;
+}) {
+  const [sharing, share] = useState(false);
+  useEffect(() => {
+    if (review) share(true);
+  }, [review]);
   const rows = progress(f, tasks),
     next = nextRow(rows),
     saved = "feature:step:" + f.id;
@@ -513,12 +546,31 @@ function Workspace({
   ];
   return (
     <Modal title="Feature workspace" close={busy ? undefined : close}>
+      {sharing && (
+        <SharePanel
+          f={f}
+          tasks={tasks}
+          update={update}
+          hasDraft={hasDraft}
+          adopt={edit}
+          close={() => share(false)}
+        />
+      )}
       <div className="ft">
         <section className="ft-summary">
           <div className="i-line">
             <h2>{f.title}</h2>
             <div className="spacer" />
-            <button onClick={edit}>
+            <button className="ft-share" onClick={() => share(true)}>
+              {tracker?.attention
+                ? "Review changes"
+                : tracker?.shared
+                  ? "Shared plan"
+                  : tracker
+                    ? "Resume sharing"
+                    : "Share plan"}
+            </button>
+            <button onClick={() => edit()}>
               <Pencil />
               Edit feature
             </button>

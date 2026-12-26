@@ -426,3 +426,62 @@ test("discussion drafts verify Linear team access, stay local and reopen without
     ),
   );
 });
+
+test("Linear sharing verifies workflow states and keeps parent and blocker directions distinct", async () => {
+  const { tracker, connect, replies, calls } = fixture();
+  const { project } = await connect(),
+    child = await tracker.get(project, row.identifier),
+    other = { ...child, id: "other" };
+  const source = {
+    ...row,
+    parent: null,
+    relations: conn([]),
+    inverseRelations: conn([]),
+  };
+  replies[operations.relations] = { issue: source };
+  replies[operations.block] = { result: { success: true } };
+  await tracker.relate(project, child, "parent", other);
+  assert.deepEqual(calls.at(-1)?.variables, {
+    id: child.id,
+    input: { parentId: other.id },
+  });
+  await tracker.relate(project, child, "blocked", other);
+  assert.deepEqual(calls.at(-1)?.variables, {
+    input: { type: "blocks", issueId: other.id, relatedIssueId: child.id },
+  });
+  replies[operations.relations] = {
+    issue: {
+      ...source,
+      parent: { id: "existing" },
+      inverseRelations: conn([{ type: "blocks", issue: other }]),
+    },
+  };
+  await assert.rejects(
+    tracker.relate(project, child, "parent", other),
+    Rejected,
+  );
+  assert.equal(
+    await tracker.relation(project, child, "blocked", other),
+    "present",
+  );
+  replies[operations.states] = {
+    team: {
+      states: conn([
+        { id: "x", name: "Canceled", type: "canceled", position: 1 },
+        { id: "y", name: "Doing", type: "started", position: 2 },
+      ]),
+    },
+  };
+  const flows = await tracker.workflows(project);
+  assert.deepEqual(flows, [{ id: "y", name: "Doing", kind: "started" }]);
+  const result = await tracker.publish(
+    project,
+    { kind: "update", fields: {}, before: child },
+    flows[0],
+  );
+  assert.equal(result.identity?.id, child.id);
+  assert.deepEqual(calls.at(-1)?.variables, {
+    id: child.id,
+    input: { stateId: "y" },
+  });
+});

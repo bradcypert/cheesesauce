@@ -34,6 +34,11 @@ const api: Bridge = {
       };
     },
   },
+  sharing: (id, request) =>
+    ipcRenderer.invoke("sharing", id, request).then((result) => {
+      if (result.error) throw Error(result.error);
+      return result.value;
+    }),
   issues: (name, args, scope) =>
     ipcRenderer.invoke("issues", name, args, scope).then((result) => {
       if (result.error) throw Error(result.error);

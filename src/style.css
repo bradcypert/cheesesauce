@@ -8,6 +8,7 @@
 @import "./explore/style.css";
 @import "./combine/style.css";
 @import "./features/style.css";
+@import "./features/share.css";
 @font-face {
   font-family: DM;
   src: url("@fontsource-variable/dm-sans/files/dm-sans-latin-wght-normal.woff2");

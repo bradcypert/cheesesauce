@@ -6,7 +6,15 @@ import {
 import type { Incoming } from "../workspace/model";
 import type { Identity } from "./types";
 import { operations as op } from "./linear-queries";
-import { RateLimited, readRows, Rejected, type Tracker } from "./tracker";
+import {
+  RateLimited,
+  readRows,
+  Rejected,
+  type Tracker,
+  type Workflow,
+  type Relationship,
+  type RelationState,
+} from "./tracker";
 import type { Change, Issue, Page, Project, Query, TrackerInfo } from "./types";
 
 type Secret = {
@@ -27,7 +35,7 @@ type Team = {
 };
 type Person = { displayName: string };
 type Named = { id: string; name: string; isGroup?: boolean };
-type State = { id: string; type: string; position: number };
+type State = { id: string; name: string; type: string; position: number };
 type Row = {
   id: string;
   identifier: string;
@@ -96,6 +104,7 @@ function issue(p: Project, r: Row): Issue {
     assignees: r.assignee ? [r.assignee.displayName] : [],
     state: closed.includes(r.state.type) ? "closed" : "open",
     statusName: r.state.name,
+    statusType: r.state.type,
     updated: r.updatedAt,
     version: r.updatedAt,
     comments: r.comments.nodes.length,
@@ -419,7 +428,86 @@ export class Linear implements Tracker {
       );
     return target.id;
   }
-  async publish(p: Project, { kind, fields, before }: Change) {
+  relationships: Relationship[] = ["parent", "blocked"];
+  async relation(
+    p: Project,
+    source: Issue,
+    kind: Relationship,
+    target: Issue,
+  ): Promise<RelationState> {
+    type Ref = { id: string };
+    const { issue } = await this.request<{
+      issue: {
+        id: string;
+        team: Ref;
+        parent?: Ref;
+        relations: Connection<{ type: string; relatedIssue: Ref }>;
+        inverseRelations: Connection<{ type: string; issue: Ref }>;
+      };
+    }>(op.relations, { id: source.id });
+    checkTeam(p, issue);
+    if (issue.id !== source.id)
+      throw new Rejected("Refresh this Linear issue.");
+    if (kind === "parent")
+      return !issue.parent
+        ? "available"
+        : issue.parent.id === target.id
+          ? "present"
+          : "occupied";
+    // Linear may replace a conflicting relation between the same two issues.
+    const incoming = issue.inverseRelations.nodes.find(
+      (r) => r.issue.id === target.id,
+    );
+    if (incoming?.type === "blocks") return "present";
+    if (
+      incoming ||
+      issue.relations.nodes.some((r) => r.relatedIssue.id === target.id) ||
+      issue.relations.pageInfo.hasNextPage ||
+      issue.inverseRelations.pageInfo.hasNextPage
+    )
+      return "occupied";
+    return "available";
+  }
+  async relate(p: Project, source: Issue, kind: Relationship, target: Issue) {
+    if ((await this.relation(p, source, kind, target)) !== "available")
+      throw new Rejected("Check the existing Linear relationship.");
+    const parent = kind === "parent";
+    const { result } = await this.request<{
+      result: { success: boolean; issue?: { id: string } };
+    }>(
+      parent ? op.update : op.block,
+      parent
+        ? { id: source.id, input: { parentId: target.id } }
+        : {
+            input: {
+              type: "blocks",
+              issueId: target.id,
+              relatedIssueId: source.id,
+            },
+          },
+    );
+    if (result?.success === false)
+      throw new Rejected("Linear rejected this relationship.");
+    if (!result?.success || (parent && result.issue?.id !== source.id))
+      throw Error("Linear did not confirm this relationship.");
+  }
+  async workflows(p: Project): Promise<Workflow[]> {
+    const { team } = await this.request<{
+      team: { states: { nodes: State[] } };
+    }>(op.states, { id: p.id });
+    return team.states.nodes
+      .sort((a, b) => a.position - b.position)
+      .flatMap((s) =>
+        s.type === "started" || s.type === "completed"
+          ? [{ id: s.id, name: s.name, kind: s.type }]
+          : [],
+      );
+  }
+  async publish(
+    p: Project,
+    { kind, fields, before }: Change,
+    workflow?: Workflow,
+  ) {
     const input: Record<string, unknown> = {};
     try {
       if (kind === "comment") {
@@ -442,7 +530,9 @@ export class Linear implements Tracker {
             : [];
           input.labelIds = fields.labels.map((name) => resolve(labels, name));
         }
-        if (fields.state) input.stateId = await this.state(p, fields.state);
+        if (workflow) input.stateId = workflow.id;
+        else if (fields.state)
+          input.stateId = await this.state(p, fields.state);
       }
     } catch (e) {
       if (e instanceof Rejected) throw e;
@@ -452,7 +542,7 @@ export class Linear implements Tracker {
     }
     type Result = {
       success: boolean;
-      issue?: { identifier: string; url: string };
+      issue?: { id?: string; identifier: string; url: string };
       comment?: { url: string };
     };
     const { result } = await this.request<{ result: Result }>(op[kind], {
@@ -467,6 +557,12 @@ export class Linear implements Tracker {
     const display = result?.issue?.identifier ?? before?.display;
     if (!result?.success || !url || !display || !this.validUrl(url))
       throw Error("Linear did not confirm this change.");
-    return { display, url };
+    return {
+      display,
+      url,
+      identity: result.issue?.id
+        ? { id: result.issue.id, key: result.issue.identifier }
+        : undefined,
+    };
   }
 }

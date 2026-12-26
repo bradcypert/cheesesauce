@@ -62,6 +62,15 @@ export async function mockGitHub(app) {
     ];
     const files = ["src/palette.ts", "src/commands.ts", "src/palette.test.ts"];
     globalThis.writes = [];
+    globalThis.checkSharedTask = () => {
+      const issue = issues.find((i) => i.number === 87);
+      issue.body =
+        issue.body.replace(
+          "- [ ] Shared CSV writer",
+          "- [x] Shared CSV writer",
+        ) + "\nTeam note";
+      issue.updated_at = new Date().toISOString();
+    };
     globalThis.reviewSearches = 0;
     cp.execFile = (bin, args, opts, callback) => {
       if (!/(^|[\\/])gh(\.exe)?$/.test(bin))

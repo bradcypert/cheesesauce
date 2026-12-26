@@ -13,6 +13,7 @@ import { Reading } from "./reading/service";
 import { GitHubReviews } from "./reading/github";
 import { Discovery } from "./workspace/discovery";
 import { GitHubHost } from "./delivery/github";
+import { Sharing } from "./features/sharing";
 import { Tasks } from "./tasks/service";
 import { IsolatedChecks } from "./tasks/checks";
 import { Linear } from "./issues/linear";
@@ -103,6 +104,7 @@ async function start() {
     issues,
     secret,
     tasks: taskStore,
+    sharing: shareStore,
   } = storage(dir);
   const vault = openVault("codex", initial(), (data) => ({
     ...data,
@@ -257,6 +259,22 @@ async function start() {
   ipcMain.handle("phone", (e, a) => {
     trust(e);
     return phone!.handle(a);
+  });
+  const sharing = new Sharing(
+    (id) => tasks.features.get(id),
+    () => tasks.list(),
+    shareStore,
+    trackers,
+    agents,
+    (url) => shell.openExternal(url),
+  );
+  ipcMain.handle("sharing", async (e, id, request) => {
+    trust(e);
+    try {
+      return { value: await sharing.handle(id, request) };
+    } catch (error) {
+      return { error: describe(error) };
+    }
   });
   ipcMain.handle("issues", async (e, name, args, scope) => {
     trust(e);

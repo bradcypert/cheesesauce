@@ -10,6 +10,13 @@ import type {
   TrackerInfo,
 } from "./types";
 
+export type Relationship = "parent" | "blocked";
+export type Workflow = {
+  id: string;
+  name: string;
+  kind: "started" | "completed";
+};
+export type RelationState = "present" | "available" | "occupied";
 // A project is a repository on GitHub and can be a team or project on other trackers.
 // IDs are stable, keys and cursors are opaque provider values.
 export interface Tracker {
@@ -26,10 +33,30 @@ export interface Tracker {
     cursor?: string,
   ): Promise<Page<Comment>>;
   catalog(project: Project): Promise<Catalog>;
+  workflows?(project: Project): Promise<Workflow[]>;
+  relationships?: Relationship[];
+  relation?(
+    project: Project,
+    issue: Issue,
+    kind: Relationship,
+    target: Issue,
+  ): Promise<RelationState>;
+  relate?(
+    project: Project,
+    issue: Issue,
+    kind: Relationship,
+    target: Issue,
+  ): Promise<void>;
   publish(
     project: Project,
     change: Change,
-  ): Promise<{ url: string; display: string; warning?: string }>;
+    workflow?: Workflow,
+  ): Promise<{
+    url: string;
+    display: string;
+    warning?: string;
+    identity?: { id: string; key: string };
+  }>;
   validUrl(url: string): boolean;
 }
 // A definitive rejection can be retried. Transport errors after dispatch need reconciliation.

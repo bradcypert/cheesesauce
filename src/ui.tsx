@@ -142,6 +142,7 @@ function App() {
   const ws = useWorkspace(owner, home && !pull, state, tasks.list);
   const { book } = ws;
   const features = useFeatures({
+    homeVisible: home && !pull && !task,
     book,
     tasks: tasks.list,
     act: tasks.act,

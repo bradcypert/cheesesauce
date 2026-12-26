@@ -5,7 +5,7 @@ const fields = `
   creator { displayName } assignee { displayName } state { type name }
   labels(first: 100) { nodes { name } pageInfo { hasNextPage } }
   comments(first: 1) { nodes { id } pageInfo { hasNextPage } }`;
-const result = "success issue { identifier url }";
+const result = "success issue { id identifier url }";
 export const operations = {
   assigned: `query Assigned($after: String) {
     issues(first: 50, after: $after, orderBy: updatedAt, filter: {assignee: {isMe: {eq: true}}, state: {type: {nin: ["completed","canceled","duplicate"]}}}) {
@@ -41,8 +41,17 @@ export const operations = {
   members: `query Members($id: String!, $after: String) {
     team(id: $id) { rows: members(first: 100, after: $after) { nodes { id name: displayName } ${page} } }
   }`,
+  relations: `query Relationships($id: String!) {
+    issue(id: $id) { id team { id } parent { id }
+      relations(first: 100) { nodes { type relatedIssue { id } } pageInfo { hasNextPage } }
+      inverseRelations(first: 100) { nodes { type issue { id } } pageInfo { hasNextPage } }
+    }
+  }`,
+  block: `mutation Block($input: IssueRelationCreateInput!) {
+    result: issueRelationCreate(input: $input) { success }
+  }`,
   states: `query States($id: String!) {
-    team(id: $id) { defaultIssueState { id type } states(first: 250) { nodes { id type position } } }
+    team(id: $id) { defaultIssueState { id type } states(first: 250) { nodes { id name type position } } }
   }`,
   create: `mutation Create($input: IssueCreateInput!) { result: issueCreate(input: $input) { ${result} } }`,
   update: `mutation Update($id: String!, $input: IssueUpdateInput!) { result: issueUpdate(id: $id, input: $input) { ${result} } }`,

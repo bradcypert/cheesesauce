@@ -69,6 +69,27 @@ export async function testExplore(app, win, requests) {
   await button("Save feature").click();
   await button("Plan task").waitFor();
   await win.screenshot({ path: "release/feature-workspace.png", scale: "css" });
+  const writes = () => app.evaluate(() => globalThis.writes.length);
+  const beforeSharing = await writes();
+  await button("Share plan").click();
+  await button("Choose destination").click();
+  await button("northstar/orbit").click();
+  await button("Linked issues").click();
+  await win.getByText(/Relationships · review after/).waitFor();
+  await button("Checklist").click();
+  await win.screenshot({ path: "release/feature-share.png", scale: "css" });
+  await win.locator(".sh-row summary").first().click();
+  await button("Reuse an issue").click();
+  await win.getByLabel("Issue key or title").fill("#87");
+  await button("Search").click();
+  await button(/#87 · Revised title/).click();
+  await button("Review actions").click();
+  await button("Approve 1 action").waitFor();
+  assert.equal(await writes(), beforeSharing);
+  await button("Approve 1 action").click();
+  await button(/#87 · open/).waitFor({ timeout: 5000 });
+  assert.equal(await writes(), beforeSharing + 1);
+  await button("Done").click();
   await win
     .locator(".ft-split aside button")
     .filter({ hasText: "CLI export" })
@@ -77,11 +98,19 @@ export async function testExplore(app, win, requests) {
   assert.equal(await button("Plan task").count(), 0);
   await button("Close panel").click();
   assert.equal(requests.length, featureCount);
+  await app.evaluate(() => globalThis.checkSharedTask());
   await button("Home").click();
   await win
     .locator(".w-item")
     .filter({ hasText: "Export counter reports" })
+    .filter({ hasText: "Review tracker changes" })
     .click();
+  await win.getByText(/Checked on the tracker/).waitFor();
+  await win.screenshot({ path: "release/feature-sync.png", scale: "css" });
+  await button("Keep difference").click();
+  await win.getByText("No updates pending").waitFor();
+  await button("Done").click();
+  assert.equal(await writes(), beforeSharing + 1);
   await button("Plan task").click();
   await button("Draft plan").waitFor();
   assert.equal(requests.length, featureCount);
@@ -100,7 +129,6 @@ export async function testExplore(app, win, requests) {
   await button("Choose repository").click();
   await win.getByText("northstar/orbit", { exact: true }).last().click();
   const count = requests.length;
-  const writes = () => app.evaluate(() => globalThis.writes.length);
   const baseline = await writes();
   await win.screenshot({ path: "release/work-preview.png", scale: "css" });
   await button("Save selected (2)").click();

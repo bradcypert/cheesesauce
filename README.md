@@ -30,6 +30,19 @@ The picker previews up to 100 changed files totaling 2 MB. Selected edits must f
 
 A feature spans 2–12 tasks from one checkout, account and base commit. Selected local edits can inform the discussion but stay outside the starting code. The desktop keeps inherited trees reachable under local Git refs in `refs/cheesesauce/inputs/`. It uses new worktrees for execution and delivery. Separate PRs target the original named branch, so keep that branch up to date locally. Transfer changes made only in the combined review back to the relevant source tasks before separate delivery.
 
+### Share a feature with GitHub or Linear
+
+Open a saved feature and choose **Share plan**. Pick one repository or team, check the account and visibility, and uncheck any tasks you want to keep local. Expand a row to edit the public text or search for an existing issue. **Draft public copy** sends the feature outcome and selected task descriptions and criteria to your agent. Review the result for sensitive information. **Save for later** keeps the draft on this desktop.
+
+- **Checklist** creates one issue or appends a Tasks section to an existing one. Each row has a short reference so it can move without losing its connection. If someone renames or duplicates a row, check the match before restoring it. The final preview shows the surrounding issue description.
+- **Linked issues** creates or reuses a parent and one issue per included task. After the issues have verified URLs, choose which parent and blocking relationships to add. Plain references are the default. You can choose native links where available or keep a relationship local. Check your team's automation rules before adding native links or changing statuses.
+
+Choose **Review actions** and approve the exact preview. If a request is interrupted, check the tracker and match a created issue or verify the last update. Completed actions remain recorded. Restarting never retries a write.
+
+**Home** and the feature workspace check for changes when opened and periodically while the desktop is visible. Open **Review changes** to compare progress, inspect conflicting descriptions, or bring tracker copy into a local feature draft. Tracker changes never start a coding run or satisfy a prerequisite. **Keep difference** dismisses a suggestion. Leave a proposal unchecked to revisit it later.
+
+Use **Refresh PRs** to collect current delivery evidence. A verified merge can suggest checking a row or completing an issue. Finishing the parent requires every task, including local-only work. Select the updates you want and choose **Preview selected**. Multiple checkbox edits share a single description update. A changed issue, account or plan requires another review.
+
 ## Pick up work across projects
 
 Open **Home** with **Ctrl+Shift+H** on Windows or Linux and **Cmd+Shift+H** on macOS. Use **Ctrl/Cmd+K** to jump directly to a task, conversation, issue, saved draft or review request by project, title, issue key or PR number. Arrow keys move through matches and Enter opens the selection. The project filter on Home leaves the issue desk’s current destination alone. Opening a specific assignment or draft switches the desk to that project.
@@ -156,7 +169,7 @@ Search by words, a key such as `ENG-42`, or a Linear issue URL. The inbox displa
 | Find an issue | Press **Ctrl+Shift+I** or **⌘⇧I**. Search by words, issue key or URL in the selected repository or team. Filter by status or assignment. |
 | Work from chat | Type `/issue Add a retry button to failed uploads` or `/issues #42 Draft a reply asking for reproduction steps`. Enter opens the relevant view with your request ready to send. |
 | Triage several issues | Choose **Triage issues** to start with up to ten recently updated open issues, or check up to 30 in the inbox. Ask the agent to group duplicates, suggest labels or draft replies. |
-| Review work | Open **Drafts**, select changes and review the exact fields. Only **Publish … to GitHub** or **Publish … to Linear** sends a write. Find successful changes and locally linked issues in **Activity**. |
+| Review work | Open **Drafts**, select changes and review the exact fields. In the Issues panel, **Publish … to GitHub** or **Publish … to Linear** sends the approved changes. Find successful changes and locally linked issues in **Activity**. |
 
 You can create issues, revise titles and descriptions, change labels and assignees, comment, close and reopen. Automatic duplicate suggestions compare against loaded issues locally. Use the duplicate check to search the selected tracker using words from the title. **Link instead** records a local reference and leaves the tracker unchanged.
 

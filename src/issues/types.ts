@@ -17,6 +17,7 @@ export type Issue = Fields & {
   comments: number;
   moreComments?: boolean;
   statusName?: string;
+  statusType?: string;
 };
 export type Comment = { author: string; text: string; created: string };
 export type Project = {

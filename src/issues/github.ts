@@ -5,7 +5,13 @@ import type { Identity } from "./types";
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { RateLimited, readRows, Rejected, type Tracker } from "./tracker";
+import {
+  RateLimited,
+  readRows,
+  Rejected,
+  type Tracker,
+  type Relationship,
+} from "./tracker";
 import type { Change, Issue, Page, Project, Query, TrackerInfo } from "./types";
 
 export type Api = (
@@ -28,6 +34,7 @@ export function githubBinary() {
       : ["/opt/homebrew/bin/gh", "/usr/local/bin/gh", "/usr/bin/gh"];
   return paths.find(existsSync) ?? "gh";
 }
+class NotFound extends Rejected {}
 // No token extraction. Pass all user content as JSON on stdin, never as shell arguments.
 export const githubApi: Api = (endpoint, method = "GET", body) =>
   request(endpoint, method, body, process.env);
@@ -99,7 +106,7 @@ const request = (
             );
           if (status === "404")
             return reject(
-              new Rejected(
+              new NotFound(
                 "Repository or issue not found. Check your access and the destination.",
               ),
             );
@@ -128,6 +135,7 @@ type Repository = {
   full_name: string;
   id: number;
   private: boolean;
+  visibility?: string;
   has_issues?: boolean;
   archived?: boolean;
 };
@@ -140,6 +148,7 @@ type Raw = {
   assignees: User[];
   user: User;
   state: "open" | "closed";
+  state_reason?: string;
   html_url: string;
   updated_at: string;
   comments: number;
@@ -147,7 +156,12 @@ type Raw = {
   repository_url?: string;
 };
 function project(r: Repository): Project {
-  return { id: String(r.id), name: r.full_name, private: r.private };
+  return {
+    id: String(r.id),
+    name: r.full_name,
+    private: r.private,
+    ...(r.visibility === "internal" ? { visibility: "Internal" } : {}),
+  };
 }
 function repo(name: string) {
   if (!/^[a-z0-9][a-z0-9-]*\/[\w.-]+$/i.test(name) || /\/(\.|\.\.)$/.test(name))
@@ -179,6 +193,9 @@ function parse(r: Raw, p: Project): Issue {
     assignees: r.assignees.map((a) => a.login),
     author: r.user?.login ?? "ghost",
     state: r.state,
+    ...(r.state === "closed" && r.state_reason === "not_planned"
+      ? { statusType: "canceled", statusName: "Closed as not planned" }
+      : {}),
     updated: r.updated_at,
     version: r.updated_at,
     comments: r.comments,
@@ -490,6 +507,47 @@ export class GitHub implements Tracker {
       assignees: (people as User[]).map((x) => x.login),
     };
   }
+  relationships: Relationship[] = ["parent", "blocked"];
+  async workflows() {
+    return [{ id: "closed", kind: "completed" as const, name: "Closed" }];
+  }
+  async relation(p: Project, source: Issue, kind: Relationship, target: Issue) {
+    const path = repo(p.name) + "/issues/" + number(source.key);
+    if (kind === "parent") {
+      try {
+        const existing = (await this.api(path + "/parent")) as Raw;
+        return String(existing.id) === target.id
+          ? ("present" as const)
+          : ("occupied" as const);
+      } catch (e) {
+        if (!(e instanceof NotFound)) throw e;
+      }
+    } else {
+      const rows = (await this.api(
+        path + "/dependencies/blocked_by?per_page=100",
+      )) as Raw[];
+      if (rows.some((row) => String(row.id) === target.id))
+        return "present" as const;
+      if (rows.length >= 100)
+        throw new Rejected("Check this dependency in GitHub.");
+    }
+    return "available" as const;
+  }
+  async relate(p: Project, source: Issue, kind: Relationship, target: Issue) {
+    const parent = kind === "parent",
+      issue = parent ? target : source;
+    const id = Number(number(parent ? source.id : target.id));
+    if (!Number.isSafeInteger(id))
+      throw new Rejected("Invalid GitHub issue identity.");
+    await this.api(
+      repo(p.name) +
+        "/issues/" +
+        number(issue.key) +
+        (parent ? "/sub_issues" : "/dependencies/blocked_by"),
+      "POST",
+      parent ? { sub_issue_id: id, replace_parent: false } : { issue_id: id },
+    );
+  }
   async publish(p: Project, c: Change) {
     const path =
       repo(p.name) +
@@ -528,6 +586,7 @@ export class GitHub implements Tracker {
           JSON.stringify([...result[k]].sort()),
     );
     return {
+      identity: { id: result.id, key: result.key },
       display: result.display,
       url: result.url,
       warning: missing.length

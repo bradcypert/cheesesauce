@@ -1,0 +1,264 @@
+.i-dialog:has(> .sh) {
+  margin: auto;
+  width: min(954px, 96vw);
+  height: min(785px, 93vh);
+  border: 1px solid #454652;
+  border-radius: 14px;
+}
+.sh {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+}
+.sh-top,
+.sh-foot {
+  padding: 15px 24px;
+  flex: none;
+}
+.sh h2 {
+  font-size: 20px;
+  font-weight: 640;
+  letter-spacing: -0.4px;
+  line-height: 1.3;
+}
+.sh h3 {
+  font-size: 15px;
+  margin: 18px 0 10px;
+}
+.sh-top {
+  border-bottom: 1px solid var(--edge);
+}
+.sh-foot {
+  border-top: 1px solid var(--edge);
+  background: var(--slab);
+}
+.sh-top button,
+.sh-foot button {
+  flex: none;
+}
+.sh small,
+.sh-find small {
+  display: block;
+  color: var(--soft);
+  font-size: 12px;
+  line-height: 1.55;
+  font-weight: 450;
+}
+.sh-top small {
+  margin-top: 4px;
+}
+.sh-scroll {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+}
+.sh-layout {
+  display: grid;
+  grid-template-columns: 37% 1fr;
+  min-height: 100%;
+}
+.sh-map,
+.sh-paper,
+.sh-review {
+  padding: 20px 24px;
+  min-width: 0;
+}
+.sh-map {
+  padding: 18px;
+  background: var(--rail);
+  border-right: 1px solid var(--edge);
+}
+.sh-mode {
+  border-radius: 10px;
+  padding: 3px;
+  background: #22232d;
+  gap: 2px;
+  margin-bottom: 12px;
+}
+.sh-mode button {
+  flex: 1;
+  justify-content: center;
+  padding: 8px 3px;
+}
+.sh-mode button[aria-pressed="true"] {
+  background: #403a53;
+  color: #e0d5ff;
+}
+.sh-row,
+.sh-grid,
+.sh-option,
+.sh-action {
+  padding: 15px 0;
+  border-bottom: 1px solid var(--edge);
+}
+.sh-row summary,
+.sh details summary {
+  font-size: 13px;
+  cursor: pointer;
+  color: var(--lav);
+  margin-top: 6px;
+}
+.sh-row:has(input[type="checkbox"]) details {
+  margin-left: 24px;
+}
+.sh-off strong {
+  color: var(--muted);
+  font-weight: 450;
+}
+.sh input:not([type="checkbox"]),
+.sh textarea,
+.sh select,
+.sh-find input {
+  display: block;
+  width: 100%;
+  margin: 8px 0;
+  padding: 9px 11px;
+  border-radius: 6px;
+  background: #111117;
+  border: 1px solid #3f4050;
+  resize: vertical;
+}
+.sh-paper > .i-line > b,
+.sh-labels,
+.sh-compare b {
+  font: 550 11px Jet;
+  letter-spacing: 1.1px;
+  color: var(--soft);
+}
+.sh-paper h2 {
+  margin-top: 22px;
+}
+.sh pre {
+  font: 14px/1.65 DM;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: #dddde8;
+  user-select: text;
+  margin: 10px 0;
+}
+.sh-paper > small {
+  border-top: 1px solid var(--edge);
+  margin-top: 24px;
+  padding-top: 16px;
+}
+.sh-review p,
+.sh-paper p {
+  margin: 8px 0;
+  color: #c6c6d4;
+}
+.sh-paper em,
+.sh-paper button,
+.sh-grid button,
+.issues .ft-share {
+  color: var(--lav);
+  font-style: normal;
+}
+.sh-grid {
+  display: grid;
+  grid-template-columns: 1.15fr 1fr 1fr;
+  gap: 16px;
+  align-items: center;
+  padding: 10px 0;
+}
+.sh-grid button {
+  padding: 0;
+}
+.sh-labels {
+  text-transform: uppercase;
+}
+.sh-compare {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin-top: 12px;
+}
+.sh-compare > div {
+  min-width: 0;
+  padding: 14px;
+  border-radius: 9px;
+  background: var(--rail);
+}
+.sh-compare > div:last-child {
+  background: #1c302d;
+}
+.sh-compare > div:last-child b {
+  color: var(--green);
+}
+.sh-find > button {
+  display: block;
+  width: 100%;
+  white-space: normal;
+  padding: 10px;
+}
+.sh-option label {
+  cursor: pointer;
+}
+.sh-option > label {
+  margin-top: 8px;
+}
+.sh-option details {
+  margin: 10px 0;
+}
+.sh-option details b {
+  display: block;
+  margin-top: 12px;
+}
+.sh .i-note {
+  flex: none;
+}
+@media (max-width: 870px) {
+  .sh-layout {
+    grid-template-columns: 42% 1fr;
+  }
+  .sh-map,
+  .sh-paper {
+    padding: 14px;
+  }
+  .sh-foot,
+  .sh-top {
+    padding: 12px 15px;
+  }
+}
+.sh-paper .sh-body {
+  white-space: pre-wrap;
+  font-size: 15px;
+  line-height: 1.6;
+  margin: 12px 0 28px;
+}
+.sh-check {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 9px 0;
+  color: #dedee8;
+  border-top: 1px solid var(--edge);
+}
+.sh-check span {
+  display: block;
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  border: 1.5px solid #9494ab;
+  flex: none;
+  align-self: center;
+}
+.sh-check em {
+  margin-left: auto;
+}
+.sh-paper details {
+  margin-top: 15px;
+}
+.sh-compare pre span {
+  display: block;
+}
+.sh-compare .sh-changed {
+  background: #ea727225;
+  color: #ffcaca;
+}
+.sh-compare > div:last-child .sh-changed {
+  background: #4cd8a01c;
+  color: #a4ffcf;
+}

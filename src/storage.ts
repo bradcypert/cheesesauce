@@ -125,6 +125,15 @@ export function storage(dir: string) {
     };
   }
   return {
+    sharing: {
+      read(id: string) {
+        const value = get("sharing:" + id);
+        return value ? JSON.parse(value) : undefined;
+      },
+      save(id: string, data: import("./features/share-model").RecordData) {
+        set.run("sharing:" + id, JSON.stringify(data));
+      },
+    },
     workspace: workspaceJournal(db),
     journal,
     openVault,

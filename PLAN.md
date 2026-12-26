@@ -212,6 +212,7 @@ Use a disposable locked project and a simulated agent. Start with a missing depe
 | 13 · Coordinate parallel tasks | Queue three approved tasks, find the one that needs a decision, review one while another runs, and recover after a restart without losing a diff or repeating a command. |
 | 14 · Test parallel changes together | Combine local revisions, review a conflict resolution, run checks on the combined tree and optionally deliver one new branch and draft PR without changing the source tasks. |
 | 15 · Plan and deliver a feature | Split a feature into dependent tasks with the agent, build on locally accepted work and track delivery through one PR or separate PRs. |
+| 16 · Share a feature with the team | Publish a feature as a checklist or linked issues in GitHub or Linear, pick up a teammate’s changes automatically and approve a batch of progress updates. |
 
 **Remote control boundaries** — Keep the desktop responsible for execution and credentials. Require authenticated, revocable device pairing and encrypted transport. Reject stale approvals against changed revisions. Keep raw shell access and the Codex server off the network.
 
@@ -621,3 +622,65 @@ Use disposable repositories and simulated agent, tracker and GitHub responses on
 3. Change the writer while one dependent task is queued and another is under review. Preserve drafts and earlier evidence, hold affected work across restart, leave an unrelated task alone and require fresh approval after rebuilding.
 4. Fix the mismatch, verify the current combined tree and keep it local. Repeat with approved delivery and a lost PR response. Reconcile to one draft PR and track its checks without changing the original checkout, source branches or tracker state.
 5. Choose separate PRs for another feature. Accept the writer and run both clients before the writer merges. Simulate a squash merge with a reviewer edit. Detect the changed input, reconcile it and verify each outgoing diff excludes the writer. Restart with one client merged and the other blocked on CI. Resume at the failed check and verify the feature stays partially delivered until the final merge.
+
+## Milestone 16 · Share a feature with the team
+
+**Confirmed direction.** Choose how to share each feature in GitHub or Linear. Use one issue with a checklist or separate linked issues for selected tasks. Read tracker changes automatically. Let the developer review and approve a batch of proposed updates before Cheesesauce writes to the tracker.
+
+**Proposed scope.** Offer sharing as soon as the breakdown is saved, before any coding task or worktree exists. Start with one GitHub repository or one Linear team per feature. A feature can stay entirely local. The choice of issue format is independent of whether the feature ships through one PR or several.
+
+### The first five minutes
+
+Open **Export counter reports** and choose **Share plan**. Pick the destination and see the account, repository or team, and visibility. Select three tasks and keep an internal test fixture local. Switch between two previews without losing edits or contacting the tracker to create anything.
+
+| Feature plan | One issue with a checklist | Separate linked issues |
+| --- | --- | --- |
+| Export counter reports | Create or reuse one issue with the outcome and acceptance criteria | Create or reuse a parent issue |
+| Shared CSV writer | Add an unchecked row | Create a child issue |
+| Desktop export | Add a row with an optional reference to #87 | Reuse #87 and preview the proposed parent link |
+| CLI export | Add an unchecked row | Create a child issue |
+| Internal fixture | Omit entirely | Omit entirely |
+
+Expand any row to edit the outgoing text. Show a full issue preview for the checklist, including the surrounding description when reusing an issue. For separate issues, show hierarchy and blocking relationships separately. Both clients belong to the export feature and depend on the writer. Preview the number of new issues, edits and links. Save the preview for later or approve the selected actions. Return to the same feature with clickable issue keys and a result for each action.
+
+### What should stay in sync?
+
+Keep local development progress and tracker state visible side by side. A task can be **Accepted locally** while its issue is **In progress**. The feature workspace explains differences that need decisions and Home shows a single next action for the feature.
+
+| Event | What Cheesesauce should do |
+| --- | --- |
+| A teammate changes an assignee or label | Refresh the displayed tracker details. Preserve unrelated local drafts. |
+| A teammate checks a box or reorders the list | Reflect the tracker change beside the mapped task. Leave local acceptance and code dependencies alone. Ask for a match if a row was renamed, deleted or duplicated and its identity is unclear. |
+| A teammate changes the acceptance criteria | Compare the last shared text, the local plan and the current issue. Offer to adopt selected edits, keep the difference or propose an issue update. Show affected tasks before revising the plan. |
+| Local work starts or passes review | Show local progress. Offer a mapped team status where supported. Keep the issue open through local acceptance. |
+| A draft PR opens | Offer one concise PR link on the relevant issues. Avoid repeated comments after new pushes. |
+| A verified PR merges | Propose ticking only the delivered rows or completing their linked issues. Re-read the tracker and skip updates it already handled. |
+| An issue is canceled, closed externally or reopened | Surface the discrepancy. Never infer a merge, discard work, unblock code dependencies or start a run from tracker status alone. |
+
+For a combined PR, retain the exact task revisions included in the reviewed result. For separate PRs, advance each row or linked issue independently. Propose closing the feature issue only once all required work is accounted for, including local-only work. Keep private task names and reasons out of tracker updates. Preserve the distinction between merged and released.
+
+### Delivery order
+
+1. **Map the plan.** Add **Share plan** to the feature workspace. Reuse the destination picker, issue search and existing task links. Suggest matches with reasons and require an explicit choice. Let the agent draft public-facing copy from selected goals and criteria. Keep conversations, commands, logs, paths, code and unselected tasks private by default. Show the outgoing content before any write.
+2. **Publish and recover.** Start with one issue containing a checklist. Then support creating or verifying the parent, selected children and relationships in dependency order. Reuse the issue desk’s approval and recovery flow. Record each result independently. A failed link leaves the created issue available. Resume only incomplete operations and reconcile uncertain results before retrying.
+3. **Bring changes back automatically.** Refresh authorized links on opening a feature, returning to Home and periodically while the desktop is active. Coalesce requests and back off on rate limits. Add **Review changes** to the feature and an entry on Home when a decision is needed. Show the last successful refresh, source of each change and the effect of adopting it. Keep local work available offline. A stale or incomplete read cannot establish that an issue disappeared.
+4. **Approve progress in batches.** Use existing run, review, PR and merge evidence to propose a minimal set of updates. Show before-and-after values and a reason for each row. Let the developer edit, exclude or defer individual changes. Combine selected checklist edits into one issue body update and show its final diff. One approval covers only the displayed selection. Suppress unchanged suggestions after dismissal. Refresh after writes and report exactly what changed.
+
+### Implementation boundaries and recovery
+
+- Save the sharing format and destination per feature. Key links by feature ID and stable step key, independently of the current coding task or worktree. Store the scoped tracker identity, immutable issue ID, current key, URL, last verified version and shared fields. Keep links across renames, replanning and rebuilds. Removing a local step never deletes or closes a remote issue.
+- For checklists, retain the last shared section and task-to-row mapping. Apply approved edits against the latest issue body. Preserve surrounding prose, teammate-added rows, ordering and unrelated checkboxes. Never guess by line number or title alone. If the issue changes after preview, show a revised diff for fresh approval.
+- Extend the shared tracker interface with verified issue identities, available workflow states and optional relationship operations. Distinguish parentage from blocking dependencies. Keep provider-specific IDs, permissions and workflow semantics inside each adapter. If a relationship is unavailable, offer a visible, approved text link or a local-only link. Never silently replace another parent.
+- Respect tracker automation. [GitHub sub-issues](https://docs.github.com/en/rest/issues/sub-issues) and [issue dependencies](https://docs.github.com/en/rest/issues/issue-dependencies) are separate operations. [GitHub PR linking](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/linking-a-pull-request-to-an-issue) and [Linear parent and sub-issue rules](https://linear.app/docs/parent-and-sub-issues) can change issue status. Flag potential side effects, use plain references by default and re-read affected records before proposing another change.
+- Bind approval to the feature version, selected rows, destination, visible content, relationships and delivery evidence. Recheck account, permissions, visibility and remote versions before writes. Stop dependent actions on a conflict. Withhold private tracker details after access loss. Opening a feature or restarting never retries a write.
+- Start with desktop-initiated reads while the app is open. Defer webhooks, cross-tracker mirroring, automatic reassignment and deletion. Keep existing local-only features usable without connecting a tracker.
+
+### Exit demo
+
+Use simulated GitHub and Linear accounts and disposable repositories on Linux, macOS and Windows.
+
+1. Preview both formats before creating any worktrees. Publish a checklist to an existing issue. Have a teammate reorder rows and add a note. Verify the desktop picks up the change without a manual refresh or a write. Approve two checkbox updates together, leave a third untouched and verify one body update preserves the note and ordering.
+2. Share a second feature as linked issues. Reuse an existing issue, omit a private task and verify that excluded text never appears in outgoing requests. Repeat with an unsupported relationship and an existing parent. Restart and confirm each feature retains its own format.
+3. Lose the response after creating a child and fail a relationship write. Restart, reconcile the child and finish the missing link without creating another issue or replaying successful writes.
+4. Edit criteria locally and remotely, revoke access to a private team and restore it. Preserve private drafts, compare changes and require fresh plan approval only for affected work.
+5. Deliver once through a combined PR and once through separate PRs. Simulate an automatic issue closure, a canceled issue, a failed check and a reopened issue. Verify no duplicate comment, premature parent closure or implied approval of code.
