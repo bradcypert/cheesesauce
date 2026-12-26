@@ -373,3 +373,52 @@ test("raising capacity skips a modified approval, lowering it leaves running wor
   await until(() => !tasks.busy);
   assert.deepEqual(started, ["alpha", "charlie"]);
 });
+
+test("queued combined checks revalidate source worktrees and never start an agent edit", async (t) => {
+  const { tasks, plan, task, approve, started, release, manage } =
+    await fixture(t);
+  const a = await plan("first"),
+    b = await plan("second");
+  await Promise.all([approve(a), approve(b)]);
+  await until(() => started.length === 2);
+  for (const done of release.values()) done();
+  await until(() => !tasks.busy);
+  const selection = {
+    picks: [a, b].map((id) => ({ id, tree: task(id).revision!.tree })),
+    resolutions: [],
+  };
+  async function combine() {
+    const { group } = await tasks.handle({
+      type: "previewGroup",
+      ...selection,
+    });
+    const { id } = await tasks.handle({
+      type: "createGroup",
+      ...selection,
+      title: "Test both",
+      stamp: group!.stamp,
+      checks: ["check both"],
+      offline: false,
+    });
+    return id!;
+  }
+  await tasks.handle({ type: "limit", limit: 1 });
+  const c = await plan("third");
+  await approve(c);
+  await until(() => started.includes("third"));
+  const waiting = await combine();
+  assert.equal(task(waiting).phase, "queued");
+  await writeFile(path.join(task(a).folder, "first.ts"), "modified externally");
+  release.get("third")!();
+  await until(() => !tasks.busy);
+  assert.equal(task(waiting).queue?.hold, "stale");
+  assert.equal(task(waiting).run, undefined);
+  await manage(waiting, "remove");
+  assert.equal(task(waiting).phase, "review");
+  await writeFile(path.join(task(a).folder, "first.ts"), "first");
+  const combined = await combine();
+  await until(() => !tasks.busy);
+  assert.equal(task(combined).checks[0].output, "check both");
+  assert.equal(task(combined).run?.attempts[0].kind, "checks");
+  assert.equal(started.length, 3);
+});

@@ -11,6 +11,30 @@ export function queueFixture() {
   ];
   async function reply(input) {
     const text = JSON.stringify(input);
+    if (text.includes("Propose a resolution for one file conflict")) {
+      assert.ok(!text.includes("Check the archived case too."));
+      return {
+        result: "export const ready = true;\nexport const visible = true;\n",
+        explanation: "Keep both flags available.",
+      };
+    }
+    if (text.includes("Keep pinned tasks visible")) {
+      if (text.includes("Plan the requested work"))
+        return {
+          plan: {
+            body: "Add a visibility flag.",
+            files: ["filter.js"],
+            checks: [],
+          },
+          message: "Proposed the visibility flag.",
+        };
+      return {
+        message: "Added the visibility flag.",
+        edits: [
+          { path: "filter.js", create: "export const visible = true;\n" },
+        ],
+      };
+    }
     const i = names.findIndex((n) => text.includes(n));
     if (i < 0) return;
     const file = ["recent.js", "sidebar.js", "filter.js"][i];
@@ -99,6 +123,92 @@ export function queueFixture() {
       .waitFor();
     await click("Back to previous view");
     assert.equal(await feedback.inputValue(), draft);
+    await click("New local task");
+    await win.getByLabel("Task title").fill("Keep pinned tasks visible");
+    await click("Choose a local Git repository");
+    await win.getByLabel("Base branch").waitFor();
+    await click("Draft plan");
+    await win
+      .getByText("Proposed the visibility flag.", { exact: true })
+      .waitFor({ timeout: 20000 });
+    await click("Review & run");
+    await click("Approve & implement");
+    await win
+      .getByText(/export const visible/)
+      .first()
+      .waitFor({ timeout: 20000 });
+    await click("Test together");
+    const group = win.getByRole("dialog", { name: "Test together" });
+    const press = (name) =>
+      group
+        .getByRole("button", { name, exact: true })
+        .click({ timeout: 10000 });
+    await group.getByLabel(names[2], { exact: true }).check();
+    await group.getByLabel(names[1], { exact: true }).check();
+    await win.screenshot({
+      path: "release/combination-pick.png",
+      scale: "css",
+    });
+    await press("Preview changes");
+    await group
+      .getByLabel("Resolution guidance")
+      .fill("Preserve both exports.");
+    await press("Ask agent");
+    await group
+      .getByText("Keep both flags available.")
+      .waitFor({ timeout: 20000 });
+    await win.screenshot({
+      path: "release/combination-conflict.png",
+      scale: "css",
+    });
+    await press("Use suggestion");
+    const finalText =
+      "export const ready = true;\nexport const visible = ready;\n";
+    await group.getByLabel("Resolution", { exact: true }).fill(finalText);
+    await win.reload();
+    await click("Task activity");
+    await panel.getByRole("button", { name: "Test together" }).click();
+    await press("Preview changes");
+    const editor = group.getByLabel("Resolution", { exact: true });
+    await editor.waitFor({ timeout: 15000 });
+    await win.waitForFunction(
+      () => !document.querySelector('[aria-label="Resolution"]')?.disabled,
+    );
+    assert.equal(await editor.inputValue(), finalText);
+    await press("Approve resolution");
+    await press("Review checks");
+    await group.getByLabel("Combined task title").fill("Filter and pin tasks");
+    await group.getByLabel("Combined checks").fill("node --version");
+    await win.screenshot({
+      path: "release/combination-checks.png",
+      scale: "css",
+    });
+    await press("Create & run checks");
+    await win
+      .locator(".r-title")
+      .getByText("1/1 passed")
+      .waitFor({ timeout: 40000 });
+    await win.getByText(/3 source tasks/).click();
+    await win.getByLabel("Filter combined files").selectOption("Resolutions");
+    await win.screenshot({
+      path: "release/combination-review.png",
+      scale: "css",
+    });
+    await win
+      .getByText(/export const visible = ready/)
+      .first()
+      .waitFor();
+    await win
+      .getByRole("button", { name: /2\. Filter archived tasks/ })
+      .click({ timeout: 8000 });
+    assert.equal(await feedback.inputValue(), draft);
+    await click("Back to previous view");
+    await win
+      .getByRole("heading", { name: "Filter and pin tasks" })
+      .waitFor({ timeout: 8000 });
+    console.log(
+      "Combined preview, agent suggestion, restored resolution, isolated checks and source navigation passed.",
+    );
     await win.getByText("New session", { exact: false }).first().click();
     console.log(
       "Two parallel model turns, queue hold, resume, automatic dispatch and review passed.",

@@ -1919,3 +1919,352 @@ test("author fix from a missing remote commit isolates the index, pins evidence,
     /fast-forward/,
   );
 });
+
+async function importChange(f: ReturnType<typeof fixture>, contents: string) {
+  const { root, tasks } = f;
+  writeFileSync(path.join(root, "main.js"), contents);
+  const repo = await tasks.choose(root);
+  const { id } = await tasks.handle({
+    type: "import",
+    ticket: repo.ticket,
+    base: repo.branches[0],
+    provider: "a",
+    model: "test",
+    checks: [],
+  });
+  return tasks.list().find((t) => t.id === id)!;
+}
+function groupOf(...list: Task[]) {
+  return {
+    picks: list.map((t) => ({ id: t.id, tree: t.revision!.tree })),
+    resolutions: [] as { key: string; result: string | null }[],
+  };
+}
+
+test("combined review resolves only the approved file, tests the result and delivers one independent branch", async (t) => {
+  const f = await deliveryFixture(t);
+  const {
+    root,
+    tasks,
+    first,
+    responses,
+    prompts,
+    git,
+    settle,
+    accept,
+    approve,
+    prepare,
+    state,
+  } = f;
+  const second = await importChange(f, "module.exports = 21;\n");
+  const selection = groupOf(first, second);
+  const before = git(root, "status", "--porcelain");
+  const initial = (await tasks.handle({ type: "previewGroup", ...selection }))
+    .group!;
+  const conflict = initial.files.find((f) => f.path === "main.js")!.conflict!;
+  assert.equal(conflict.base, "module.exports = 1;\n");
+  assert.equal(conflict.left, "module.exports = 42;\n");
+  const request = {
+    type: "createGroup" as const,
+    ...selection,
+    stamp: initial.stamp,
+    title: "Integrate value",
+    checks: ["node tests/value.js"],
+    offline: false,
+  };
+  await assert.rejects(tasks.handle(request), /Resolve every/);
+  responses.push({
+    result: "module.exports = 21 * 2;\n",
+    explanation: "Use both.",
+  });
+  const { suggestion } = await tasks.handle({
+    ...selection,
+    type: "resolveGroup",
+    stamp: initial.stamp,
+    key: conflict.key,
+    instruction: "Preserve the expected value.",
+  });
+  assert.equal(suggestion?.result, "module.exports = 21 * 2;\n");
+  assert.doesNotMatch(prompts.at(-1)!, /tests\/value|Keep my edits/);
+  selection.resolutions.push({
+    key: conflict.key,
+    result: "module.exports = 2 * 21;\n",
+  });
+  await assert.rejects(tasks.handle(request), /preview changed/);
+  const ready = (await tasks.handle({ type: "previewGroup", ...selection }))
+    .group!;
+  assert.equal(ready.files.find((f) => f.path === "main.js")?.kind, "Resolved");
+  request.stamp = ready.stamp;
+  const { id } = await tasks.handle(request);
+  const group = await settle();
+  assert.equal(group.id, id);
+  assert.equal(group.error, undefined);
+  assert.equal(group.checks[0].status, "passed");
+  assert.equal(group.phase, "review");
+  assert.match(group.revision!.patch, /2 \* 21/);
+  assert.equal(group.combined?.sources.length, 2);
+  await assert.rejects(tasks.handle(request), /preview changed/);
+  await assert.rejects(prepare(), /Accept/);
+  await accept();
+  const stale = await prepare();
+  writeFileSync(path.join(second.folder, "main.js"), "moved\n");
+  await assert.rejects(approve(stale.token), /changed on disk/);
+  assert.equal(git(group.folder, "rev-parse", "HEAD"), group.base.sha);
+  assert.equal(state.pushes, 0);
+  writeFileSync(path.join(second.folder, "main.js"), "module.exports = 21;\n");
+  await accept();
+  for (const step of ["commit", "push"]) {
+    const p = await prepare();
+    assert.equal(p.step, step);
+    await approve(p.token);
+  }
+  const draft = await prepare();
+  assert.equal(draft.step, "draft");
+  state.lost = true;
+  await assert.rejects(approve(draft.token), /unconfirmed/);
+  const restored = f.service();
+  const recovered = await restored.handle({
+    type: "prepareDelivery",
+    ...at(restored.list().find((t) => t.id === id)!),
+  });
+  assert.equal(recovered.preview?.step, "feedback");
+  assert.equal(state.drafts, 1);
+  assert.equal(state.pushes, 1);
+  assert.equal(git(root, "status", "--porcelain"), before);
+  for (const t of [first, second]) {
+    assert.equal((await snapshot(t)).tree, t.revision!.tree);
+    assert.equal(git(t.folder, "rev-parse", "HEAD"), t.base.sha);
+  }
+});
+test("combined preview finds clean overlaps and identical edits, blocks stale sources and unavailable accounts", async (t) => {
+  const f = fixture(t);
+  const { root, git, tasks, setAccount } = f;
+  const lines = ["one", "two", "three", "four", "five", "six", "seven", ""];
+  writeFileSync(path.join(root, "main.js"), lines.join("\n"));
+  git(root, "add", ".");
+  git(
+    root,
+    "-c",
+    "user.name=Test",
+    "-c",
+    "user.email=test@example.invalid",
+    "commit",
+    "-m",
+    "long base",
+  );
+  const left = await importChange(f, lines.join("\n").replace("one", "first"));
+  const right = await importChange(
+    f,
+    lines.join("\n").replace("seven", "last"),
+  );
+  const same = await importChange(f, lines.join("\n").replace("one", "first"));
+  const { group } = await tasks.handle({
+    type: "previewGroup",
+    ...groupOf(left, same),
+  });
+  assert.equal(group?.files[0].kind, "Identical");
+  const selection = groupOf(left, right);
+  const clean = (await tasks.handle({ type: "previewGroup", ...selection }))
+    .group!;
+  assert.equal(clean.files[0].kind, "Clean overlap");
+  assert.match(clean.files[0].result!, /^first[\s\S]*last\n$/);
+  const create = {
+    type: "createGroup" as const,
+    ...selection,
+    title: "Both",
+    checks: [],
+    offline: false,
+    stamp: clean.stamp,
+  };
+  const result = await tasks.handle(create);
+  const combined = result.tasks.find((t) => t.id === result.id)!;
+  assert.equal(combined.checks.length, 0);
+  assert.equal(combined.review?.accepted, undefined);
+  writeFileSync(path.join(left.folder, "main.js"), "different");
+  await assert.rejects(
+    tasks.handle({ type: "accept", ...at(combined) }),
+    /changed on disk/,
+  );
+  assert.match(combined.combined!.stale!, /changed on disk/);
+  await assert.rejects(
+    tasks.handle({ type: "previewGroup", ...selection }),
+    /changed on disk/,
+  );
+  setAccount("someone-else");
+  await assert.rejects(
+    tasks.handle({ type: "previewGroup", ...selection }),
+    /unavailable/,
+  );
+});
+
+test("choosing either side preserves unrelated edits and approval is scoped to the selected revisions", async (t) => {
+  const f = fixture(t);
+  const { root, git, tasks } = f;
+  const original = "first\n2\n3\n4\ncolor\n6\n7\n8\nlast\n";
+  writeFileSync(path.join(root, "main.js"), original);
+  git(root, "add", ".");
+  git(
+    root,
+    "-c",
+    "user.name=Test",
+    "-c",
+    "user.email=test@example.invalid",
+    "commit",
+    "-m",
+    "base",
+  );
+  const a = await importChange(
+    f,
+    original.replace("first", "begin").replace("color", "red"),
+  );
+  const b = await importChange(
+    f,
+    original.replace("last", "end").replace("color", "blue"),
+  );
+  const c = await importChange(f, original.replace("color", "green"));
+  const preview = async (...inputs: Task[]) =>
+    (await tasks.handle({ type: "previewGroup", ...groupOf(...inputs) }))
+      .group!;
+  const conflict = (await preview(a, b)).files[0].conflict!;
+  const both = original.replace("first", "begin").replace("last", "end");
+  assert.deepEqual(conflict.preferred, [
+    both.replace("color", "red"),
+    both.replace("color", "blue"),
+  ]);
+  const approval = { key: conflict.key, result: conflict.preferred![1] };
+  await assert.rejects(
+    tasks.handle({
+      type: "previewGroup",
+      ...groupOf(a, c),
+      resolutions: [approval],
+    }),
+    /no longer current/,
+  );
+  const trio = groupOf(a, b, c);
+  const first = (await preview(a, b, c)).files[0].conflict!;
+  const next = (
+    await tasks.handle({
+      type: "previewGroup",
+      ...trio,
+      resolutions: [{ ...approval, key: first.key }],
+    })
+  ).group!;
+  assert.equal(next.files[0].conflict!.incoming, 2);
+  assert.equal(next.files[0].conflict!.left, approval.result);
+  assert.equal(
+    next.files[0].conflict!.right,
+    original.replace("color", "green"),
+  );
+});
+
+test("a clean combination can fail an integration check and a smaller comparison keeps the earlier evidence", async (t) => {
+  const f = fixture(t);
+  const { root, tasks, settle, git } = f;
+  const names = ["extra.js", "flag.js", "shortcut.js"];
+  const inputs: Task[] = [];
+  for (const [i, file] of names.entries()) {
+    if (i) rmSync(path.join(root, names[i - 1]));
+    writeFileSync(path.join(root, file), "module.exports = true;\n");
+    inputs.push(await importChange(f, "module.exports = 1;\n"));
+  }
+  const status = git(root, "status", "--porcelain");
+  const run = async (list: Task[]) => {
+    const setup = groupOf(...list);
+    const { group } = await tasks.handle({ type: "previewGroup", ...setup });
+    assert.ok(group!.files.every((f) => f.kind === "Independent"));
+    const { id } = await tasks.handle({
+      type: "createGroup",
+      ...setup,
+      title: "Integration check",
+      stamp: group!.stamp,
+      offline: false,
+      checks: [
+        "node -e \"const f=require('fs'); if (f.existsSync('flag.js') && f.existsSync('shortcut.js')) process.exit(1)\"",
+      ],
+    });
+    await settle();
+    return tasks.list().find((t) => t.id === id)!;
+  };
+  const full = await run(inputs);
+  assert.equal(full.checks[0].status, "failed");
+  const pair = await run(inputs.slice(0, 2));
+  assert.equal(pair.checks[0].status, "passed");
+  assert.equal(full.checks[0].status, "failed");
+  assert.equal(git(root, "status", "--porcelain"), status);
+  assert.equal(f.prompts.length, 0);
+});
+
+test("restricted inputs, missing objects, and modified results never inherit a combined approval", async (t) => {
+  const f = fixture(t);
+  const { tasks, root } = f;
+  const a = await importChange(f, "a\n");
+  writeFileSync(path.join(root, ".env"), "dummy\n");
+  const b = await importChange(f, "b\n");
+  await assert.rejects(
+    tasks.handle({ type: "previewGroup", ...groupOf(a, b) }),
+    /restricted/,
+  );
+  rmSync(path.join(root, ".env"));
+  const c = await importChange(f, "c\n");
+  const selection = groupOf(a, c);
+  const { group } = await tasks.handle({ type: "previewGroup", ...selection });
+  const key = group!.files[0].conflict!.key;
+  const resolved = { ...selection, resolutions: [{ key, result: "agreed\n" }] };
+  const ready = (await tasks.handle({ type: "previewGroup", ...resolved }))
+    .group!;
+  resolved.resolutions[0].result = "tampered\n";
+  await assert.rejects(
+    tasks.handle({
+      type: "createGroup",
+      ...resolved,
+      stamp: ready.stamp,
+      title: "Bad",
+      checks: [],
+      offline: false,
+    }),
+    /preview changed/,
+  );
+  await assert.rejects(
+    tasks.handle({ type: "previewGroup", ...groupOf(a, a) }),
+    /distinct/,
+  );
+  const missing = groupOf(a, c);
+  missing.picks[0].tree = "0".repeat(40);
+  await assert.rejects(
+    tasks.handle({ type: "previewGroup", ...missing }),
+    /changed/,
+  );
+});
+
+test("a cancelled conflict suggestion discards a late response and cannot create a task", async (t) => {
+  const f = fixture(t);
+  const { tasks, responses } = f;
+  const a = await importChange(f, "left\n"),
+    b = await importChange(f, "right\n");
+  const selection = groupOf(a, b);
+  const { group } = await tasks.handle({ type: "previewGroup", ...selection });
+  const stamp = group!.stamp,
+    key = group!.files[0].conflict!.key;
+  const started = Promise.withResolvers<void>(),
+    release = Promise.withResolvers<void>();
+  responses.splice(0, responses.length, async (turn: Turn) => {
+    started.resolve();
+    await release.promise;
+    turn.onText(JSON.stringify({ explanation: "Late", result: "late reply" }));
+  });
+  const pending = tasks.handle({
+    ...selection,
+    type: "resolveGroup",
+    stamp,
+    key,
+    instruction: "",
+  });
+  await started.promise;
+  await tasks.handle({ type: "cancelResolution", stamp });
+  release.resolve();
+  await assert.rejects(pending, /abort/i);
+  assert.equal(tasks.busy, false);
+  assert.equal(tasks.list().length, 2);
+  assert.equal((await snapshot(a)).tree, a.revision!.tree);
+  assert.equal((await snapshot(b)).tree, b.revision!.tree);
+});

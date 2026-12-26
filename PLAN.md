@@ -210,6 +210,7 @@ Use a disposable locked project and a simulated agent. Start with a missing depe
 | 11 · Review a teammate’s PR | Open a GitHub review request from Home, navigate and investigate the change, submit confirmed feedback and compare new commits after the author pushes. |
 | 12 · Finish my pull requests | Find an externally opened PR on Home, reply to a thread, approve a local fix, push to the existing branch and track checks for the published commit. |
 | 13 · Coordinate parallel tasks | Queue three approved tasks, find the one that needs a decision, review one while another runs, and recover after a restart without losing a diff or repeating a command. |
+| 14 · Test parallel changes together | Combine local revisions, review a conflict resolution, run checks on the combined tree and optionally deliver one new branch and draft PR without changing the source tasks. |
 
 **Remote control boundaries** — Keep the desktop responsible for execution and credentials. Require authenticated, revocable device pairing and encrypted transport. Reject stale approvals against changed revisions. Keep raw shell access and the Codex server off the network.
 
@@ -511,3 +512,53 @@ Count each task once, under its most urgent reason. Keep secondary signals visib
 ### Exit demo
 
 On Linux, macOS and Windows, use disposable repositories and simulated agent and GitHub accounts. Verify that independent tasks can run concurrently, the limit is respected and a held task does not block unrelated work. Pause or cancel one run and check the other continues. Finish tasks out of order while a review draft is open. Verify the correct diff, check output and draft survive navigation. Change a queued PR’s head and confirm no stale agent turn starts. Restart with a partial edit and queued work, switch accounts, and verify isolation, explicit recovery and no duplicate commands or external writes.
+
+## Milestone 14 · Test parallel changes together
+
+**Desktop workflow.** [Test changes together](README.md#test-changes-together) is available from Task activity and local review. The first version combines 2–12 task revisions from one checkout and creates an independent local task for review and optional delivery.
+
+**Confirmed direction.** Bring changes from several tasks together, catch conflicts and test the combined result. Review both sides of conflicts and optionally ask the agent for a resolution you can edit and approve. Review the combined diff and optionally ship it on one new branch as a draft PR. Keep each source task usable independently.
+
+### The first five minutes
+
+Two changes passed their own tests. One renames a setting and the other adds a shortcut that still reads the old name. Git can combine the files cleanly. Does the shortcut still work?
+
+From **Task activity** or a local review, choose **Test together**. Start with the current task selected. Show compatible tasks from that repository, their revision numbers, changed files and check summaries. Explain why any other revision is unavailable. Pick the two changes and see the base commit, which files each contributes, and whether any edits need a decision. Neither task needs a commit.
+
+Show three separate answers throughout the review.
+
+| Question | Evidence | Next action |
+| --- | --- | --- |
+| Do the edits fit together? | Actual changes relative to the shared base, including overlaps that combined cleanly | Inspect any conflict in context |
+| Does the result work? | Commands and output from the combined revision | Open a failing check, compare the contributing changes or rerun checks |
+| Is this still current? | Exact source revisions, base and combined files used for the run | See what changed and explicitly rebuild |
+
+A clean diff can still fail a test. Show **Not tested** until checks run on the combined files. Keep the individual tasks’ results visible as context only.
+
+### Delivery order
+
+1. **Preview the actual changes.** Compare pinned revision trees against the common base using the desktop Git service. Reuse the review file list. Label files by contributing task and distinguish independent changes, identical edits, clean overlaps and true conflicts. Let the developer remove a task and immediately see which conflicts disappear. Planning-time file lists are hints only.
+2. **Resolve conflicts in context.** Show the shared base, both proposed edits with task names and an editable result. For more than two tasks, identify the changes already combined and the incoming task. Let the developer keep either side, write a resolution or choose **Ask agent**. Show exactly which excerpts and instructions will be shared. Return a proposed edit with a brief explanation. Compare it with each side, edit it, reject it or approve it for this conflict only. A late reply cannot overwrite manual edits. Preserve the draft when navigating away. Applying a resolution changes only the combined worktree.
+3. **Run checks together.** Suggest an editable list of commands from the source tasks. Deduplicate exact repeats, show where each came from and allow an integration check that neither task ran. Preview the actual commands, order and setup permissions before approval. Use a separate worktree, the existing coding queue and sandbox, with normal cancellation and offline setup controls. Capture the tested tree and output. A failed check opens the relevant output alongside the combined diff. Let the developer try a smaller selection as a new comparison without overwriting earlier results.
+4. **Review and optionally deliver.** Reuse the local diff, inline feedback and revision history. Let the developer filter to files touched by multiple tasks or jump straight to manual and agent-assisted resolutions. Link each file back to its source reviews. Show the full diff against the pinned base before acceptance. An approved follow-up edit affects only the combined result and requires fresh checks and review. Offer **Keep local** or the existing separate previews for committing on a new branch, pushing and opening one draft PR. List source tasks for local traceability. Preview any issue references before publishing. Leave original tasks, tracker state and PRs alone.
+
+### First-version boundaries and recovery
+
+- Start with two or more finished local task revisions from one verified checkout, agent account and exact base commit. Allow both uncommitted and locally committed revisions when their current files still match the selected snapshots. Explain mismatches before creating a worktree. Defer cross-repository groups, different base commits, arbitrary remote PRs and automatic rebases.
+- Save the ordered task IDs, revision trees, base, approved resolutions and check policy with the combined result. Verify that the underlying Git objects are available across restarts. Preserve each original branch, worktree, index, acceptance, feedback and delivery history.
+- Keep the preview local. Never silently skip a restricted or unsupported file or choose a side in a conflict. Selection runs no project code and sends nothing to the agent. Block unresolved paths, missing inputs and ambiguous file operations with the affected paths and a way back.
+- Recheck inputs and the combined tree before starting queued work and before acceptance, commit, push and draft PR creation. If a source changes, keep the previous evidence labeled with its revision and offer **Compare and rebuild**. Never silently replace an input or carry approval to a different result. If a check edits files, mark its evidence stale.
+- Store progress and drafts locally. After interruption, preserve the last verified state, show what needs inspection and require an explicit retry. A group awaiting a decision holds no coding slot. Keep source reviews accessible without duplicating their attention entries.
+
+### Implementation approach
+
+Represent the result as a new local task with links to immutable source revisions and a record of how conflicts were resolved. Keep combination logic independent of Electron, the agent provider and the code host. Use the existing snapshot and tree comparison helpers, task scheduler, check runner, review workspace and delivery approvals. Keep merge decisions separate from agent suggestions so manual resolution works without an agent turn. Show one entry for the combined task in Home and Task activity with its next action.
+
+### Exit demo
+
+Use disposable Git repositories and simulated agent and GitHub responses on Linux, macOS and Windows.
+
+1. Combine three uncommitted revisions that each pass individually. Show a clean overlap in one file and demonstrate a failing integration check. Remove one task, rerun with approval and compare the results for the remaining pair.
+2. Create a real conflict. Ask the agent, edit the suggestion, leave the view and restart. Recover the draft, approve it, run checks, review the full diff and verify that the developer’s original staged and unstaged changes and both source tasks are intact.
+3. Change an input while queued and again after a successful run. Block stale execution and delivery, show the difference, rebuild and require fresh approval. Verify a cancelled run never repeats on restart.
+4. Keep one result local. For another, approve one commit on a new branch, one push and one draft PR. Simulate a lost response and reconcile it without duplicating the PR. Verify no source branch, issue or existing PR was updated.

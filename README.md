@@ -48,6 +48,18 @@ The desktop runs up to two coding tasks at once, each in its own Git worktree. C
 
 Each run stops for local review. Committing, pushing, publishing and sending replies still require separate confirmation.
 
+## Test changes together
+
+Open **Test together** from **Task activity** or a task’s local review. Choose 2–12 completed tasks from the same checkout, base commit and agent account. Local commits are optional. You can include your own changes by first using **Review local diff**. The selection order determines which change appears first in a conflict.
+
+1. **Preview changes** compares the actual files against the shared base. The file list shows which tasks contributed to each change, including identical edits and clean overlaps. Previewing runs no checks and sends nothing to an agent.
+2. For each conflict, inspect the base and both versions. Pick a side or edit the result. For conflicting edits to an existing text file, both side choices retain edits that merged cleanly. **Ask agent** shares the path, the three file versions and your guidance with the first task’s model. Inspect the explanation and choose **Use suggestion** to copy the proposal into your editor. Edit it further or reject it. **Approve resolution** applies to that conflict only. To recover a draft, reopen Test together from Task activity and preview the same ordered revisions. Approvals must be confirmed again.
+3. Choose **Review checks**. Edit the suggested commands, add integration checks and review any offline setup. **Create & run checks** creates a separate local branch and worktree and uses the existing sandbox and queue. Leave the command list empty to create an untested review. Individual task results never count as combined checks.
+4. In the new review, expand **source tasks** to revisit an input, find shared files or jump to a resolution. Leave inline feedback and request a revision as usual. **Compare and rebuild** creates another independent task so you can compare results for different selections. If an input changes on disk, refresh its local review first. Stale inputs block delivery.
+5. Keep the result local or separately approve a commit, push and draft PR for the combined branch. Check the target branch and issue references in the previews. Source tasks, branches and existing PRs remain independent.
+
+This first version supports up to 60 changed paths, 256 KB per UTF-8 file, 4 MB of input text and 12 commands. It excludes nested combinations, detected renames, mode changes, binary files, symlinks, submodules and restricted paths. Conflict drafts and combined reviews are stored locally. Inspect the full file contents before asking the agent for help. Credential filters cannot identify every secret.
+
 ## Work through my pull requests
 
 Open **Home → My PRs** to see open and draft GitHub PRs you authored, including PRs created from the terminal or on GitHub. Use **Open my PR** to paste a GitHub.com PR URL. You can read, investigate and reply without a checkout or a local task. If a PR is linked to an active task, its shortcut appears alongside the task.

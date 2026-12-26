@@ -611,7 +611,9 @@ export function TaskView({
                 <div className="t-message">
                   <strong>
                     <ShieldCheck />
-                    Plan v{t.approved} approved
+                    {t.combined
+                      ? "Combined revision"
+                      : "Plan v" + t.approved + " approved"}
                   </strong>
                   <p title={t.folder}>{t.branch}</p>
                 </div>

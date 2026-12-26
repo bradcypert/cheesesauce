@@ -1,3 +1,4 @@
+import { Combinations, verifyCombined } from "../combine/service";
 import { verifyLinked } from "../reading/fixes";
 import type { PullData } from "../reading/types";
 import type { Audience } from "../workspace/model";
@@ -47,6 +48,7 @@ import {
 } from "./types";
 
 export interface TaskStore {
+  resolution?(key: string, value?: string | null): string | null | undefined;
   limit?(): number;
   setLimit?(limit: number): void;
   list(): Task[];
@@ -55,6 +57,7 @@ export interface TaskStore {
 export class Tasks {
   private tasks: Task[];
   private queue: CodingQueue;
+  private groups: Combinations;
   private publishing = new Set<string>();
   get limit() {
     return this.queue.limit;
@@ -73,12 +76,44 @@ export class Tasks {
     private tools: Toolchain = new NpmToolchain(),
   ) {
     this.tasks = store.list();
+    this.groups = new Combinations(
+      () => this.list(),
+      root,
+      (t) => this.agent(t),
+      (t) => this.tools.detect(t),
+      async (t, offline) => {
+        this.store.save(t);
+        this.tasks.unshift(t);
+        if (t.plan.checks.length) {
+          this.checking.add(t.id);
+          try {
+            t.phase = "draft";
+            await this.queue.approve(
+              t,
+              options(t, {
+                repairs: 0,
+                setup: offline ? "offline" : undefined,
+              }),
+              true,
+            );
+          } catch (e) {
+            t.phase = "review";
+            t.error = describe(e);
+            this.persist(t);
+          } finally {
+            this.checking.delete(t.id);
+          }
+        }
+        this.notify();
+      },
+    );
     this.queue = new CodingQueue(
       store,
       () => this.list(),
       this.notify,
       async (t) => {
         this.agent(t);
+        if (t.combined) await verifyCombined(t, () => this.list(), true);
         if (t.fix) await this.verifyFix(t);
         if (t.sourceSession && !t.fix)
           await verifyRepository({
@@ -161,13 +196,19 @@ export class Tasks {
   }
   close() {
     try {
+      this.groups.close();
       this.queue.close();
     } finally {
       for (const ctrl of this.runs.values()) ctrl.abort();
     }
   }
   get busy() {
-    return this.queue.busy || this.runs.size > 0 || this.checking.size > 0;
+    return (
+      this.groups.busy ||
+      this.queue.busy ||
+      this.runs.size > 0 ||
+      this.checking.size > 0
+    );
   }
   list() {
     return this.tasks
@@ -180,6 +221,22 @@ export class Tasks {
   }
   private persist(t: Task) {
     this.store.save(t);
+    // Once a source revision moves, its old combined results remain inspectable.
+    if (!t.combined && t.revision) {
+      for (const other of this.tasks) {
+        const g = other.combined;
+        if (
+          !g ||
+          g.stale ||
+          other.phase !== "review" ||
+          !g.sources.some((s) => s.id === t.id && s.tree !== t.revision!.tree)
+        )
+          continue;
+        g.stale = "A source revision changed. Compare and rebuild.";
+        if (other.review) other.review.accepted = undefined;
+        this.store.save(other);
+      }
+    }
     this.notify();
   }
   private agent(t: Task) {
@@ -203,10 +260,23 @@ export class Tasks {
     this.checking.add(t.id);
     try {
       await this.capture(t);
+      if (t.combined) await this.checkInputs(t).catch(() => {});
     } finally {
       this.checking.delete(t.id);
     }
     this.persist(t);
+  }
+  private async checkInputs(t: Task) {
+    if (!t.combined) return;
+    try {
+      await verifyCombined(t, () => this.list());
+      t.combined.stale = undefined;
+    } catch (e) {
+      t.combined.stale = describe(e);
+      if (t.review) t.review.accepted = undefined;
+      this.persist(t);
+      throw e;
+    }
   }
   private async reviewAction(t: Task, a: ReviewAction) {
     verify(t, a);
@@ -351,6 +421,7 @@ export class Tasks {
       if (
         this.checking.has(linked.id) ||
         this.runs.has(linked.id) ||
+        !!linked.combined ||
         linked.phase === "queued" ||
         !this.list().includes(linked)
       )
@@ -576,6 +647,7 @@ export class Tasks {
   }
   private startPlan(t: Task, policy: RunOptions) {
     this.begin(t, true, {
+      mode: t.combined ? "rerun" : "start",
       policy: options(t, policy),
       prepare: (next) => {
         next.queue = undefined;
@@ -590,6 +662,16 @@ export class Tasks {
     a: TaskAction,
     open?: (folder: string) => Promise<string>,
   ): Promise<Result> {
+    if (a.type === "cancelResolution") {
+      this.groups.cancel(a.stamp);
+      return { tasks: this.list() };
+    }
+    if (
+      a.type === "previewGroup" ||
+      a.type === "createGroup" ||
+      a.type === "resolveGroup"
+    )
+      return this.groups.handle(a);
     if (a.type === "start" || a.type === "import" || a.type === "local") {
       return this.create(a, this.chosen);
     }
@@ -597,8 +679,19 @@ export class Tasks {
     if (!("id" in a)) return { tasks: this.list(), limit: this.limit };
     const t = this.list().find((t) => t.id === a.id);
     if (!t) throw Error("This task is unavailable for the current account.");
+    if (a.type === "resolutionDraft") {
+      if (
+        !/^[a-f0-9]{64}$/.test(a.key) ||
+        (a.value != null &&
+          (typeof a.value !== "string" || a.value.length > 256000))
+      )
+        throw Error("Invalid conflict draft.");
+      const key = JSON.stringify([t.provider, t.account, t.id, a.key]);
+      return { tasks: [], draft: this.store.resolution?.(key, a.value) };
+    }
     if (a.type === "queue") {
       this.queue.act(t, a);
+      if (t.combined && a.operation === "remove") await this.refresh(t);
       return { tasks: this.list() };
     }
     if (
@@ -607,6 +700,29 @@ export class Tasks {
       a.type !== "unlinkIssue"
     )
       throw Error("Dequeue this plan to change it.");
+    if (
+      t.combined &&
+      [
+        "accept",
+        "revise",
+        "fix",
+        "rerun",
+        "resume",
+        "prepareDelivery",
+        "confirmDelivery",
+      ].includes(a.type)
+    ) {
+      if (this.checking.has(t.id) || this.runs.has(t.id))
+        throw Error("Wait for the current operation.");
+      this.checking.add(t.id);
+      try {
+        await this.checkInputs(t);
+      } finally {
+        this.checking.delete(t.id);
+      }
+    }
+    if (t.combined && "version" in a)
+      throw Error("Use the combined review to request changes.");
     if ("version" in a && this.checking.has(t.id))
       throw Error("Wait for the current operation.");
     if (t.fix && (a.type === "discuss" || a.type === "approve")) {
@@ -928,7 +1044,12 @@ export class Tasks {
       if (implement) {
         next.approved = next.version;
         if (mode !== "resume") beginRun(next, policy, mode, instruction);
-        next.phase = next.run?.step === "setup" ? "preparing" : "implementing";
+        next.phase =
+          next.run?.step === "setup"
+            ? "preparing"
+            : next.run?.step === "check"
+              ? "testing"
+              : "implementing";
       } else {
         next.phase = "planning";
         if (instruction)
@@ -992,6 +1113,7 @@ export class Tasks {
       // A delayed progress event can read list() during the Git snapshot.
       // Expose review only when its revision and actions are both ready.
       if (implement) await this.capture(t);
+      if (t.combined) await this.checkInputs(t).catch(() => {});
       this.runs.delete(t.id);
       t.phase = implement ? "review" : "draft";
       t.updated = Date.now();

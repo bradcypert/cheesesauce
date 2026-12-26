@@ -190,6 +190,13 @@ export function taskItem(t: Task): Item {
         : "Paused · " + (t.run?.step ?? "run"),
       t.run?.cacheMiss ? "Review setup" : "View checkpoint",
     );
+  if (t.combined?.stale)
+    return decision(
+      0,
+      "error",
+      "Source changed · Compare and rebuild",
+      "Review inputs",
+    );
   if (t.delivery?.pendingCommit || t.delivery?.pendingDraft)
     return decision(
       0,

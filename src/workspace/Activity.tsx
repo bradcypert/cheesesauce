@@ -129,7 +129,11 @@ export function QueueActions({
       )}
       <button disabled={busy} onClick={() => send("remove")}>
         <X />
-        {q.hold === "stale" ? "Return to plan" : "Dequeue"}
+        {q.hold === "stale"
+          ? t.combined
+            ? "Return to review"
+            : "Return to plan"
+          : "Dequeue"}
       </button>
       {error && <Note>{error}</Note>}
     </div>
@@ -140,8 +144,10 @@ export function ActivityPanel({
   limit,
   act,
   open,
+  combine,
   close,
 }: {
+  combine: () => void;
   entries: Entries;
   limit: number;
   act: TaskBridge["act"];
@@ -202,6 +208,10 @@ export function ActivityPanel({
               </b>
             </button>
           ))}
+          <div className="spacer" />
+          <button onClick={combine} style={{ color: "var(--lilac)" }}>
+            Test together
+          </button>
         </nav>
       </div>
       <div className="i-scroll activity-rows" key={filter}>
@@ -248,7 +258,11 @@ export function ActivityPanel({
                     <span className="activity-reason">{i.reason}</span>
                     {i.latest && <small>{i.latest}</small>}
                     <span className="activity-destination">
-                      {t.queue ? "View plan" : i.action}
+                      {t.queue
+                        ? t.combined
+                          ? "View checks"
+                          : "View plan"
+                        : i.action}
                       <ChevronRight />
                     </span>
                   </button>

@@ -84,6 +84,7 @@ export type QueueEntry = {
   conflict?: string;
 };
 export type Task = {
+  combined?: import("../combine/types").Combined;
   started?: number;
   operation?: string;
   awaitingInput?: boolean;
@@ -137,9 +138,10 @@ export type Task = {
   updated: number;
 };
 export function currentChecks(t: Task) {
-  return t.changed ? [] : t.checks;
+  return t.changed || t.combined?.stale ? [] : t.checks;
 }
 export type TaskAction =
+  | import("../combine/types").CombineAction
   | import("../delivery/types").DeliveryAction
   | import("../review/types").ReviewAction
   | {
@@ -205,6 +207,9 @@ export type TaskAction =
   | { type: "stop"; id: string; operation: string }
   | { type: "refresh" | "open"; id: string };
 export type Result = {
+  group?: import("../combine/types").Preview;
+  suggestion?: import("../combine/types").Suggestion;
+  draft?: string | null;
   limit?: number;
   tip?: string;
   preview?: import("../delivery/types").Preview;

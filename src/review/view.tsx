@@ -1,3 +1,4 @@
+import { Sources } from "../combine/view";
 import { nextStep } from "../delivery/types";
 import { CIStatus } from "../delivery/CIStatus";
 import { Guide } from "../reading/Guide";
@@ -11,6 +12,7 @@ import {
   FileCode2,
   FolderOpen,
   GitBranch,
+  GitMerge,
   MessageSquare,
   PanelLeft,
   Plus,
@@ -34,6 +36,8 @@ type Draft = { point: Point; text: string };
 type Props = {
   book: import("../workspace/memory").Memory;
   report?: boolean;
+  combine: () => void;
+  source: (id: string) => void;
   onReportOpened: () => void;
   related: React.ReactNode;
   task: Task;
@@ -51,6 +55,8 @@ export function Review({
   book,
   report,
   onReportOpened,
+  combine,
+  source,
   related,
   task: t,
   act,
@@ -255,9 +261,11 @@ export function Review({
   const approval = r.accepted === t.revision!.tree;
   const status = (round ? round.changed : t.changed)
     ? "Checks outdated"
-    : checks.length
-      ? passed + "/" + checks.length + " passed"
-      : "No checks";
+    : t.combined && !checks.length
+      ? "Not tested"
+      : checks.length
+        ? passed + "/" + checks.length + " passed"
+        : "No checks";
   useEffect(() => {
     book.setItem(key + "delta", String(delta));
   }, [key, delta]);
@@ -329,6 +337,12 @@ export function Review({
             {t.branch}
           </span>
           <div className="spacer" />
+          {!past && (
+            <button disabled={locked} onClick={combine}>
+              <GitMerge />
+              {t.combined ? "Compare and rebuild" : "Test together"}
+            </button>
+          )}
           {!past && t.delivery?.pull && (
             <>
               <button
@@ -366,7 +380,11 @@ export function Review({
           )}
           <button
             className={
-              passed === checks.length && !t.changed ? "r-pass" : "r-fail"
+              t.combined && (!checks.length || t.combined.stale)
+                ? ""
+                : passed === checks.length && !t.changed
+                  ? "r-pass"
+                  : "r-fail"
             }
             onClick={() => show("report")}
           >
@@ -429,6 +447,12 @@ export function Review({
           </button>
         )}
       </div>
+      {t.combined?.stale && (
+        <Note>
+          Source no longer current · {t.combined.stale} Compare and rebuild
+          before delivery.
+        </Note>
+      )}
       {(error || t.error) && (
         <Note clear={error ? () => warn("") : undefined}>
           {error || t.error}
@@ -517,6 +541,14 @@ export function Review({
           </>
         )}
       >
+        {t.combined && (
+          <Sources
+            task={t}
+            open={source}
+            paths={files.map((f) => f.path)}
+            jump={(i) => jump("file-" + i)}
+          />
+        )}
         {previous && (
           <Note>
             <strong>

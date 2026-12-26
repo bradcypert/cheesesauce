@@ -21,6 +21,7 @@ function approval(t: Task, policy: RunOptions) {
     t.repositoryName,
     t.folder,
     t.branch,
+    t.combined,
     t.recipe,
     t.fix,
     t.delivery?.destination,
@@ -127,7 +128,7 @@ export class CodingQueue {
   private save(t: Task, entry?: QueueEntry) {
     const next: Task = {
       ...t,
-      phase: entry ? "queued" : "draft",
+      phase: entry ? "queued" : t.combined ? "review" : "draft",
       queue: entry,
       updated: Date.now(),
     };
@@ -294,7 +295,11 @@ export class CodingQueue {
           ...q,
           id: randomUUID(),
           hold: "stale",
-          reason: describe(e) + " Dequeue and review the plan.",
+          reason:
+            describe(e) +
+            (t.combined
+              ? " Dequeue and inspect the combined review."
+              : " Dequeue and review the plan."),
         };
         try {
           this.save(t, held);

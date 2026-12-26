@@ -79,6 +79,12 @@ export function storage(dir: string) {
     },
   };
   const tasks: import("./tasks/service").TaskStore = {
+    resolution: (key, value) => {
+      const name = "resolution:" + key;
+      if (value !== undefined) set.run(name, JSON.stringify(value));
+      const stored = get(name);
+      return stored === undefined ? undefined : JSON.parse(stored);
+    },
     limit: () => Number(get("coding-limit") ?? 2),
     setLimit: (n) => {
       set.run("coding-limit", String(n));

@@ -19,6 +19,7 @@ const gitExe =
       ]
     : ["/opt/homebrew/bin/git", "/usr/local/bin/git", "/usr/bin/git"]
   ).find(existsSync) ?? "git";
+export class MergeConflict extends Error {}
 export async function git(
   cwd: string,
   args: string[],
@@ -64,6 +65,15 @@ export async function git(
   } catch (err) {
     signal?.throwIfAborted();
     const e = err as { stderr?: string; code?: string | number };
+    if (
+      args[0] === "merge-file" &&
+      typeof e.code === "number" &&
+      e.code > 0 &&
+      e.code <= 127 &&
+      !e.stderr &&
+      /^<<<<<<< /m.test((err as { stdout: string }).stdout)
+    )
+      throw new MergeConflict();
     if (args[0] === "grep" && e.code === 1 && !e.stderr) return "";
     if (e.code === "ENOENT")
       throw Error(
@@ -250,6 +260,9 @@ export async function importWorkspace(t: Task) {
     throw Error(
       "No changes from this base. Choose a different branch or checkout.",
     );
+  return copyTree(t, original.tree);
+}
+export async function copyTree(t: Task, tree: string) {
   // Only populate a fresh worktree. No writes to the source tree or its index.
   await git(t.root, [
     "worktree",
@@ -260,11 +273,11 @@ export async function importWorkspace(t: Task) {
     t.folder,
     t.base.sha,
   ]);
-  await git(t.folder, ["read-tree", original.tree]);
+  await git(t.folder, ["read-tree", tree]);
   await git(t.folder, ["checkout-index", "--all"]);
   await git(t.folder, ["read-tree", t.base.sha]);
   const copy = await snapshot(t);
-  if (copy.tree !== original.tree)
+  if (copy.tree !== tree)
     throw Error("The isolated copy differs from the original. Review stopped.");
   return copy;
 }

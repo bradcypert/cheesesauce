@@ -48,7 +48,7 @@ export function beginRun(
     started: Date.now(),
     options: policy,
     remaining: policy.repairs,
-    step: mode === "rerun" ? "check" : policy.setup ? "setup" : "edit",
+    step: policy.setup ? "setup" : mode === "rerun" ? "check" : "edit",
     tree: t.revision?.tree,
     guidance: instruction ? [instruction] : [],
     used: 0,
@@ -174,7 +174,7 @@ export async function executeRun(
         return pause("Setup blocked. " + describe(e));
       }
       r.ready = true;
-      r.step = "edit";
+      r.step = r.attempts[0]?.kind === "checks" ? "check" : "edit";
       log("Dependencies ready");
       continue;
     }

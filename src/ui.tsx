@@ -1,3 +1,5 @@
+import type { Task } from "./tasks/types";
+import { Combine } from "./combine/view";
 import { RepositoryBar, Sources } from "./explore/view";
 import { activity, ActivityButton, ActivityPanel } from "./workspace/Activity";
 import { reviewKey } from "./workspace/model";
@@ -104,10 +106,11 @@ function App() {
     provider?.models.find((m) => m.id === selectedSession?.model) ??
     provider?.models[0];
   const tasks = useTasks(active?.id, provider?.id);
+  const [groupSeed, combine] = useState<{ task?: Task }>();
   const [activityOpen, displayActivity] = useState(false);
   const entries = useMemo(() => activity(tasks.list), [tasks.list]);
   const previousActivity = useRef<(() => void) | undefined>(undefined);
-  function visitActivity(i: Item) {
+  function visitActivity(i: Pick<Item, "view">) {
     displayActivity(false);
     const id = i.view?.id;
     if (!id) return;
@@ -181,6 +184,7 @@ function App() {
     const carry =
       !!active && !priorOwner.current.account && !book.getItem("view");
     priorOwner.current = owner;
+    combine(undefined);
     previousActivity.current = undefined;
     displayActivity(false);
     setPull(undefined);
@@ -1278,9 +1282,24 @@ function App() {
           }
         />
       )}
+      {groupSeed && active && (
+        <Combine
+          seed={groupSeed.task}
+          tasks={tasks.list}
+          act={tasks.act}
+          capacity={tasks.capacity}
+          book={book}
+          close={() => combine(undefined)}
+          open={(id) => openTask(id)}
+        />
+      )}
       {activityOpen && active && (
         <ActivityPanel
           entries={entries}
+          combine={() => {
+            displayActivity(false);
+            combine({});
+          }}
           limit={tasks.limit}
           act={tasks.act}
           close={() => displayActivity(false)}
@@ -1324,6 +1343,8 @@ function App() {
       )}
       {task?.phase === "review" && task.revision ? (
         <Review
+          combine={() => combine({ task })}
+          source={(id) => visitActivity({ view: { kind: "task", id } })}
           openPR={openFixPR}
           related={
             <>
