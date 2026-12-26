@@ -122,7 +122,7 @@ export class IsolatedChecks implements CheckRunner {
         );
         for (const entry of entries) {
           if (
-            !/(?:[/\\](?:node|nodejs|go|rust|python|jdk|java|ruby|deno|bun)[/\\][^/\\]+[/\\]bin|[/\\]nodejs)$/i.test(
+            !/(?:[/\\](?:node|nodejs|go|rust|python|jdk|java|ruby|deno|bun)[/\\][^/\\]+[/\\](?:(?:x64|arm64)[/\\])?bin|[/\\]nodejs)$/i.test(
               entry,
             )
           )
@@ -163,10 +163,9 @@ export class IsolatedChecks implements CheckRunner {
           const tool = manager === "pip" ? "python3" : manager;
           const bin = entries.find((x) => existsSync(path.join(x, tool)));
           if (bin) {
-            const exe = await realpath(path.join(bin, tool));
+            const launcher = path.join(bin, tool);
+            const exe = await realpath(launcher);
             roots.add(exe);
-            if (/\/(go|python)\/[^/]+\/(x64|arm64)\/bin\//i.test(exe))
-              roots.add(path.dirname(path.dirname(exe)));
             if (manager === "pnpm" && exe.endsWith("/pnpm/bin/pnpm.cjs"))
               roots.add(path.dirname(path.dirname(exe)));
           }
@@ -197,6 +196,8 @@ export class IsolatedChecks implements CheckRunner {
         ...(manager === "go"
           ? {
               GOTOOLCHAIN: "local",
+              GOTMPDIR: scratch,
+              GOCACHE: path.join(scratch, "go-cache"),
               GOPROXY: "off",
               GOFLAGS: "-mod=vendor",
               GOENV: "off",
@@ -258,8 +259,23 @@ export class IsolatedChecks implements CheckRunner {
         "USERDOMAIN",
       ])
         if (process.env[key]) env[key] = process.env[key];
-      const run = (line: string, emit: (s: string) => void) =>
-        new Promise<number>((resolve, reject) => {
+      async function prepareProfile() {
+        const profile = "Cheesesauce." + randomUUID();
+        if (windows) {
+          // Windows redirects Temp and LocalAppData inside the AppContainer.
+          // The empty profile lives only under this run's disposable scratch root.
+          const data = path.join(scratch, "Packages", profile);
+          await Promise.all(
+            ["AC/Temp", "LocalState", "LocalCache", "RoamingState"].map((dir) =>
+              mkdir(path.join(data, dir), { recursive: true }),
+            ),
+          );
+        }
+        return profile;
+      }
+      const run = async (line: string, emit: (s: string) => void) => {
+        const profile = await prepareProfile();
+        return new Promise<number>((resolve, reject) => {
           signal.throwIfAborted();
           // Node can drop buffered console writes through a sandbox socket. Use a
           // parent-owned file descriptor and tail it while the process is alive.
@@ -283,7 +299,7 @@ export class IsolatedChecks implements CheckRunner {
             windows ? this.windowsHelper : this.binary,
             windows
               ? [
-                  "Cheesesauce." + randomUUID(),
+                  profile,
                   cwd,
                   path.join(cwd, ".git"),
                   scratch,
@@ -345,6 +361,7 @@ export class IsolatedChecks implements CheckRunner {
             else resolve(code ?? -1);
           });
         });
+      };
       let probe = "";
       const code = await run(
         windows
@@ -364,17 +381,7 @@ export class IsolatedChecks implements CheckRunner {
             probe.trim().slice(-800),
         );
       if (server) {
-        const profile = "Cheesesauce." + randomUUID();
-        if (windows) {
-          // Windows redirects Temp and LocalAppData inside the AppContainer.
-          // The empty profile lives only under this run's disposable scratch root.
-          const data = path.join(scratch, "Packages", profile);
-          await Promise.all(
-            ["AC/Temp", "LocalState", "LocalCache", "RoamingState"].map((dir) =>
-              mkdir(path.join(data, dir), { recursive: true }),
-            ),
-          );
-        }
+        const profile = await prepareProfile();
         const { exe, args } = await server.prepare(scratch, env);
         if (
           !path.isAbsolute(exe) ||

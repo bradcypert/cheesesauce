@@ -192,7 +192,13 @@ export async function executeTarget(
     for (const cmd of t.checks) {
       result = await run(cmd, true);
       if (result.status !== "passed") {
-        log("Check failed · " + cmd + "\n");
+        log(
+          "Check failed · " +
+            cmd +
+            " · exit " +
+            (result.code ?? "unknown") +
+            "\n",
+        );
         break;
       }
     }

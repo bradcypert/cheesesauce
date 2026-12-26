@@ -30,6 +30,21 @@ jobs:
       - run: node scripts/windows-check.mjs
       - run: npm install --global --ignore-scripts pnpm@10.29.3
       - run: python -m pip install uv==0.11.11
+      - name: Add installed tool launchers to the runner PATH
+        shell: bash
+        run: |
+          prefix="$(npm prefix --global)"
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            echo "$prefix" >> "$GITHUB_PATH"
+          else
+            echo "$prefix/bin" >> "$GITHUB_PATH"
+          fi
+          python -c 'import sysconfig; print(sysconfig.get_path("scripts"))' >> "$GITHUB_PATH"
+      - name: Verify the host toolchain
+        run: |
+          node --version
+          pnpm --version
+          uv --version
       - run: npm run test:projects
   navigation:
     strategy:

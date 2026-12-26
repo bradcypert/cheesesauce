@@ -31,7 +31,9 @@ for (const tool of ["npm", "pnpm", "pip", "uv", "go", "cargo"]) {
   test(
     tool + " trial and two fresh tasks restore and import a dependency offline",
     async (ctx) => {
-      const temp = realpathSync(mkdtempSync(path.join(tmpdir(), "setup 例 ")));
+      const temp = realpathSync.native(
+        mkdtempSync(path.join(tmpdir(), "setup 例 ")),
+      );
       ctx.after(() =>
         rmSync(temp, { recursive: true, force: true, maxRetries: 4 }),
       );
