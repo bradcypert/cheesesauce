@@ -1,3 +1,4 @@
+import { SavedCoverage } from "../backlog/coverage";
 import { useEffect, useState, useRef } from "react";
 import {
   ArrowRight,
@@ -261,6 +262,7 @@ function Match({
 }
 
 type Props = {
+  followUp: (draft: { title: string; body: string }) => void;
   f: Feature;
   tasks: Task[];
   close: () => void;
@@ -269,6 +271,7 @@ type Props = {
   hasDraft: boolean;
 };
 export function SharePanel({
+  followUp,
   f,
   tasks,
   close,
@@ -343,6 +346,12 @@ export function SharePanel({
       }
       set(value);
       if (req.type === "save") say("Saved locally");
+      if (req.type === "coverage") {
+        say("Coverage saved locally");
+        select((choices) =>
+          choices.filter((c) => value.suggestions.some((s) => s.id === c.id)),
+        );
+      }
       if (req.type === "approve" && !value.data?.failure)
         say("Approved actions complete · See activity for details");
       if (req.type === "approve" || req.type === "recover") {
@@ -436,7 +445,11 @@ export function SharePanel({
     });
   }
   const pending = data?.pending;
-  const header = started ? "Review changes" : "Share plan";
+  const header = f.source.backlog
+    ? "Issue coverage"
+    : started
+      ? "Review changes"
+      : "Share plan";
   const counts =
     preview &&
     [
@@ -548,15 +561,36 @@ export function SharePanel({
                 )
               )}
               <div className="i-line">
-                <h3>{linked ? "Linked issues" : "Checklist"}</h3>
+                <h3>
+                  {format === "backlog"
+                    ? "Delivery by issue"
+                    : linked
+                      ? "Linked issues"
+                      : "Checklist"}
+                </h3>
                 <div className="spacer" />
                 <small>
                   Verified {data.checked && shortTime(data.checked)} · Automatic
                   refresh
                 </small>
               </div>
+              {data.planning &&
+                (data.planning.guidance ||
+                  data.planning.questions.length > 0) && (
+                  <details>
+                    <summary>Original guidance and open questions</summary>
+                    {data.planning.guidance && (
+                      <pre>{data.planning.guidance}</pre>
+                    )}
+                    {data.planning.questions.map((q, i) => (
+                      <p key={i}>{q}</p>
+                    ))}
+                  </details>
+                )}
               <div className="sh-grid sh-labels">
-                <span>Feature & tasks</span>
+                <span>
+                  {format === "backlog" ? "Source issues" : "Feature & tasks"}
+                </span>
                 <span>Local progress</span>
                 <span>Tracker</span>
               </div>
@@ -566,6 +600,54 @@ export function SharePanel({
                   const l = link(r.key),
                     e = proof.find((x) => x.key === r.key),
                     root = link(parentKey);
+                  if (l?.coverage) {
+                    const mapped = proof.filter((x) =>
+                      l.coverage!.steps.includes(x.key),
+                    );
+                    return (
+                      <div key={r.key}>
+                        <div className="sh-grid">
+                          <strong>{l.issue.title}</strong>
+                          <span>
+                            {mapped.length
+                              ? mapped.filter((e) => e.merged).length +
+                                " of " +
+                                mapped.length +
+                                " merged"
+                              : "No tasks linked"}
+                          </span>
+                          <div>
+                            <button
+                              onClick={() => run({ type: "open", key: r.key })}
+                            >
+                              {l.issue.display} · {status(l.issue)}
+                              <ExternalLink />
+                            </button>
+                            <small>
+                              {[...l.issue.assignees, ...l.issue.labels].join(
+                                " · ",
+                              )}
+                            </small>
+                          </div>
+                        </div>
+                        <SavedCoverage
+                          followUp={followUp}
+                          key={JSON.stringify([
+                            l.issue.version,
+                            l.coverage,
+                            l.shared,
+                            l.commentsChanged,
+                          ])}
+                          link={l}
+                          f={f}
+                          run={run}
+                          required={result.suggestions.some(
+                            (s) => s.kind === "coverage" && s.key === r.key,
+                          )}
+                        />
+                      </div>
+                    );
+                  }
                   const box =
                     root && !linked && !l
                       ? mapped(root.issue.body, r)
@@ -619,6 +701,12 @@ export function SharePanel({
                 const checked = choices.some((c) => c.id === s.id),
                   value = edits.get(s.id),
                   l = link(s.target)!;
+                if (s.kind === "coverage")
+                  return (
+                    <p key={s.id}>
+                      {l.issue.display} · {s.reason}
+                    </p>
+                  );
                 const affected = f.steps.filter(
                   (x) =>
                     s.key === parentKey ||

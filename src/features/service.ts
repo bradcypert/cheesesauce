@@ -59,7 +59,34 @@ export class Features {
     if (!f) throw Error("Reopen the feature with its original account.");
     return f;
   }
-  private save(f: Feature) {
+  fromBacklog(
+    owner: Owner,
+    id: string,
+    root: string,
+    base: Feature["base"],
+    identity: string,
+    plan: import("./model").Breakdown,
+    sharing: import("./share-model").RecordData,
+  ) {
+    if (this.records.some((f) => f.id === id))
+      throw Error("This feature has already been saved.");
+    return this.save(
+      {
+        ...validateBreakdown(plan),
+        id,
+        version: 1,
+        updated: Date.now(),
+        root,
+        base,
+        source: { backlog: true, identity, edits: 0, message: 0 },
+        provider: owner.provider,
+        account: owner.account,
+        model: owner.model,
+      },
+      sharing,
+    );
+  }
+  private save(f: Feature, sharing?: import("./share-model").RecordData) {
     if (!this.store.saveFeature || !this.active(f))
       throw Error("Feature storage is unavailable.");
     for (const s of f.steps)
@@ -82,7 +109,7 @@ export class Features {
             "Link a standalone task from the same checkout, account and commit as a starting task.",
           );
       }
-    this.store.saveFeature(f);
+    this.store.saveFeature(f, sharing);
     this.records = [f, ...this.records.filter((x) => x.id !== f.id)];
     return f.id;
   }

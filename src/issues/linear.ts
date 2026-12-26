@@ -7,6 +7,7 @@ import type { Incoming } from "../workspace/model";
 import type { Identity } from "./types";
 import { operations as op } from "./linear-queries";
 import {
+  NotFound,
   RateLimited,
   readRows,
   Rejected,
@@ -172,6 +173,10 @@ export class Linear implements Tracker {
     const code = result?.errors?.[0]?.extensions?.code;
     if (!result?.data && code === "RATELIMITED")
       throw new RateLimited("Linear rate limit reached. Try again later.");
+    if (query === op.issue && code === "ENTITY_NOT_FOUND")
+      throw new NotFound(
+        "Linear issue unavailable. Check the team and your access.",
+      );
     if (!response.ok || !result?.data || result.errors?.length) {
       if (
         !result?.data &&
@@ -366,11 +371,14 @@ export class Linear implements Tracker {
     return key;
   }
   async get(p: Project, key: string) {
-    return issue(
-      p,
-      (await this.request<{ issue: Row }>(op.issue, { id: this.key(p, key) }))
-        .issue,
-    );
+    const { issue: row } = await this.request<{ issue: Row | null }>(op.issue, {
+      id: this.key(p, key),
+    });
+    if (row === null)
+      throw new NotFound(
+        "Linear issue unavailable. Check the team and your access.",
+      );
+    return issue(p, row);
   }
   async comments(p: Project, key: string, after?: string) {
     type Entry = { body: string; createdAt: string; user?: Person };

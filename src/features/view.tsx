@@ -50,6 +50,7 @@ export type Draft = {
 };
 export type Begin = (d: Draft) => void;
 type Props = {
+  followUp: (draft: { title: string; body: string }) => void;
   tasks: Task[];
   act: TaskBridge["act"];
   book: Memory;
@@ -311,6 +312,10 @@ export function useFeatures(props: Props) {
     home,
     items,
     openFeature,
+    async fromBacklog(id: string) {
+      set((await props.act({ type: "features" })).features!);
+      visit(id);
+    },
     nav: owner.account && (
       <button className="i-draftlink" onClick={() => visit("list")}>
         <GitFork />
@@ -390,6 +395,7 @@ export function useFeatures(props: Props) {
   };
 }
 function Workspace({
+  followUp,
   f,
   tasks,
   act,
@@ -548,6 +554,10 @@ function Workspace({
     <Modal title="Feature workspace" close={busy ? undefined : close}>
       {sharing && (
         <SharePanel
+          followUp={(draft) => {
+            close();
+            followUp(draft);
+          }}
           f={f}
           tasks={tasks}
           update={update}
@@ -564,11 +574,13 @@ function Workspace({
             <button className="ft-share" onClick={() => share(true)}>
               {tracker?.attention
                 ? "Review changes"
-                : tracker?.shared
-                  ? "Shared plan"
-                  : tracker
-                    ? "Resume sharing"
-                    : "Share plan"}
+                : f.source.backlog
+                  ? "Issue coverage"
+                  : tracker?.shared
+                    ? "Shared plan"
+                    : tracker
+                      ? "Resume sharing"
+                      : "Share plan"}
             </button>
             <button onClick={() => edit()}>
               <Pencil />

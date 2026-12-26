@@ -1,3 +1,4 @@
+import { outline } from "../backlog/model";
 import { combinedFor, progress, type Feature } from "./model";
 import { matchesPull } from "../delivery/status";
 import type { Issue, Scope, Fields } from "../issues/types";
@@ -14,7 +15,7 @@ export type Entry = Copy & {
 };
 export type Plan = {
   scope: Scope;
-  format: "checklist" | "linked";
+  format: "checklist" | "linked" | "backlog";
   rows: Entry[];
 };
 export type Link = {
@@ -24,6 +25,11 @@ export type Link = {
   local: Copy;
   status: string;
   previousStatus?: string;
+  coverage?: import("../backlog/model").Coverage;
+  comments?: import("../issues/types").Comment[];
+  verifiedComments?: import("../issues/types").Comment[];
+  commentsChanged?: boolean;
+  shape?: string;
   references?: string[];
 };
 export type Action = {
@@ -40,6 +46,7 @@ export type Action = {
   targets?: Issue[];
 };
 export type RecordData = {
+  planning?: { guidance: string; questions: string[] };
   plan: Plan;
   links: Link[];
   completed: string[];
@@ -64,7 +71,8 @@ export type Suggestion = {
     | "parent"
     | "blocked"
     | "notice"
-    | "repair";
+    | "repair"
+    | "coverage";
   body?: string;
   issueTitle?: string;
   other?: string;
@@ -97,6 +105,13 @@ export type ShareRequest =
   | { type: "save" | "preview"; plan: Plan; version: number }
   | { type: "approve"; token: string }
   | { type: "batch"; choices: Choice[]; version: number }
+  | {
+      type: "coverage";
+      coverage: import("../backlog/model").Coverage;
+      version: number;
+      before: Issue;
+      comments?: import("../issues/types").Comment[];
+    }
   | { type: "dismiss"; id: string }
   | { type: "recover"; target?: Target; absent?: boolean }
   | { type: "open"; key: string };
@@ -226,6 +241,7 @@ export function proposals(
   const result: Suggestion[] = [];
   const proof = evidence(f, tasks),
     all = proof.every((e) => e.merged);
+  if (d.plan.format === "backlog") return backlogProposals(f, proof, d, states);
   const linked = d.plan.format === "linked";
   const find = (key: string) => d.links.find((l) => l.key === key);
   const root = find(parentKey);
@@ -399,5 +415,95 @@ export function proposals(
           other.issue.id,
         );
     }
+  return result;
+}
+
+// Backlog issues have no synthetic parent. Evaluate delivery once per source
+// from the current contribution trees, independently of tracker hierarchy.
+function backlogProposals(
+  f: Feature,
+  proof: ReturnType<typeof evidence>,
+  d: RecordData,
+  states: Workflow[],
+) {
+  const result: Suggestion[] = [];
+  for (const l of d.links) {
+    const c = l.coverage,
+      i = l.issue;
+    if (!c) continue;
+    const rows = proof.filter((e) => c.steps.includes(e.key));
+    const complete =
+      c.kind === "full" &&
+      rows.length > 0 &&
+      rows.length === c.steps.length &&
+      rows.every((e) => e.merged);
+    function add(
+      kind: Suggestion["kind"],
+      reason: string,
+      extra: Partial<Suggestion> = {},
+    ) {
+      const id = JSON.stringify([
+        l.key,
+        kind,
+        extra.body,
+        kind === "reference"
+          ? null
+          : [i.title, i.body, status(i), l.shape, rows.map((x) => x.head)],
+      ]);
+      if (!d.dismissed.includes(id) && !d.completed.includes(id))
+        result.push({
+          id,
+          key: l.key,
+          target: l.key,
+          kind,
+          reason,
+          title: i.title,
+          ...extra,
+        });
+    }
+    if (
+      l.commentsChanged ||
+      i.title !== l.shared.title ||
+      i.body !== l.shared.body ||
+      l.shape !== outline(f, c.steps)
+    ) {
+      add(
+        "coverage",
+        "Requirements or mapped tasks changed. Review coverage before updating this issue.",
+      );
+      continue;
+    }
+    if (c.kind === "deferred" || c.kind === "context") continue;
+    if (i.state === "closed") {
+      if (!complete || ["canceled", "duplicate"].includes(i.statusType ?? ""))
+        add("notice", "Tracker · " + status(i) + " · local work is unchanged");
+      continue;
+    }
+    const done = states.find((w) => w.kind === "completed"),
+      start = states.find((w) => w.kind === "started");
+    if (complete && done)
+      add(
+        "close",
+        "All mapped tasks merged · " + status(i) + " → " + done.name,
+        { workflow: done },
+      );
+    else if (
+      !complete &&
+      start &&
+      rows.some((e) => e.started) &&
+      ["unstarted", "backlog"].includes(i.statusType ?? "")
+    )
+      add("start", "Work started · " + status(i) + " → " + start.name, {
+        workflow: start,
+      });
+    else if (l.previousStatus && !complete)
+      add(
+        "notice",
+        l.previousStatus + " → " + status(i) + " · delivery unconfirmed",
+      );
+    for (const url of new Set(rows.map((e) => e.url)))
+      if (url && !i.body.includes(url))
+        add("reference", "Add PR reference", { body: "Pull request · " + url });
+  }
   return result;
 }

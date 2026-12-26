@@ -213,6 +213,7 @@ Use a disposable locked project and a simulated agent. Start with a missing depe
 | 14 · Test parallel changes together | Combine local revisions, review a conflict resolution, run checks on the combined tree and optionally deliver one new branch and draft PR without changing the source tasks. |
 | 15 · Plan and deliver a feature | Split a feature into dependent tasks with the agent, build on locally accepted work and track delivery through one PR or separate PRs. |
 | 16 · Share a feature with the team | Publish a feature as a checklist or linked issues in GitHub or Linear, pick up a teammate’s changes automatically and approve a batch of progress updates. |
+| 17 · Plan a feature from the backlog | Start in GitHub or Linear issues, work out the scope with the agent, and save a feature with traceable requirements and no duplicate tracker issues. |
 
 **Remote control boundaries** — Keep the desktop responsible for execution and credentials. Require authenticated, revocable device pairing and encrypted transport. Reject stale approvals against changed revisions. Keep raw shell access and the Codex server off the network.
 
@@ -684,3 +685,59 @@ Use simulated GitHub and Linear accounts and disposable repositories on Linux, m
 3. Lose the response after creating a child and fail a relationship write. Restart, reconcile the child and finish the missing link without creating another issue or replaying successful writes.
 4. Edit criteria locally and remotely, revoke access to a private team and restore it. Preserve private drafts, compare changes and require fresh plan approval only for affected work.
 5. Deliver once through a combined PR and once through separate PRs. Simulate an automatic issue closure, a canceled issue, a failed check and a reopened issue. Verify no duplicate comment, premature parent closure or implied approval of code.
+
+## Milestone 17 · Plan a feature from the backlog
+
+**Confirmed direction.** Pick a few GitHub or Linear issues, then let the agent suggest related ones. The developer chooses which suggestions to include. Keep the original issues connected through implementation, review and delivery.
+
+**Confirmed coverage model.** One task can address several issues, and one issue can require several tasks. Keep gaps in the backlog as local tasks or checks. They can be required to finish the feature without generating tracker issues or drafts.
+
+**Proposed scope.** Start in **Issues** with one GitHub repository or Linear team. Use the current tracker account for reads. Let the developer investigate scope before choosing a local checkout. Require one verified checkout and base commit before saving an executable feature. Keep **Plan issue** available for a single change.
+
+### The first five minutes
+
+Select **#87 Export reports from the desktop** and **#93 Export from the CLI**. Choose **Plan a feature** and describe the outcome in a sentence. “Both clients should produce identical CSV files.” Keep the selection as you search, change filters and inspect issue details.
+
+Choose **Find related issues**. Preview the scoped search and the candidate titles the agent may see. The agent suggests **#104 Quoted names break CSV imports** because both exports need the same escaping behavior. Inspect the issue and add it. Leave **#109 Scheduled email reports** for later. Neither choice changes the backlog.
+
+Before asking for the plan, inspect the exact issue versions, descriptions and any comments selected for context. The agent flags a disagreement about column order. Open the two cited passages, choose the documented order and ask for a revised breakdown. Keep the decision beside the affected acceptance criteria.
+
+### Review coverage
+
+Show the proposed outcome, acceptance checks and dependencies in the feature editor. A **Coverage** view answers two questions. Select an issue to see which tasks satisfy it. Select a task to see the requests behind it and the evidence for its scope.
+
+| Source | Proposed work | Decision |
+| --- | --- | --- |
+| #87 Desktop export | Shared CSV writer and desktop action | Both must ship |
+| #93 CLI export | Shared CSV writer and CLI command | Both must ship |
+| #104 Quoted names | Escaping behavior in the shared writer | Verify quotes, commas and newlines |
+| #109 Scheduled email | Outside the chosen outcome | Leave for later |
+| Local gap | Compare both clients against one fixture | Keep local and include in feature checks |
+
+Split or combine tasks, change a dependency, or mark a report as supporting context. Highlight uncovered requirements immediately. If the CLI command is removed, ask what happens to #93. Never quietly narrow the issue to the work that remains. Give each included issue an explicit disposition before saving. A suspected duplicate is a suggestion for review and does not close or rewrite either report.
+
+### Delivery order
+
+1. **Collect the sources.** Start from the current issue or inbox selection. Keep up to 30 issues across searches in one tracker scope. Show the count, scope, access failures and incomplete results. Offer a local draft that resumes with its selections and guidance. Allow planning with the original selection alone.
+2. **Discover related work.** Use a bounded search in the same scope. Show why each candidate might belong, which issue it relates to and what evidence supports the suggestion. Keep candidate discovery separate from planning. Only included issues and explicitly chosen comments enter the planning request. Let the developer inspect what will be shared at each step.
+3. **Draft and refine.** Ask the agent for an outcome, testable criteria, unresolved questions and 2–12 coding tasks. Require a reason for every code dependency. Cite the source issue and relevant excerpt for requirements, and label agent inferences. Preview proposed revisions against the edited draft so a new response cannot silently discard manual changes. Offer the existing single-task workflow if the work fits one task.
+4. **Save and resume.** Choose or confirm a checkout and base commit. Show any mismatch with the GitHub source and require an explicit checkout choice for Linear. Offer compatible existing local tasks. Save into the normal feature workspace with links back to the selected issues and a route from each issue to the feature. Saving creates no worktree, starts no coding run and sends no tracker writes.
+5. **Track delivery.** Reuse the feature workspace, Home attention item and approved update previews. When a source changes, compare the saved requirements with current tracker text and identify affected tasks before adopting edits. Preserve unrelated approvals. Once delivery has started, offer local follow-up work for changed scope. Exclude local gaps from tracker updates and sharing selections unless the developer explicitly chooses to publish them separately.
+
+### Implementation boundaries and recovery
+
+- Keep **issue coverage**, **code dependencies** and **tracker relationships** distinct. A shared requirement does not force tasks to run in order. A tracker parent or blocker can inform a proposal, but only confirmed code dependencies govern execution.
+- Put source selection, verified snapshots and coverage decisions behind one planning module used by the inbox and feature editor. Reuse the tracker and agent adapters. Let the feature record identify its origin as a repository conversation or a backlog plan. Existing features must still reopen without a migration step from the user.
+- Identify an issue by provider, account, project and immutable issue ID. Keep the readable key, URL and reviewed version. Map sources to stable feature step keys so one task can address several issues and an issue can require several tasks. Preserve context-only links separately. Validate agent references against the reviewed selection and reject invented issue IDs, missing steps and dependency cycles.
+- Keep planning links local. A backlog feature requires no new parent issue and no tracker hierarchy. Reuse existing issue identities when proposing updates. If an issue is only partially covered, context-only, deferred or awaiting a scope decision, withhold completion. For full coverage, propose completion once all required step revisions have verified merge evidence. Deduplicate by issue across tasks and PRs. Require a fresh preview and approval for every tracker write.
+- Recheck access and versions on resume, before sharing context with the agent and before saving. Hide private source material when access cannot be verified. Preserve drafts through offline periods. Distinguish an incomplete read from a removed issue. A restart cannot repeat an agent request, publication or coding run.
+- Defer mixed trackers, cross-repository execution, unattended backlog scans, bulk reprioritization and automatic issue closure.
+
+### Exit demo
+
+Use simulated GitHub and Linear accounts and disposable repositories on Linux, macOS and Windows.
+
+1. Select issues across two searches. Verify that discovery leaves the selection unchanged. Add one suggestion, leave another out and restart. Verify the planning request omits excluded content and unselected comments. Simulate partial search results and lost private access.
+2. Resolve conflicting requirements, revise the plan with the agent and preserve a manual edit. Reject an invented source and a dependency cycle. Remove a task and verify that the uncovered issue needs a decision.
+3. Save a feature without a parent issue. Reopen it from Home and from a source issue. Confirm that saving twice creates one feature, no duplicate issues, no worktrees and no tracker writes. Verify the shared writer still covers all three issues and the local comparison check remains required for feature verification. Confirm the local gap generates no issue draft and its details stay out of proposed tracker updates.
+4. Merge only the writer. Offer completion for #104 alone. Merge the desktop action and offer #87 once while #93 remains open. Repeat with a combined PR, a changed issue and a lost update response. Verify that only approved, current proposals reach the tracker.

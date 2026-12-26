@@ -13,6 +13,7 @@ import { Reading } from "./reading/service";
 import { GitHubReviews } from "./reading/github";
 import { Discovery } from "./workspace/discovery";
 import { GitHubHost } from "./delivery/github";
+import { Backlog } from "./backlog/service";
 import { Sharing } from "./features/sharing";
 import { Tasks } from "./tasks/service";
 import { IsolatedChecks } from "./tasks/checks";
@@ -105,6 +106,7 @@ async function start() {
     secret,
     tasks: taskStore,
     sharing: shareStore,
+    backlog: backlogStore,
   } = storage(dir);
   const vault = openVault("codex", initial(), (data) => ({
     ...data,
@@ -259,6 +261,29 @@ async function start() {
   ipcMain.handle("phone", (e, a) => {
     trust(e);
     return phone!.handle(a);
+  });
+  const backlog = new Backlog(
+    trackers,
+    agents,
+    backlogStore,
+    tasks.features,
+    () => tasks.list(),
+  );
+  ipcMain.handle("backlog", async (e, owner, scope, req, ref) => {
+    const w = trust(e);
+    try {
+      const value = await backlog.handle(owner, scope, req, ref, async () => {
+        const picked = await dialog.showOpenDialog(w, {
+          title: "Choose the checkout for this feature",
+          properties: ["openDirectory"],
+        });
+        return picked.canceled ? undefined : picked.filePaths[0];
+      });
+      if (!authorized(owner)) throw Error("Account changed.");
+      return { value };
+    } catch (error) {
+      return { error: describe(error) };
+    }
   });
   const sharing = new Sharing(
     (id) => tasks.features.get(id),

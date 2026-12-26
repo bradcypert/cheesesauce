@@ -126,8 +126,9 @@ export type Task = {
   delivery?: import("../delivery/types").Delivery;
   local?: boolean;
   parentId?: string;
-  sourceSession?: {
-    session: string;
+  sourceSession?: (
+    { session: string; backlog?: never } | { backlog: true; session?: never }
+  ) & {
     message: number;
     edits: number;
     identity: string;

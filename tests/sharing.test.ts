@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { sourceRecord } from "../src/backlog/service";
 import { Sharing } from "../src/features/sharing";
 import {
   initialRows,
@@ -70,6 +71,7 @@ function fixture(format: Plan["format"] = "checklist") {
     relation: "available" as "available" | "present" | "occupied",
     reads: 0,
     text: "",
+    comments: [] as import("../src/issues/types").Comment[],
   };
   const issues = [issue("87")],
     writes: Change[] = [],
@@ -91,7 +93,7 @@ function fixture(format: Plan["format"] = "checklist") {
     },
     projects: async () => ({ items: [] }),
     search: async () => ({ items: issues }),
-    comments: async () => ({ items: [] }),
+    comments: async () => ({ items: structuredClone(flags.comments) }),
     catalog: async () => ({ labels: [], assignees: [] }),
     workflows: async () => [
       { id: "closed", name: "Closed", kind: "completed" },
@@ -207,6 +209,49 @@ function fixture(format: Plan["format"] = "checklist") {
     tasks,
     deliver,
     f,
+    backlog() {
+      issues.push(
+        issue("93"),
+        issue("104"),
+        issue("109"),
+        issue("110"),
+        issue("111"),
+      );
+      data = sourceRecord(
+        scope,
+        issues.map((issue) => ({
+          issue: structuredClone(issue),
+          comments: structuredClone(flags.comments),
+        })),
+        {
+          plan: f,
+          questions: [],
+          coverage: issues.map((i, n) => ({
+            id: i.id,
+            kind: (
+              [
+                "full",
+                "full",
+                "full",
+                "partial",
+                "context",
+                "deferred",
+              ] as const
+            )[n],
+            steps: [
+              ["writer", "desktop"],
+              ["writer", "cli"],
+              ["writer"],
+              ["writer"],
+              [],
+              [],
+            ][n],
+            excerpt: i.title,
+            note: "Private notes",
+          })),
+        },
+      );
+    },
     restart: () => (service = start()),
   };
 }
@@ -561,4 +606,129 @@ test("matching an unmarked row preserves quoted examples, line endings and the o
   );
   assert.ok(i.body.startsWith("Example: " + line + "\r\n"));
   assert.equal(mapped(i.body, x.plan.rows[1])?.checked, false);
+});
+
+test("backlog delivery proposes one completion per fully covered issue and reconciles lost responses", async () => {
+  const x = fixture();
+  x.backlog();
+  const closes = (r: ShareResult) =>
+    r.suggestions.filter((s) => s.kind === "close");
+  x.deliver(0);
+  let r = await x.read();
+  assert.deepEqual(
+    closes(r).map((c) => c.key),
+    ["@issue:id-104"],
+  );
+  assert.equal(r.suggestions.filter((s) => s.kind === "reference").length, 4);
+  assert.equal(x.writes.length, 0);
+  const preview = await x.batch(closes(r));
+  assert.doesNotMatch(JSON.stringify(preview.preview), /private|secret/i);
+  x.flags.lost = 1;
+  await x.approve(preview);
+  x.restart();
+  await x.call({ type: "recover" });
+  assert.equal(x.writes.length, 1);
+  assert.equal(x.issues[2].state, "closed");
+  x.deliver(1);
+  r = await x.read();
+  assert.deepEqual(
+    closes(r).map((c) => c.key),
+    ["@issue:id-87"],
+  );
+  await x.approve(await x.batch(closes(r)));
+  assert.equal(x.issues[0].state, "closed");
+  assert.equal(x.issues[1].state, "open");
+  assert.equal(x.writes.length, 2);
+  assert.deepEqual(closes(await x.read()), []);
+});
+test("backlog combined delivery deduplicates PRs, isolates source changes and invalidates stale coverage", async () => {
+  const x = fixture();
+  x.f.mode = "one";
+  x.backlog();
+  const sources = x.f.steps.map((s, i) => ({
+    id: x.deliver(i).id,
+    tree: s.key + "-tree",
+  }));
+  const combined = structuredClone(x.tasks[0]);
+  combined.id = "group";
+  combined.feature = undefined;
+  combined.combined = { feature: x.f.id, sources } as Task["combined"];
+  x.tasks.push(combined);
+  const base = await x.read();
+  assert.equal(base.suggestions.filter((s) => s.kind === "close").length, 3);
+  assert.equal(
+    base.suggestions.filter((s) => s.kind === "reference").length,
+    4,
+  );
+  const prior = base.data!.links[0];
+  const confirm = () =>
+    x.call({
+      type: "coverage",
+      version: x.f.version,
+      before: prior.issue,
+      coverage: prior.coverage!,
+    });
+  const ticket = await x.batch(
+    base.suggestions.filter((s) => s.key === prior.key),
+  );
+  x.issues[0].body = "Changed requirements";
+  await assert.rejects(confirm(), /fresh preview/);
+  await x.approve(ticket);
+  assert.equal(x.writes.length, 0);
+  const after = await x.read(),
+    changed = after.suggestions.filter((s) => s.key === prior.key);
+  assert.deepEqual(
+    changed.map((s) => s.kind),
+    ["coverage"],
+  );
+  assert.equal(after.suggestions.filter((s) => s.kind === "close").length, 2);
+  await assert.rejects(x.batch(changed));
+  const reviewed = await x.call({
+    type: "coverage",
+    version: x.f.version,
+    before: x.issues[0],
+    coverage: { ...prior.coverage!, kind: "partial" },
+  });
+  assert.ok(
+    !reviewed.suggestions.some(
+      (s) => s.key === prior.key && s.kind === "close",
+    ),
+  );
+  sources[3].tree = "changed";
+  assert.ok(!(await x.read()).suggestions.some((s) => s.kind === "close"));
+  assert.equal(x.writes.length, 0);
+});
+
+test("an edited comment blocks an outstanding approval and requires a new local coverage decision", async () => {
+  const x = fixture();
+  x.flags.comments.push({
+    text: "Use quoted fields",
+    author: "Sam",
+    created: "today",
+  });
+  x.backlog();
+  x.deliver(0);
+  const previous = await x.read();
+  const ticket = await x.batch(
+    previous.suggestions.filter((s) => s.kind === "close"),
+  );
+  x.flags.comments[0].text = "Scope changed";
+  await x.approve(ticket);
+  assert.equal(x.writes.length, 0);
+  const next = await x.read();
+  assert.ok(next.suggestions.every((s) => s.kind === "coverage"));
+  const l = next.data!.links[2];
+  const request = {
+    type: "coverage" as const,
+    before: l.issue,
+    coverage: l.coverage!,
+    version: x.f.version,
+  };
+  await assert.rejects(x.call(request), /fresh preview/);
+  const reviewed = await x.call({ ...request, comments: l.verifiedComments });
+  assert.equal(
+    reviewed.suggestions.filter((s) => s.kind === "close").length,
+    1,
+  );
+  assert.equal(x.writes.length, 0);
 });

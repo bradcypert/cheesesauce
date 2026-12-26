@@ -6,6 +6,7 @@ import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import {
+  NotFound,
   RateLimited,
   readRows,
   Rejected,
@@ -34,7 +35,6 @@ export function githubBinary() {
       : ["/opt/homebrew/bin/gh", "/usr/local/bin/gh", "/usr/bin/gh"];
   return paths.find(existsSync) ?? "gh";
 }
-class NotFound extends Rejected {}
 // No token extraction. Pass all user content as JSON on stdin, never as shell arguments.
 export const githubApi: Api = (endpoint, method = "GET", body) =>
   request(endpoint, method, body, process.env);

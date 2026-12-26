@@ -38,7 +38,11 @@ import { Policy, RunControls, History } from "./controls";
 import type { RunOptions } from "./types";
 import { SharePlan } from "../phone/share";
 import { regressionContext } from "../delivery/status";
-type Start = { parent: Task } | { scope: Scope; issue: Issue } | "local";
+type Start =
+  | { followUp: { title: string; body: string } }
+  | { parent: Task }
+  | { scope: Scope; issue: Issue }
+  | "local";
 type Act = (a: TaskAction) => Promise<Result>;
 type LocalDraft = { version: number; edit?: Plan; text: string };
 export function useTasks(account?: string, provider?: string) {
@@ -115,14 +119,22 @@ export function Setup({
     typeof initial === "object" && "parent" in initial
       ? initial.parent
       : undefined;
+  const followUp =
+    typeof initial === "object" && "followUp" in initial
+      ? initial.followUp
+      : undefined;
   const source =
-    typeof initial === "object" && "parent" in initial ? "local" : initial;
+    typeof initial === "object" && !("scope" in initial) ? "local" : initial;
   const [repo, set] = useState<Repository>(),
     [index, pick] = useState(0),
     [title, setTitle] = useState(
-      parent ? ("Regression · " + parent.issue.title).slice(0, 256) : "",
+      parent
+        ? ("Regression · " + parent.issue.title).slice(0, 256)
+        : (followUp?.title ?? ""),
     ),
-    [text, write] = useState(parent ? regressionContext(parent) : ""),
+    [text, write] = useState(
+      parent ? regressionContext(parent) : (followUp?.body ?? ""),
+    ),
     [busy, wait] = useState(false),
     [error, warn] = useState("");
   useEffect(() => {

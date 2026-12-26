@@ -1,3 +1,4 @@
+import { outline, validateCoverage } from "../backlog/model";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { request } from "../explore/agent";
@@ -18,6 +19,7 @@ import {
   parentKey,
   proposals,
   type Action,
+  type Link,
   type Plan,
   type Preview,
   type RecordData,
@@ -256,6 +258,17 @@ export class Sharing {
     d.failure = undefined;
     this.store.save(f.id, d);
   }
+  private async checkComments(t: Tracker, scope: Scope, l: Link) {
+    if (!l.comments?.length) return;
+    const page = await t.comments(scope.project, l.issue.key);
+    const verified = l.comments.filter((c) =>
+      page.items.some((x) => equal(x, c)),
+    );
+    if (verified.length !== l.comments.length && (page.partial || page.next))
+      throw Error("Could not verify all selected comments. Refresh the issue.");
+    l.commentsChanged = verified.length !== l.comments.length;
+    l.verifiedComments = l.commentsChanged ? verified : undefined;
+  }
   private async fresh(t: Tracker, scope: Scope, i: Issue) {
     const current = await this.get(t, scope, i);
     if (!equal(i, current)) throw Error(changed);
@@ -282,7 +295,14 @@ export class Sharing {
               if (i.url !== r.target.url) throw Error(changed);
             }
           }
-        if (a.before) await this.fresh(t, scope, a.before);
+        if (a.before) {
+          await this.fresh(t, scope, a.before);
+          const l = d.links.find((l) => l.key === a.key);
+          if (l?.comments?.length) {
+            await this.checkComments(t, scope, l);
+            if (l.commentsChanged) throw Error(changed);
+          }
+        }
         if (a.relation) {
           const { kind, target } = a.relation;
           await this.fresh(t, scope, target);
@@ -462,10 +482,35 @@ export class Sharing {
       }
       for (const l of d.links) {
         l.issue = await this.get(t, scope, l.issue);
+        await this.checkComments(t, scope, l);
         if (status(l.issue) !== l.status) {
           l.previousStatus = l.status;
           l.status = status(l.issue);
         }
+      }
+      if (r.type === "coverage") {
+        const link = d.links.find(
+          (l) => l.coverage && l.issue.id === r.before.id,
+        );
+        if (!link || d.pending || !equal(link.issue, r.before))
+          throw Error(changed);
+        if (
+          !equal(link.verifiedComments ?? [], r.comments ?? []) ||
+          !!link.verifiedComments !== !!r.comments
+        )
+          throw Error(changed);
+        link.comments = link.verifiedComments ?? link.comments;
+        link.verifiedComments = undefined;
+        link.commentsChanged = false;
+        const c = validateCoverage(
+          r.coverage,
+          { issue: link.issue, comments: link.comments ?? [] },
+          f,
+        );
+        link.coverage = c;
+        link.shape = outline(f, c.steps);
+        link.shared = copyOf(link.issue);
+        this.tickets.delete(id);
       }
       const states = d.links.length
         ? ((await t.workflows?.(scope.project)) ?? [])
@@ -474,7 +519,8 @@ export class Sharing {
         proof = evidence(f, tasks);
       const suggestions = proposals(f, tasks, d, states, t.relationships ?? []);
       if (r.type === "dismiss") {
-        if (!suggestions.some((s) => s.id === r.id)) throw Error(changed);
+        if (!suggestions.some((s) => s.id === r.id && s.kind !== "coverage"))
+          throw Error(changed);
         d.dismissed.push(r.id);
         suggestions.splice(
           suggestions.findIndex((s) => s.id === r.id),

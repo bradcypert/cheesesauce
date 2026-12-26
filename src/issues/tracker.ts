@@ -61,6 +61,8 @@ export interface Tracker {
 }
 // A definitive rejection can be retried. Transport errors after dispatch need reconciliation.
 export class Rejected extends Error {}
+// A missing record may also mean access was withdrawn. Never infer deletion.
+export class NotFound extends Rejected {}
 // Throttled writes were rejected, but a throttled read says nothing about access.
 export class RateLimited extends Rejected {}
 

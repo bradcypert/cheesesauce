@@ -7,6 +7,7 @@ export async function testLinear(app, win) {
   await app.evaluate((_, value) => {
     const previous = globalThis.fetch;
     globalThis.linearWrites = [];
+    const updatedAt = new Date().toISOString();
     globalThis.fetch = async (url, init) => {
       if (url !== "https://api.linear.app/graphql") return previous(url, init);
       if (init.headers.Authorization !== value)
@@ -33,7 +34,7 @@ export async function testLinear(app, win) {
         labels: conn([{ name: "Bug" }]),
         comments: conn([]),
         url: "https://linear.app/northstar/issue/ENG-42/restore-sessions",
-        updatedAt: new Date().toISOString(),
+        updatedAt,
       };
       const result = (data) => Response.json({ data });
       switch (query.split(/[ (]/)[1]) {
@@ -105,6 +106,18 @@ export async function testLinear(app, win) {
   await click("Connect");
   await click("Engineering · ENG");
   await win.getByText("Expected behavior", { exact: true }).waitFor();
+  await click("Plan a feature");
+  await win.getByLabel("Feature guidance").fill("Restore the session");
+  await click("Save for later");
+  await click("Resume plan (1)");
+  await win.locator(".bl-rail").getByText("ENG-42").waitFor({ timeout: 5000 });
+  assert.equal(
+    await win.getByLabel("Feature guidance").inputValue(),
+    "Restore the session",
+  );
+  await click("Discard draft");
+  await click("Discard");
+  assert.deepEqual(await app.evaluate(() => globalThis.linearWrites), []);
   await win.screenshot({ path: "release/linear.png", scale: "css" });
   await click("Home");
   const home = win.locator(".w-page");

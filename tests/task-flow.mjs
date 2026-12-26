@@ -1,3 +1,4 @@
+import { backlogResponse } from "./backlog-flow.mjs";
 import { approveOnPhone } from "./phone-flow.mjs";
 import { testDelivery } from "./delivery-flow.mjs";
 import assert from "node:assert/strict";
@@ -10,6 +11,8 @@ const plan = {
   checks: ["node session.test.js"],
 };
 export function taskResponse(input) {
+  const backlog = backlogResponse(input);
+  if (backlog) return backlog;
   const text = JSON.stringify(input);
   if (text.includes("Draft a pull request reply")) {
     assert.ok(text.includes("Can an empty shortcut reach the lookup?"));

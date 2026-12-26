@@ -76,6 +76,7 @@ type Props = {
   unavailable: () => void;
   invalidate: () => void;
   book: import("../workspace/memory").Memory;
+  backlog: (scope: Scope, selected: Issue[]) => ReactNode;
   taskLinks: (scope: Scope, issue: Issue) => ReactNode;
   plan: (scope: Scope, issue: Issue) => void;
   active: boolean;
@@ -115,6 +116,7 @@ export function IssueWorkspace({
   unavailable,
   invalidate,
   taskLinks,
+  backlog,
   plan,
   active,
   suspended,
@@ -789,6 +791,10 @@ export function IssueWorkspace({
               <ChevronDown />
             </button>
             <div className="spacer" />
+            {active &&
+              scope &&
+              tab === "Inbox" &&
+              backlog(scope, selectedIssues)}
             <button
               onMouseDown={(e) => e.preventDefault()}
               onClick={newIssue}

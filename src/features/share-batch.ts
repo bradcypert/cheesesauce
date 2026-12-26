@@ -29,7 +29,7 @@ export function batch(
   const selected = choices
     .map((c) => {
       const s = suggestions.find((s) => s.id === c.id);
-      if (!s || s.kind === "notice")
+      if (!s || s.kind === "notice" || s.kind === "coverage")
         throw Error("The proposals changed. Refresh and review them again.");
       return { s, c };
     })

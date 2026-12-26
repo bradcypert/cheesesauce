@@ -84,7 +84,26 @@ export function storage(dir: string) {
         .prepare("SELECT data FROM state WHERE key LIKE 'feature:%'")
         .all()
         .map((r) => JSON.parse(String(r.data))),
-    saveFeature: (f) => set.run("feature:" + f.id, JSON.stringify(f)),
+    saveFeature(f, sharing) {
+      if (!sharing) {
+        set.run("feature:" + f.id, JSON.stringify(f));
+        return;
+      }
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        set.run("feature:" + f.id, JSON.stringify(f));
+        set.run("sharing:" + f.id, JSON.stringify(sharing));
+        // A crash must not resurrect an already converted backlog draft.
+        if (f.source.backlog)
+          db.prepare(
+            "DELETE FROM state WHERE key LIKE 'backlog:%' AND json_extract(data, '$.id')=?",
+          ).run(f.id);
+        db.exec("COMMIT");
+      } catch (e) {
+        db.exec("ROLLBACK");
+        throw e;
+      }
+    },
     resolution: (key, value) => {
       const name = "resolution:" + key;
       if (value !== undefined) set.run(name, JSON.stringify(value));
@@ -125,6 +144,20 @@ export function storage(dir: string) {
     };
   }
   return {
+    backlog: {
+      read(key: string) {
+        const v = get("backlog:" + key);
+        return v ? JSON.parse(v) : undefined;
+      },
+      write(key: string, d?: import("./backlog/model").Draft) {
+        if (d) set.run("backlog:" + key, JSON.stringify(d));
+        else db.prepare("DELETE FROM state WHERE key=?").run("backlog:" + key);
+      },
+      sharing(id: string) {
+        const v = get("sharing:" + id);
+        return v ? JSON.parse(v) : undefined;
+      },
+    },
     sharing: {
       read(id: string) {
         const value = get("sharing:" + id);

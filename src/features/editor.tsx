@@ -7,12 +7,14 @@ import type { Draft } from "./view";
 
 export function Editor({
   draft: d,
+  planning,
   tasks,
   update,
   save,
   close,
 }: {
   draft: Draft;
+  planning?: boolean;
   tasks: Task[];
   update: (d: Draft) => void;
   save: (plan: Breakdown) => Promise<void>;
@@ -71,8 +73,14 @@ export function Editor({
             onChange={(e) => set({ title: e.target.value })}
           />
           <small>
-            {d.name} · {d.base.name} · {d.base.sha.slice(0, 9)} · Committed code
-            only
+            {planning
+              ? d.name
+              : d.name +
+                " · " +
+                d.base.name +
+                " · " +
+                d.base.sha.slice(0, 9) +
+                " · Committed code only"}
           </small>
           <label>
             What should work when this ships?
@@ -284,7 +292,7 @@ export function Editor({
               }}
             >
               <Check />
-              Save feature
+              {planning ? "Keep edits" : "Save feature"}
             </button>
           </div>
           {error && <Note>{error}</Note>}

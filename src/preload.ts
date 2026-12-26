@@ -34,6 +34,11 @@ const api: Bridge = {
       };
     },
   },
+  backlog: (owner, scope, request, ref) =>
+    ipcRenderer.invoke("backlog", owner, scope, request, ref).then((result) => {
+      if (result.error) throw Error(result.error);
+      return result.value;
+    }),
   sharing: (id, request) =>
     ipcRenderer.invoke("sharing", id, request).then((result) => {
       if (result.error) throw Error(result.error);

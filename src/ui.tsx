@@ -1,3 +1,4 @@
+import { BacklogButton } from "./backlog/view";
 import { useFeatures } from "./features/view";
 import type { Task } from "./tasks/types";
 import { Combine } from "./combine/view";
@@ -149,6 +150,7 @@ function App() {
     owner,
     capacity: tasks.capacity,
     open: openTask,
+    followUp: (followUp) => tasks.prepare({ followUp }),
   });
   const priorOwner = useRef(owner);
   const [restored, restore] = useState<typeof book>();
@@ -1365,7 +1367,7 @@ function App() {
           openPR={openFixPR}
           related={
             <>
-              {task.sourceSession && (
+              {task.sourceSession?.session && (
                 <button onClick={() => origin(task.sourceSession!)}>
                   <MessageSquare />
                   Source session
@@ -1438,7 +1440,7 @@ function App() {
             capacity={tasks.capacity}
             related={
               <>
-                {task.sourceSession && (
+                {task.sourceSession?.session && (
                   <button onClick={() => origin(task.sourceSession!)}>
                     <MessageSquare />
                     Source session
@@ -1477,6 +1479,20 @@ function App() {
         invalidate={ws.invalidate}
         book={book}
         key={JSON.stringify(owner)}
+        backlog={(scope, selected) =>
+          active &&
+          model && (
+            <BacklogButton
+              key={JSON.stringify([owner, scope])}
+              owner={{ ...owner, model: model.id }}
+              tasks={tasks.list}
+              scope={scope}
+              selected={selected}
+              open={features.fromBacklog}
+              single={(issue) => tasks.prepare({ scope, issue })}
+            />
+          )
+        }
         taskLinks={(scope, issue) => (
           <TaskLinks
             scope={scope}

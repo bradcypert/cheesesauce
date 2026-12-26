@@ -1,0 +1,232 @@
+.i-dialog:has(> .bl) {
+  margin: auto;
+  width: min(996px, 96vw);
+  height: min(825px, 94vh);
+  border: 1px solid #474856;
+  border-radius: 14px;
+}
+.bl {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.bl-head,
+.bl-foot {
+  flex: none;
+  padding: 14px 22px;
+}
+.bl-head {
+  border-bottom: 1px solid var(--edge);
+}
+.bl-head button[aria-pressed="true"],
+.bl-rail button[aria-pressed="true"] {
+  background: #373347;
+  color: #e6deff;
+}
+.bl-foot {
+  border-top: 1px solid var(--edge);
+  background: #22232c;
+}
+.bl-content,
+.bl-split {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.bl-split {
+  display: grid;
+  grid-template-columns: minmax(245px, 33%) 1fr;
+}
+.bl-rail,
+.bl-page {
+  overflow: auto;
+  min-width: 0;
+  flex: 1;
+  padding: 22px 26px;
+}
+.bl-rail {
+  background: var(--rail);
+  border-right: 1px solid var(--edge);
+  padding: 14px;
+}
+.bl-rail > .i-line {
+  padding: 6px 10px 13px;
+}
+.bl-rail button {
+  display: block;
+  width: 100%;
+  padding: 11px 12px;
+  margin: 0 0 5px;
+  font-size: 14px;
+  line-height: 1.45;
+}
+.bl-rail button b {
+  display: block;
+  font: 500 12px Jet;
+  color: var(--lav);
+  margin-bottom: 3px;
+}
+.bl-rail button small {
+  margin-top: 4px;
+}
+.bl .bl-find,
+.bl .bl-tab {
+  display: flex;
+  color: var(--lav);
+  margin-top: 12px;
+}
+.bl .bl-tab {
+  margin: 0 0 12px;
+  justify-content: space-between;
+}
+.bl small,
+.bl-page small {
+  font-size: 12px;
+  line-height: 1.55;
+  font-weight: 450;
+  display: block;
+  color: var(--soft);
+}
+.bl-page h2 {
+  font-size: 21px;
+  line-height: 1.25;
+  letter-spacing: -0.4px;
+  margin: 10px 0 14px;
+}
+.bl-page h3 {
+  font-size: 15px;
+  line-height: 1.5;
+  margin: 20px 0 6px;
+}
+.bl-page p,
+.bl-saved p {
+  white-space: pre-wrap;
+  font-size: 14px;
+  line-height: 1.6;
+  color: #cdcedc;
+  margin: 9px 0 14px;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.bl details,
+.bl-page details {
+  margin: 13px 0;
+}
+.bl summary,
+.bl-page summary {
+  cursor: pointer;
+  color: var(--lav);
+  line-height: 1.5;
+}
+.bl-questions {
+  background: #bbabea0e;
+  padding: 10px 15px;
+  border-left: 2px solid var(--lav);
+  margin: 18px 0;
+}
+.bl-item {
+  border-bottom: 1px solid var(--edge);
+  padding: 14px 0;
+}
+.bl-item strong {
+  font-size: 15px;
+  font-weight: 600;
+}
+.bl-item button {
+  flex: none;
+  color: var(--lav);
+}
+.bl-page code {
+  display: block;
+  font: 12px Jet;
+  overflow-wrap: anywhere;
+  padding: 8px;
+  background: var(--rail);
+}
+.bl-page .bl-warn,
+.bl-rail .bl-warn {
+  color: var(--amber);
+}
+.bl input:not([type="checkbox"]),
+.bl select,
+.bl textarea {
+  width: 100%;
+  padding: 10px 12px;
+  background: var(--rail);
+  border: 1px solid #41424c;
+  border-radius: 8px;
+  resize: vertical;
+  line-height: 1.5;
+  min-width: 0;
+}
+.bl textarea {
+  display: block;
+  max-height: 17vh;
+  margin: 0 0 9px;
+}
+.bl-page .bl-comment,
+.bl-map .bl-tasks label {
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+  margin: 8px 0;
+  padding: 9px 0;
+  cursor: pointer;
+  font-weight: 450;
+}
+.bl-map > label {
+  display: block;
+  margin: 13px 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.bl-map > label textarea,
+.bl-map > label select {
+  display: block;
+  margin-top: 5px;
+  font-weight: 450;
+}
+.bl-map .bl-tasks label {
+  margin: 0;
+  border-bottom: 1px solid var(--edge);
+}
+.bl-compare {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 24px;
+}
+.bl-compare > div {
+  min-width: 0;
+}
+.bl-compare > div:nth-child(even) {
+  border-left: 1px solid var(--edge);
+  padding-left: 18px;
+}
+.bl .i-note {
+  flex: none;
+}
+.bl-saved {
+  padding: 0 0 12px;
+}
+.bl-page blockquote {
+  border-left: 2px solid var(--lav);
+  padding-left: 12px;
+  margin: 10px 0;
+  white-space: pre-wrap;
+  user-select: text;
+}
+@media (max-width: 860px) {
+  .bl-page {
+    padding: 16px;
+  }
+  .bl-rail {
+    padding: 10px;
+  }
+  .bl-head,
+  .bl-foot {
+    padding: 12px;
+  }
+}

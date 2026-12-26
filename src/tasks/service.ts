@@ -51,7 +51,10 @@ import {
 
 export interface TaskStore {
   features?(): Feature[];
-  saveFeature?(f: Feature): void;
+  saveFeature?(
+    f: Feature,
+    sharing?: import("../features/share-model").RecordData,
+  ): void;
   resolution?(key: string, value?: string | null): string | null | undefined;
   limit?(): number;
   setLimit?(limit: number): void;

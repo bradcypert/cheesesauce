@@ -1,3 +1,4 @@
+import { testBacklog } from "./backlog-flow.mjs";
 import { testLinear } from "./linear-flow.mjs";
 import { testTask } from "./task-flow.mjs";
 import assert from "node:assert/strict";
@@ -429,7 +430,7 @@ export async function mockGitHub(app) {
                   ? [
                       {
                         user: { login: "sam" },
-                        created_at: new Date().toISOString(),
+                        created_at: "2026-01-01T12:00:00Z",
                         body: "I can reproduce this with a clean profile on Linux.",
                       },
                     ]
@@ -474,6 +475,7 @@ export async function testIssues(app, win) {
   await click("Issues");
   await click("northstar/orbit");
   await win.getByText("What happened").waitFor({ timeout: 5000 });
+  await testBacklog(app, win);
   await win.keyboard.press("Control+i");
   await dialog.getByText(/From #87/).waitFor({ timeout: 4000 });
   assert.equal(

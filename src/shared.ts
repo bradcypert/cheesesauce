@@ -63,6 +63,7 @@ export type Bridge = {
     a: import("./phone/types").PhoneAction,
   ) => Promise<import("./phone/types").PhoneState>;
   tasks: import("./tasks/types").TaskBridge;
+  backlog: import("./backlog/model").Bridge;
   sharing: import("./features/share-model").ShareBridge;
   issues: import("./issues/types").TrackerBridge;
   invoke(
