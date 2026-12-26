@@ -22,7 +22,8 @@ import {
   ChevronRight,
   X,
 } from "lucide-react";
-import { Modal, shortTime } from "../issues/components";
+import type { AuthorTarget } from "../reading/types";
+import { Modal, shortTime, message } from "../issues/components";
 import type { Item, Incoming, SourceResult } from "./model";
 import type { Memory } from "./memory";
 const symbols = {
@@ -36,7 +37,14 @@ const symbols = {
   pause: CirclePause,
   diff: FileDiff,
 };
-const groups = ["Pinned", "Needs you", "Incoming", "Running", "Recent"];
+const groups = [
+  "Pinned",
+  "Needs you",
+  "My PRs",
+  "Incoming",
+  "Running",
+  "Recent",
+];
 export function find(items: Item[], query: string) {
   const words = query.trim().toLowerCase().split(/\s+/);
   return items.filter((i) => {
@@ -171,6 +179,8 @@ export function Home({
   ack,
   external,
   review,
+  openTask,
+  fromUrl,
   preview,
   close,
 }: Props & {
@@ -186,10 +196,16 @@ export function Home({
   seen: Record<string, string>;
   ack: (r: Incoming) => void;
   external: (r: Incoming) => void;
-  review: (r: Incoming) => void;
+  review: (r: Incoming, focus?: AuthorTarget) => void;
+  openTask: (id: string) => void;
+  fromUrl: (url: string) => Promise<void>;
   preview?: Item;
   close: () => void;
 }) {
+  const [paste, setPaste] = useState(false),
+    [url, setUrl] = useState(""),
+    [problem, setProblem] = useState(""),
+    [resolving, setResolving] = useState(false);
   const [project, pick] = useState(() => book.get("project", "")),
     [pins, pin] = useState<string[]>(() => book.get("pins", [])),
     [q, search] = useState(() => book.get("query", "")),
@@ -241,26 +257,55 @@ export function Home({
     const Icon = symbols[i.icon],
       pinned = activePins.has(i.id);
     return (
-      <div className="w-entry" key={i.id}>
-        <button
-          data-item={i.id}
-          className={"w-item w-" + i.icon}
-          onClick={() => enter(i)}
-        >
-          <Icon />
-          <span>
-            <strong>{i.title}</strong>
-            <small>{meta(i)}</small>
-          </span>
-          <span className="w-project" title={i.project}>
-            {i.project}
-          </span>
-          <span className="w-action">
-            {i.action}
-            <ChevronRight />
-          </span>
-        </button>
-        {i.source?.kind === "review" &&
+      <div
+        className={"w-entry" + (i.source?.authored ? " w-authored" : "")}
+        key={i.id}
+      >
+        {i.source?.authored ? (
+          <MyPull
+            row={i.source}
+            title={() => enter(i)}
+            review={(focus) => {
+              book.put("focus", i.id);
+              review(i.source!, focus);
+            }}
+            openTask={openTask}
+          />
+        ) : (
+          <button
+            data-item={i.id}
+            className={"w-item w-" + i.icon}
+            onClick={() => enter(i)}
+          >
+            <Icon />
+            <span>
+              <strong>{i.title}</strong>
+              <small>{meta(i)}</small>
+            </span>
+            <span className="w-project" title={i.project}>
+              {i.project}
+            </span>
+            <span className="w-action">
+              {i.action}
+              <ChevronRight />
+            </span>
+          </button>
+        )}
+        {i.linked
+          ?.filter((r) => r.authored)
+          .map((r) => (
+            <button
+              key={r.id}
+              className="g-launch"
+              title={r.title}
+              onClick={() => review(r, "Overview")}
+            >
+              {r.display} · {r.authored!.failed.length} failed ·{" "}
+              {r.authored!.unanswered} unanswered
+            </button>
+          ))}
+        {!i.source?.authored &&
+          i.source?.kind === "review" &&
           i.source.scope?.provider === "github" && (
             <button className="g-launch" onClick={() => review(i.source!)}>
               Review PR
@@ -328,6 +373,10 @@ export function Home({
                 ? "Checked " + shortTime(Math.min(...updated))
                 : "Local work"}
           </small>
+          <button className="w-open-pr" onClick={() => setPaste(true)}>
+            <GitPullRequest />
+            Open my PR
+          </button>
           <button className="w-refresh" disabled={busy} onClick={refresh}>
             <RefreshCw className={busy ? "spin" : ""} />
             Refresh
@@ -471,6 +520,44 @@ export function Home({
           ) : null;
         })}
       </div>
+      {paste && (
+        <Modal narrow title="Open my PR" close={() => setPaste(false)}>
+          <form
+            className="i-scroll w-paste"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (resolving) return;
+              setResolving(true);
+              setProblem("");
+              try {
+                await fromUrl(url);
+              } catch (e) {
+                setProblem(message(e));
+              } finally {
+                setResolving(false);
+              }
+            }}
+          >
+            <label>
+              GitHub pull request URL
+              <input
+                autoFocus
+                value={url}
+                onChange={(e) => setUrl(e.target.value)}
+                placeholder="https://github.com/owner/repo/pull/123"
+              />
+            </label>
+            {problem && (
+              <p className="w-warning" role="alert">
+                {problem}
+              </p>
+            )}
+            <button className="i-primary" disabled={resolving || !url.trim()}>
+              {resolving ? "Checking access…" : "Open pull request"}
+            </button>
+          </form>
+        </Modal>
+      )}
       {preview && (
         <Modal narrow title={preview.title} close={close}>
           <div className="i-scroll w-preview">
@@ -527,6 +614,88 @@ export function Home({
           </div>
         </Modal>
       )}
+    </div>
+  );
+}
+
+function MyPull({
+  row,
+  title,
+  review,
+  openTask,
+}: {
+  row: Incoming;
+  title: () => void;
+  review: (focus: AuthorTarget) => void;
+  openTask: (id: string) => void;
+}) {
+  const a = row.authored!;
+  return (
+    <div className="w-own">
+      <button className="w-own-title" data-item={row.id} onClick={title}>
+        <GitPullRequest />
+        <strong>{row.title}</strong>
+        <small>
+          {row.project} #{row.display.split("#")[1]}
+          {a.draft ? " · Draft" : ""}
+        </small>
+      </button>
+      <div className="w-signals">
+        {a.pendingReply && (
+          <button className="ask" onClick={() => review("Threads")}>
+            Reply unconfirmed
+          </button>
+        )}
+        {a.failed.length > 0 && (
+          <button className="bad" onClick={() => review("Checks")}>
+            <CircleAlert />
+            {a.failed[0]} failed
+            {a.failed.length > 1 ? " +" + (a.failed.length - 1) : ""}
+          </button>
+        )}
+        {a.blockers.map((b) => (
+          <button key={b} className="bad" onClick={() => review("Overview")}>
+            {b}
+          </button>
+        ))}
+        {a.review && (
+          <button onClick={() => review("Overview")}>{a.review}</button>
+        )}
+        {a.unanswered > 0 && (
+          <button className="ask" onClick={() => review("Threads")}>
+            <MessageSquare />
+            {a.unanswered} unanswered
+          </button>
+        )}
+        {a.running > 0 && (
+          <button onClick={() => review("Checks")}>{a.running} running</button>
+        )}
+        {a.waiting > 0 && (
+          <button onClick={() => review("Waiting")}>
+            {a.waiting} waiting for review
+          </button>
+        )}
+        {a.warnings.length > 0 && (
+          <button
+            className="ask"
+            title={a.warnings.join(" ")}
+            onClick={() => review("Overview")}
+          >
+            {a.warnings[0]}
+          </button>
+        )}
+        {!a.running && !a.failed.length && !a.warnings.length && (
+          <button className="ok" onClick={() => review("Checks")}>
+            <Check />
+            No failing checks
+          </button>
+        )}
+        {row.task && (
+          <button onClick={() => openTask(row.task!)}>
+            Open task <ChevronRight />
+          </button>
+        )}
+      </div>
     </div>
   );
 }

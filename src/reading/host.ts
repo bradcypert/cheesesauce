@@ -4,7 +4,14 @@ export interface Snapshot {
   read(path: string): Promise<string>;
 }
 export type Comparison = { old: Snapshot; next: Snapshot };
+export interface AuthorHost {
+  resolve(url: string): Promise<PullKey>;
+  details(data: PullData): Promise<import("./types").AuthorDetails>;
+  reply(key: PullKey, root: string, body: string): Promise<string>;
+  log(data: PullData, job: string): Promise<string>;
+}
 export interface ReviewHost {
+  readonly authors?: AuthorHost;
   readonly publication?: ReviewPublisher;
   open(key: PullKey): Promise<PullData>;
   verify(data: PullData): Promise<void>;

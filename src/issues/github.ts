@@ -1,3 +1,4 @@
+import { authoredPage } from "../reading/github-author";
 import { incomingId, type Feed } from "../workspace/discovery";
 import type { Incoming } from "../workspace/model";
 import type { Identity } from "./types";
@@ -204,8 +205,11 @@ export class GitHub implements Tracker {
     const u = (await this.api("user")) as User;
     return { id: String(u.id), name: u.login };
   }
+  readonly supportsAuthored = true;
   readonly supportsTeamReviews = true;
-  async incoming(feed: Feed, user: Identity, cursor = "1") {
+  async incoming(feed: Feed, user: Identity, cursor?: string) {
+    if (feed === "authored") return authoredPage(this.api, user, cursor);
+    cursor ??= "1";
     const review = feed !== "assignments";
     const filter = {
       assignments: "is:issue assignee:@me",

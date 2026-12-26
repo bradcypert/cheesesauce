@@ -306,6 +306,16 @@ test("a stale archived assignment on a later page does not erase active work", a
   const searches: string[] = [];
   let denied = false;
   const github = new GitHub(async (path) => {
+    if (path === "graphql")
+      return {
+        data: {
+          viewer: {
+            login: user.name,
+            databaseId: 42,
+            pullRequests: { nodes: [], pageInfo: { hasNextPage: false } },
+          },
+        },
+      };
     if (path === "user") return { id: 42, login: user.name };
     if (path.startsWith("repos/")) {
       if (denied && path === "repos/orbit/other")

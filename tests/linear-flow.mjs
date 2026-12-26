@@ -128,7 +128,61 @@ export async function testLinear(app, win) {
   await teamReview.waitFor({ state: "hidden" });
   await home.locator(".w-refresh:enabled").waitFor();
   await home.getByText("Connected sources", { exact: true }).waitFor();
+  await home.getByRole("heading", { name: /My PRs/ }).waitFor();
   await win.screenshot({ path: "release/workspace.png", scale: "css" });
+  const beforeReplies = await app.evaluate(() => globalThis.writes.length);
+  await click("Windows failed");
+  await win.getByText("Expected an empty shortcut to be ignored.").waitFor();
+  assert.equal(
+    await win.getByRole("button", { name: "Finish review" }).count(),
+    0,
+  );
+  await click("Back to Home");
+  await click("1 unanswered");
+  await win
+    .getByLabel("Review thread", { exact: true })
+    .selectOption("previous");
+  await win.getByText("Previously resolved note").waitFor();
+  await click("Back to Home");
+  await click("1 unanswered");
+  await win.getByText("Can an empty shortcut reach the lookup?").waitFor();
+  await win.getByLabel("Reply to thread").fill("Private draft");
+  await win.reload();
+  await win.getByLabel("Reply to thread").waitFor();
+  assert.equal(
+    await win.getByLabel("Reply to thread").inputValue(),
+    "Private draft",
+  );
+  await win.screenshot({ path: "release/my-pr.png", scale: "css" });
+  await click("Draft with agent");
+  await dialog.getByLabel("Include this line of code").check();
+  await click("Send to agent");
+  await click("Replace draft");
+  await click("Preview reply");
+  await dialog.getByText("Posting as @avery").waitFor();
+  assert.equal(
+    await app.evaluate(() => globalThis.writes.length),
+    beforeReplies,
+  );
+  await win.screenshot({ path: "release/pr-author-reply.png", scale: "css" });
+  await click("Post reply");
+  await win.getByText("Reply unconfirmed", { exact: true }).last().waitFor();
+  await win.reload();
+  await click("Check submission");
+  await win.getByText("Reply posted to GitHub.").waitFor();
+  assert.equal(
+    await app.evaluate(() => globalThis.writes.length),
+    beforeReplies + 1,
+  );
+  await click("Back to Home");
+  await home.getByText("1 waiting for review").waitFor();
+  await click("Open my PR");
+  await dialog
+    .getByLabel("GitHub pull request URL")
+    .fill("https://github.com/northstar/studio/pull/92");
+  await click("Open pull request");
+  await win.getByText("Your PR · Draft").waitFor();
+  await click("Back to Home");
   await home
     .getByRole("button", { name: "Pin Fix the shortcut palette", exact: true })
     .click();

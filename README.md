@@ -29,11 +29,22 @@ Open **Home** with **Ctrl+Shift+H** on Windows or Linux and **Cmd+Shift+H** on m
 - **Incoming** shows open assignments across accessible GitHub repositories and Linear teams, direct GitHub review requests and Linear review notifications. GitHub discovery skips archived repositories and checks direct requests separately. Enable **Team reviews** to also fetch requests for your teams. Linear supplies an opaque PR identifier in notifications. Open the Linear inbox to check whether the request is still outstanding.
 - Pin work to keep it at the top. Marking something seen changes only this desktop’s queue. Search and **Recent** still include acknowledged items. Updated issues, new notifications and changed PR heads can return to Incoming.
 
-Opening Home or Find work checks tracker identities and refreshes feeds older than three minutes. Use **Refresh** to check now. Each scan reads up to three pages per feed (75 GitHub or 150 Linear records) and checks all pending draft projects in batches of four per tracker. Expand the source status to see whether more results are available or a service needs attention. No agent request is involved.
+Opening Home or Find work checks tracker identities, fetches My PRs and refreshes assignment and review feeds older than three minutes. Use **Refresh** to check now. Each scan reads up to three pages per feed (75 GitHub or 150 Linear records) and checks all pending draft projects in batches of four per tracker. Expand the source status to see whether more results are available or a service needs attention. No agent request is involved.
 
 If a tracker rate-limits a refresh, Home keeps the pages it received and marks earlier results for the same verified account as potentially stale. Confirmed closures and withdrawn requests stay off the list. If Cheesesauce cannot verify access to a draft, it hides the draft on Home and in Issues. Reconnect the original account and project to see it again. Saved drafts remain on this device.
 
 The desktop reopens your last main view for the signed-in account. It remembers Home filters and pins, the current conversation, unsent messages, plan edits and revision-specific inline comment drafts. Attachments must be selected again. A changed revision keeps earlier comment text separate so you can check its placement. Restarting never reopens confirmation dialogs or resumes a command.
+
+## Work through my pull requests
+
+Open **Home → My PRs** to see open and draft GitHub PRs you authored, including PRs created from the terminal or on GitHub. Use **Open my PR** to paste a GitHub.com PR URL. You can read, investigate and reply without a checkout or a local task. If a PR is linked to an active task, its shortcut appears alongside the task.
+
+- Select a failed check to see the results for the current commit. **Checks** distinguishes required and optional checks when GitHub supplies that information. **Show failed step log** fetches an excerpt on demand for recognized GitHub Actions jobs. Check excerpts for private information before sharing. **Overview** shows merge conflicts, review decisions and blockers reported by GitHub.
+- Select **unanswered** to open the review threads beside the diff. An unresolved inline thread counts as unanswered when the most recent comment came from someone else. Your reply moves it to waiting. Outdated threads stay accessible, and resolved threads stay out of the count. General PR discussion and review summaries are in **Discussion**.
+- Write a reply directly or choose **Draft with agent**. Review the thread and optional source line, add guidance and choose **Send to agent**. Your private draft, unrelated threads and logs are excluded. Inspect the suggestion before copying it into the editor. Reply drafts are saved locally for that PR, thread and account.
+- Choose **Preview reply** to check the destination, identity and exact message. Only **Post reply** sends it. A new commit, edited comment or resolved conversation invalidates the preview. Refresh and read the latest thread before confirming again. Posting leaves the thread open. If a response is lost, **Check submission** looks for a matching reply. Further replies on this PR are blocked while the result is uncertain.
+
+Home checks up to 45 recently updated PRs outside archived repositories, with up to 100 check results and 40 review threads per PR. Opening a PR requests up to 100 threads and the latest 50 comments in each. Check GitHub directly for incomplete results. Cheesesauce disables replies to incomplete threads. Applying fixes to an outside PR branch is planned for the next stage.
 
 ## Review a teammate’s pull request
 

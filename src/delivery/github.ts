@@ -72,7 +72,11 @@ function clean(text: string) {
     .trim()
     .slice(0, 8000);
 }
-function failedLog(repository: string, job: string): Promise<string> {
+export function failedLog(
+  repository: string,
+  job: string,
+  env: NodeJS.ProcessEnv = cliEnvironment(),
+): Promise<string> {
   return new Promise((resolve) => {
     execFile(
       githubBinary(),
@@ -90,10 +94,12 @@ function failedLog(repository: string, job: string): Promise<string> {
         timeout: 20000,
         maxBuffer: 4 * 1024 * 1024,
         encoding: "utf8",
-        env: cliEnvironment(),
+        env,
       },
       (err, stdout) =>
-        resolve(err ? "Failed step log unavailable." : stdout.slice(-4500)),
+        resolve(
+          err ? "Failed step log unavailable." : clean(stdout.slice(-4500)),
+        ),
     );
   });
 }

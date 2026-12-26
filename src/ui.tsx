@@ -4,7 +4,7 @@ import { PhoneControl } from "./phone/view";
 import { Home, Switcher, WorkspaceNav } from "./workspace/view";
 import { useWorkspace } from "./workspace/use-workspace";
 import { PullReview } from "./reading/PullReview";
-import type { PullKey } from "./reading/types";
+import type { PullKey, AuthorTarget } from "./reading/types";
 import type { View, Item } from "./workspace/model";
 import { useEffect, useRef, useState, useLayoutEffect, useMemo } from "react";
 import { createRoot } from "react-dom/client";
@@ -105,6 +105,7 @@ function App() {
   const tasks = useTasks(active?.id);
   const task = tasks.task;
   const [pull, setPull] = useState<PullKey>();
+  const [pullFocus, focusPull] = useState<AuthorTarget>();
   const [home, setHome] = useState(false),
     [report, setReport] = useState(false);
   const owner = useMemo(
@@ -163,7 +164,10 @@ function App() {
     select(id);
     if (!carry) write(book.get("compose:" + (id ?? ""), ""));
     setHome(view.kind === "home");
-    if (view.kind === "home") setPull(view.pull);
+    if (view.kind === "home") {
+      setPull(view.pull);
+      focusPull(undefined);
+    }
     activate(view.kind === "issues");
     tasks.select(view.kind === "task" ? (view.id ?? "") : "");
     restore(book);
@@ -227,6 +231,18 @@ function App() {
     follow.current = y === null;
     history.current.scrollTop = y ?? history.current.scrollHeight;
   }, [book, restored, selected, home, issues, task?.id]);
+  function reviewPull(item: NonNullable<Item["source"]>, focus?: AuthorTarget) {
+    if (!item.scope) return;
+    showHome();
+    focusPull(focus);
+    setPull({
+      host: item.scope.provider,
+      account: item.account,
+      repository: item.scope.project.name,
+      repositoryId: item.scope.project.id,
+      number: Number(item.display.split("#").at(-1)),
+    });
+  }
   async function openItem(item: Item) {
     setPull(undefined);
     ws.find(false);
@@ -243,6 +259,7 @@ function App() {
       return;
     }
     if (!r) return;
+    if (r.authored) return reviewPull(r);
     if (!home) showHome();
     if (!r.scope || r.kind === "review") {
       ws.inspect(item.id);
@@ -1141,7 +1158,7 @@ function App() {
           }
           owner={owner}
           item={pull}
-
+          initialFocus={pullFocus}
           back={showHome}
           capture={(text) => capture("create", undefined, text)}
           toggle={() => toggle(!panel)}
@@ -1149,16 +1166,18 @@ function App() {
       )}
       {home && !task && !pull && (
         <Home
-          review={(item) => {
-            ws.inspect(undefined);
-            if (item.scope)
-              setPull({
-                host: item.scope.provider,
-                account: item.account,
-                repository: item.scope.project.name,
-                repositoryId: item.scope.project.id,
-                number: Number(item.display.split("#").at(-1)),
-              });
+          review={reviewPull}
+          openTask={openTask}
+          fromUrl={async (url) => {
+            const id = ++navigation.current;
+            const { resolvedKey } = await window.desktop.reading(owner, {
+              type: "resolvePull",
+              url,
+            });
+            if (id === navigation.current && resolvedKey) {
+              focusPull(undefined);
+              setPull(resolvedKey);
+            }
           }}
           key={"home:" + JSON.stringify(owner)}
           {...ws.props}

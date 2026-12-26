@@ -10,6 +10,7 @@ import { RateLimited, Rejected, type Tracker } from "../issues/tracker";
 import { scopeId, type Incoming, type SourceResult } from "./model";
 
 const feedNames = {
+  authored: "My PRs",
   assignments: "Assignments",
   reviews: "Review requests",
   teamReviews: "Team reviews",
@@ -21,6 +22,7 @@ export type IncomingPage = Page<Incoming> & {
   throttled?: boolean;
 };
 export interface Source extends Pick<Tracker, "identity" | "project" | "info"> {
+  readonly supportsAuthored?: boolean;
   readonly supportsTeamReviews?: boolean;
   incoming(feed: Feed, user: Identity, cursor?: string): Promise<IncomingPage>;
 }
@@ -105,6 +107,7 @@ export class Discovery {
             const user = await source.identity();
             const saved = previous.filter((s) => s.owner === user.id);
             const requested: Feed[] = ["assignments", "reviews"];
+            if (source.supportsAuthored) requested.push("authored");
             if (includeTeams && source.supportsTeamReviews)
               requested.push("teamReviews");
             const feeds = await Promise.all(
@@ -112,6 +115,7 @@ export class Discovery {
                 const title = name + " · " + feedNames[feed];
                 const prior = saved.find((s) => s.name === title);
                 if (
+                  feed !== "authored" &&
                   !force &&
                   prior?.checked &&
                   Date.now() - prior.checked < 180000 &&
@@ -190,7 +194,7 @@ export class Discovery {
         };
       partial = true;
     }
-    if (partial && !denied)
+    if (partial && !denied && feed !== "authored")
       for (const row of prior?.rows ?? [])
         if (!rows.has(row.id) && !removed.has(row.id)) rows.set(row.id, row);
     return {
@@ -205,9 +209,11 @@ export class Discovery {
         : throttled
           ? "Rate limit reached. Earlier items may be stale. Try refreshing later."
           : partial
-            ? prior?.checked
-              ? "Partial results. Earlier items may be stale."
-              : "Incomplete response. Refresh to try again."
+            ? feed === "authored"
+              ? "Some pull requests could not be verified. Refresh to retry."
+              : prior?.checked
+                ? "Partial results. Earlier items may be stale."
+                : "Incomplete response. Refresh to try again."
             : undefined,
     };
   }

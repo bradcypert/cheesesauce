@@ -11,6 +11,14 @@ const plan = {
 };
 export function taskResponse(input) {
   const text = JSON.stringify(input);
+  if (text.includes("Draft a pull request reply")) {
+    assert.ok(text.includes("Can an empty shortcut reach the lookup?"));
+    assert.ok(text.includes("return key.trim()"));
+    assert.ok(!text.includes("Private draft"));
+    return {
+      reply: "The lookup still receives an empty key. I’ll add coverage.",
+    };
+  }
   if (text.includes("Pull request investigation.")) {
     assert.ok(
       !text.includes("Does this account for a blank key?"),

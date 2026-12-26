@@ -676,3 +676,121 @@
   overflow-wrap: anywhere;
   margin: 8px 0;
 }
+.g-title .a-summary {
+  gap: 12px;
+  margin: 3px 0;
+  flex-wrap: wrap;
+}
+.a-summary strong,
+.a-success {
+  color: var(--green);
+}
+.g-review .a-fail {
+  color: #ffa29a;
+}
+.a-author .g-topic strong,
+.a-author button,
+.a-author .a-target {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.a-author svg {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+}
+.a-author .a-warning,
+.a-target span {
+  color: var(--amber);
+  font-size: 12px;
+}
+.a-author .a-index,
+.a-author .a-target button {
+  color: var(--lilac);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+  padding: 6px 0;
+}
+.a-author .a-index {
+  border-top: 1px solid var(--edge);
+  width: 100%;
+  border-radius: 0;
+  margin-top: 10px;
+}
+.a-author textarea,
+.a-confirm textarea,
+.w-paste input,
+.a-select select {
+  display: block;
+  resize: vertical;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--edge);
+  color: var(--ink);
+  background: #13141a;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.a-select {
+  display: block;
+  position: relative;
+  margin-bottom: 12px;
+}
+.a-select select {
+  appearance: none;
+  padding-right: 30px;
+  text-overflow: ellipsis;
+}
+.a-select svg {
+  position: absolute;
+  right: 10px;
+  top: 12px;
+  pointer-events: none;
+}
+.a-target {
+  margin-bottom: 10px;
+}
+.a-author .i-line {
+  flex-wrap: wrap;
+  margin-top: 10px;
+  gap: 6px;
+}
+.a-author .i-line button {
+  font-size: 12px;
+  padding: 7px 9px;
+}
+.a-author .a-unconfirmed {
+  border-left: 2px solid var(--amber);
+  padding: 8px 12px;
+  margin-bottom: 12px;
+}
+.a-confirm blockquote {
+  border-left: 2px solid var(--lilac);
+  margin: 0;
+  padding: 5px 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+}
+.a-confirm p,
+.a-confirm pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.a-confirm .a-evidence {
+  margin: 5px 0 12px;
+}
+.a-confirm .a-evidence p {
+  margin: 6px 0;
+}
+.a-confirm blockquote {
+  margin-bottom: 18px;
+}
+.g-review .g-title .i-line {
+  flex-wrap: wrap;
+}

@@ -15,6 +15,8 @@ import { anchor, label, locate, type Anchor } from "../review/diff";
 import { Editor } from "../review/thread";
 import { useReviewActions } from "./Actions";
 import { Guide } from "./Guide";
+import { AuthorPanel } from "./AuthorPanel";
+import type { AuthorFocus, AuthorTarget } from "./types";
 import { SubmitReview } from "./SubmitReview";
 import { outcomes } from "./types";
 import type { Launch, PullKey, ReviewDraft as Draft } from "./types";
@@ -22,6 +24,7 @@ type Props = {
   owner: Audience;
   agent?: { name: string; model: string };
   item: PullKey;
+  initialFocus?: AuthorTarget;
   back: () => void;
   toggle: () => void;
   capture: (text: string) => void;
@@ -73,6 +76,18 @@ export function PullReview(props: Props) {
               })
               .catch(fail),
         );
+        // An explicit Home shortcut takes precedence over the last thread.
+        // Ordinary opens and restarts keep the saved position.
+        if (
+          round === 0 &&
+          (props.initialFocus === "Threads" || props.initialFocus === "Waiting")
+        ) {
+          const waiting = props.initialFocus === "Waiting";
+          const thread = launch.pull.authorDetails?.threads.find(
+            (t) => !t.resolved && t.comments.at(-1)?.mine === waiting,
+          );
+          if (thread) book.setItem("author-thread", thread.id);
+        }
         set({ launch, book });
       })
       .catch(fail);
@@ -136,6 +151,7 @@ export function PullReview(props: Props) {
         <Workspace
           key={round}
           {...props}
+          initialFocus={round === 0 ? props.initialFocus : undefined}
           {...review}
           reload={() => refresh((n) => n + 1)}
         />
@@ -148,6 +164,7 @@ export function PullReview(props: Props) {
 }
 function Workspace({
   agent,
+  initialFocus,
   owner,
   capture,
   launch,
@@ -157,7 +174,21 @@ function Workspace({
   const { pull, source } = launch;
   const version = [pull.base, pull.mergeBase, pull.head].join("/");
   const body = useRef<HTMLDivElement>(null);
-  const [panel, open] = useState<"Discussion" | "Checks" | "Drafts">();
+  type Panel = AuthorFocus | "Discussion" | "Drafts";
+  const [panel, setPanel] = useState<Panel | undefined>(() =>
+    pull.mine
+      ? launch.pendingReply || initialFocus === "Waiting"
+        ? "Threads"
+        : (initialFocus ??
+          book.get<Panel | undefined>("author-panel", undefined))
+      : undefined,
+  );
+  useEffect(() => {
+    if (pull.mine) book.put("author-panel", panel);
+  }, [panel, pull.mine, book]);
+  function open(p: Panel | undefined) {
+    setPanel(p);
+  }
   const [notes, save] = useState<Draft[]>(() => book.get("notes", [])),
     [draft, edit] = useState<Draft | undefined>(() =>
       book.get("writing", undefined),
@@ -275,7 +306,7 @@ function Workspace({
         point,
         version,
         text: active?.text ?? "",
-        private: active?.private ?? false,
+        private: pull.mine || active?.private || false,
         original: active?.original,
       });
     } catch (e) {
@@ -301,7 +332,7 @@ function Workspace({
         version,
         text,
         point: location,
-        private: privateNote,
+        private: pull.mine || privateNote,
       });
       open(undefined);
       const file = document.getElementById(
@@ -436,21 +467,39 @@ function Workspace({
     );
   }
   const passed = pull.checks.filter((c) => c.status === "success").length;
+  const own = pull.authorDetails;
+  const panels: Panel[] = pull.mine
+    ? ["Overview", "Checks", "Threads", "Discussion", "Drafts"]
+    : ["Discussion", "Checks", "Drafts"];
   const summary = {
+    Overview: "",
+    Threads: own ? own.summary.unanswered + " unanswered" : "—",
     Discussion: pull.discussion.length,
-    Checks: passed + "/" + pull.checks.length,
+    Checks: own
+      ? own.summary.failed.length
+        ? own.summary.failed.length + " failed"
+        : own.checks.length
+      : passed + "/" + pull.checks.length,
     Drafts: earlier.length,
   };
   const pane = panel && (
     <section className="g-inspect">
       <div className="g-head i-line">
-        <strong>{panel}</strong>
+        <strong>
+          {pull.mine && panel === "Drafts" ? "Private notes" : panel}
+        </strong>
         <button onClick={() => open(undefined)} aria-label="Hide panel">
           <X />
         </button>
       </div>
       <div className="g-pane">
-        {panel === "Discussion" ? (
+        {pull.mine &&
+        (panel === "Checks" || panel === "Threads" || panel === "Overview") ? (
+          <AuthorPanel
+            key={panel}
+            {...{ owner, launch, agent, book, reload, panel, open }}
+          />
+        ) : panel === "Discussion" ? (
           <>
             <h4>@{pull.author} · Description</h4>
             <p>{pull.body || "No description."}</p>
@@ -478,7 +527,10 @@ function Workspace({
           </>
         ) : (
           <>
-            <p>Only on this desktop. Click a line number to start a draft.</p>
+            <p>
+              Only on this desktop. Click a line number to{" "}
+              {pull.mine ? "write a note" : "start a draft"}.
+            </p>
             {earlier.map(card)}
           </>
         )}
@@ -495,7 +547,7 @@ function Workspace({
           </h2>
           <div className="i-line">
             {!delta && actions.controls}
-            {!delta && (
+            {!delta && !pull.mine && (
               <button className="i-primary" onClick={() => submit(true)}>
                 {pending ? "Check submission" : "Finish review"}
               </button>
@@ -503,6 +555,32 @@ function Workspace({
           </div>
         </div>
         {actions.modal}
+        {pull.mine && (
+          <div className="i-line a-summary">
+            <strong>Your PR{own?.summary.draft ? " · Draft" : ""}</strong>
+            <code title={pull.branch + " → " + pull.target}>
+              {pull.branch} → {pull.target}
+            </code>
+            <code title={pull.head}>{pull.head.slice(0, 8)}</code>
+            {own?.summary.blockers.map((b) => (
+              <button
+                key={b}
+                className="a-fail"
+                onClick={() => open("Overview")}
+              >
+                {b}
+              </button>
+            ))}
+            {own?.summary.review && (
+              <button onClick={() => open("Overview")}>
+                {own.summary.review}
+              </button>
+            )}
+            {launch.pendingReply && (
+              <button onClick={() => open("Threads")}>Reply unconfirmed</button>
+            )}
+          </div>
+        )}
         {finish && (
           <SubmitReview
             {...{ owner, launch, notes, book, reload }}
@@ -563,21 +641,26 @@ function Workspace({
           </div>
         )}
         <div className="i-line">
-          <span>@{pull.author}</span>
-          <code title={pull.branch + " → " + pull.target}>
-            {pull.branch} → {pull.target}
-          </code>
-          <code title={pull.head}>{pull.head.slice(0, 8)}</code>
-          <div className="spacer" />
+          {!pull.mine && (
+            <>
+              <span>@{pull.author}</span>
+              <code title={pull.branch + " → " + pull.target}>
+                {pull.branch} → {pull.target}
+              </code>
+              <code title={pull.head}>{pull.head.slice(0, 8)}</code>
+              <div className="spacer" />
+            </>
+          )}
           {!delta &&
-            (["Discussion", "Checks", "Drafts"] as const).map((name) => (
+            panels.map((name) => (
               <button
                 key={name}
                 className={panel === name ? "chosen" : ""}
                 onClick={() => open(name === panel ? undefined : name)}
               >
                 {name === "Discussion" && <MessageSquare />}
-                {name} {summary[name]}
+                {pull.mine && name === "Drafts" ? "Notes" : name}{" "}
+                {summary[name]}
               </button>
             ))}
         </div>
@@ -653,12 +736,14 @@ function Workspace({
               {range && active && active.point.end === row && (
                 <>
                   <div className="i-line g-kind">
-                    <button
-                      aria-pressed={!active.private}
-                      onClick={() => change({ ...active, private: false })}
-                    >
-                      Comment draft
-                    </button>
+                    {!pull.mine && (
+                      <button
+                        aria-pressed={!active.private}
+                        onClick={() => change({ ...active, private: false })}
+                      >
+                        Comment draft
+                      </button>
+                    )}
                     <button
                       aria-pressed={active.private}
                       onClick={() => change({ ...active, private: true })}
@@ -695,14 +780,15 @@ function Workspace({
           {pull.warnings.length > 0 && <Note>{pull.warnings.join(" ")}</Note>}
           {earlier.some((n) => n.version !== version) && (
             <Note>
-              Earlier drafts are available in Drafts. Review them against this
-              revision.
+              Earlier drafts are available in {pull.mine ? "Notes" : "Drafts"}.
+              Review them against this revision.
             </Note>
           )}
           <div className="r-tip">
             <small>
-              Click a line number to draft feedback · Shift-click for a range ·
-              Select a name to follow it
+              Click a line number to{" "}
+              {pull.mine ? "write a private note" : "draft feedback"} ·
+              Shift-click for a range · Select a name to follow it
             </small>
           </div>
         </Guide>

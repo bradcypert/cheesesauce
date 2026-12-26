@@ -12,6 +12,7 @@ export type View = {
 export type Audience = { provider: string; account: string };
 export type Incoming = {
   id: string;
+  authored?: import("../reading/types").AuthorSummary;
   provider: string;
   account: string;
   project: string;
@@ -51,7 +52,7 @@ export type WorkspaceBridge = {
   ) => Promise<SourceResult[]>;
   open: (owner: Audience, id: string) => Promise<void>;
 };
-export type Group = "Needs you" | "Incoming" | "Running" | "Recent";
+export type Group = "My PRs" | "Needs you" | "Incoming" | "Running" | "Recent";
 export type Item = {
   id: string;
   project: string;
@@ -254,6 +255,29 @@ export function localItems(
     })),
   ];
 }
+export function authorReason(a: NonNullable<Incoming["authored"]>) {
+  return (
+    [
+      a.pendingReply ? "Reply unconfirmed" : "",
+      ...a.blockers,
+      a.review,
+      a.failed.length
+        ? a.failed[0] +
+          " failed" +
+          (a.failed.length > 1 ? " +" + (a.failed.length - 1) : "")
+        : "",
+      a.running ? a.running + " running" : "",
+      a.unanswered
+        ? a.unanswered + " unanswered"
+        : a.waiting
+          ? "Waiting for reviewer"
+          : "",
+      ...a.warnings,
+    ]
+      .filter(Boolean)
+      .join(" · ") || "No outstanding feedback"
+  );
+}
 export function combine(
   base: Item[],
   tasks: Task[],
@@ -263,7 +287,66 @@ export function combine(
   const items = base.map((i) => ({ ...i })),
     byId = new Map(items.map((i) => [i.id, i]));
   const merged = new Map<string, Item>();
+  const own = incoming.filter((r) => r.authored);
   for (const r of incoming) {
+    if (
+      r.kind === "review" &&
+      !r.authored &&
+      r.url &&
+      own.some(
+        (a) =>
+          a.account === r.account &&
+          a.url?.toLowerCase() === r.url?.toLowerCase(),
+      )
+    )
+      continue;
+    if (r.authored) {
+      const a = r.authored;
+      const linked = tasks.find(
+        (t) =>
+          t.delivery?.pull?.url.toLowerCase() === r.url?.toLowerCase() &&
+          t.delivery?.destination?.account === r.account &&
+          t.delivery.destination.repositoryId === r.scope?.project.id,
+      );
+      const target = linked && byId.get("task:" + linked.id);
+      if (target && target.group !== "Recent") {
+        target.linked = [...(target.linked ?? []), r];
+        target.keywords +=
+          " " + r.title + " " + r.display + " " + authorReason(a);
+        continue;
+      }
+      if (target && items.includes(target))
+        items.splice(items.indexOf(target), 1);
+      items.push({
+        id: r.id,
+        project: r.project,
+        projectId: scopeId(r.scope!),
+        title: r.title,
+        reason: authorReason(a),
+        action: "Open PR",
+        group: "My PRs",
+        updated: r.updated,
+        priority: a.pendingReply
+          ? 0
+          : a.failed.length || a.blockers.length
+            ? 1
+            : a.unanswered || a.review === "Changes requested"
+              ? 2
+              : 4,
+        icon: "pull",
+        keywords: [
+          r.display,
+          r.url,
+          r.provider,
+          target?.title,
+          target?.keywords,
+          ...a.failed,
+        ].join(" "),
+        source: { ...r, task: linked?.id },
+        linked: target?.linked,
+      });
+      continue;
+    }
     const scope = r.scope;
     const matches = (id: string, s: Scope) =>
       !!scope && id === r.issue?.id && scopeId(s) === scopeId(scope);

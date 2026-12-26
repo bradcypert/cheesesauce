@@ -632,15 +632,17 @@ export function useReviewActions({
                       <div className="i-line">
                         {l?.point && result.version === version && (
                           <>
-                            <button
-                              disabled={occupied}
-                              onClick={() => {
-                                close();
-                                draft(l.point!, item.text, false);
-                              }}
-                            >
-                              Draft comment
-                            </button>
+                            {!pull.mine && (
+                              <button
+                                disabled={occupied}
+                                onClick={() => {
+                                  close();
+                                  draft(l.point!, item.text, false);
+                                }}
+                              >
+                                Draft comment
+                              </button>
+                            )}
                             <button
                               disabled={occupied}
                               onClick={() => {

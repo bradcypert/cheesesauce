@@ -1,3 +1,4 @@
+import { Replies } from "./replies";
 import { Publication } from "./publication";
 import { RecentReviews } from "./recent";
 import type { PublishRequest } from "./types";
@@ -38,6 +39,7 @@ function local(t: Task, tree: string): Snapshot {
 }
 type Open = {
   publication?: Publication;
+  replies?: Replies;
   parent?: string;
   work: ReviewWork;
   owner: string;
@@ -118,12 +120,18 @@ export class Reading {
       for (const review of this.open.values()) {
         review.work.close();
         review.publication?.close();
+        review.replies?.close();
       }
       this.open.clear();
     }
   }
   async handle(owner: Audience, req: Request): Promise<Response> {
     const actor = JSON.stringify([owner.provider, owner.account]);
+    if (req.type === "resolvePull") {
+      const api = this.hosts.get("github")?.authors;
+      if (!api) throw Error("GitHub unavailable.");
+      return { resolvedKey: await api.resolve(req.url) };
+    }
     if (req.type === "open") {
       const k = req.key,
         host = this.hosts.get(k.host);
@@ -141,13 +149,26 @@ export class Reading {
         ]),
       };
       if (this.open.size >= 6) throw Error("Close other reviews and retry.");
-      this.recent.remember(owner, data);
+      if (!data.mine) this.recent.remember(owner, data);
       const publication = new Publication(this.book, store, host, data, () =>
         this.authorized(owner),
       );
       const comparison = host.sources(data);
+      const replies =
+        data.mine && host.authors
+          ? new Replies(
+              data,
+              host.authors,
+              this.book,
+              store,
+              owner,
+              this.agents,
+              () => this.authorized(owner),
+            )
+          : undefined;
       this.open.set(ticket, {
         publication,
+        replies,
         work: new ReviewWork(
           data,
           comparison,
@@ -168,6 +189,7 @@ export class Reading {
           source: { kind: "pull", ticket },
           pull: data,
           publication: publication.status(),
+          pendingReply: replies?.status(),
           memory: this.book.read(store),
         },
       };
@@ -188,6 +210,17 @@ export class Reading {
     if (s.kind === "pull") {
       const open = this.open.get(s.ticket);
       if (!open || open.owner !== actor) throw Error("Reopen this review.");
+      if (
+        req.type === "previewReply" ||
+        req.type === "sendReply" ||
+        req.type === "recoverReply" ||
+        req.type === "suggestReply" ||
+        req.type === "stopReply" ||
+        req.type === "failedLog"
+      ) {
+        if (!open.replies) throw Error("Open your own pull request to reply.");
+        return open.replies.handle(req);
+      }
       if (req.type === "sinceReview") {
         const last = open.publication?.status().baseline;
         if (!last || !open.host.publication || this.open.size >= 6)
@@ -198,6 +231,7 @@ export class Reading {
         this.open.set(ticket, {
           ...open,
           publication: undefined,
+          replies: undefined,
           parent: s.ticket,
           data,
           comparison: open.host.sources(data),
@@ -244,6 +278,7 @@ export class Reading {
       }
       if (req.type === "close") {
         open.publication?.close();
+        open.replies?.close();
         if (!open.parent) open.work.close();
         for (const [id, v] of this.open)
           if (v.parent === s.ticket) {

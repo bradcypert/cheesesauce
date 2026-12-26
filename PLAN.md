@@ -413,3 +413,57 @@ Use disposable repositories, simulated GitHub and agent responses, real local la
 2. **Verify the evidence.** Run only the confirmed test against the exact head. Confirm the original checkout, index and credentials remain untouched. Try a project that requests an untrusted plugin, an out-of-folder reference, a delayed lookup from the old revision, a missing dependency and a truncated diff. Keep unavailable results explicit and local test output private.
 3. **Handle a second push.** Restart with one private note, one draft and two viewed functions. Push a change to one function and move the other without editing it. Reopen the changed function, retain the unchanged read mark and require review of moved lines. Block the stale submission. Repeat with a changed base, force push, closed PR and revoked access.
 4. **Publish exactly once.** Exercise each verdict against the simulated host. Verify the approved identity, commit, summary and selected comments. Confirm no private notes, extra findings or local paths appear. Lose a successful response, restart and recover the original review without sending it again.
+
+## Milestone 12 · Finish my pull requests
+
+**In progress.** My PRs on Home and agent-assisted replies are implemented locally. Both work for PRs opened outside Cheesesauce. The next stages cover scoped fixes, pushing to the existing PR branch and tracking new checks after publication.
+
+### The morning test
+
+Yesterday I opened a PR from the terminal. Today Home shows **Windows failed · 1 unanswered question**. Open it at the failing assertion. A reviewer also asks what happens to an unsaved draft on restart. Read the thread beside the relevant code, draft a reply and select the failure and the question for a local fix. After the fix, inspect the new test and its result. Push the reviewed change and check the proposed reply against the published commit. Home now shows **Waiting for CI**. If the reviewer follows up, the PR returns with that question in focus.
+
+### One PR, two ways to act
+
+Open the PR title for the full diff. Select **Windows failed** to inspect the failed step or **1 unanswered question** to jump to that discussion. Keep the same file and line in view when switching between evidence and feedback. Reuse the Milestone 11 reader and replace the reviewer’s verdict controls with author actions.
+
+- **Reply** opens a composer under the exact comment. Write the answer directly or ask the agent to draft it from selected evidence. A reply needs no checkout or task. Closing the composer preserves the draft. Sending a reply leaves the thread open.
+- **Plan a fix** collects selected failures and threads into one proposed change. Show each item beside its proposed fix and test. After implementation, link each item to the resulting diff and check output, or explain what remains unanswered. Keep unrelated feedback out of the agent request.
+
+Leave the user where they were after either action. When a new push changes the comparison, preserve unfinished text and show what changed before asking them to confirm again.
+
+### What earns attention
+
+| What changed | What Home does | Where opening it lands |
+| --- | --- | --- |
+| A check failed on the current commit | Show the failed check and count related failures once per PR | Failed step, available log excerpt and matching lines |
+| A reviewer requested changes or followed up | Show the newest actionable feedback | The conversation with its original quote and current code |
+| I replied and the thread remains open | Keep the thread visible under **Waiting** until new feedback arrives | My reply and the history of the thread |
+| A new commit arrived | Separate prior results from checks on this commit | Changes since the last inspected commit |
+| GitHub returned incomplete or stale data | Identify the missing information and offer a retry | Available evidence and a link to GitHub |
+
+Give each PR one place on Home, even when it also has a local task. Show checks and conversation status independently. A pending check cannot hide a new question. A passing build cannot resolve a thread. Keep quiet PRs searchable under **My PRs**. Marking an item seen affects only this desktop.
+
+Distinguish **Blocking merge** from **Needs a response**. Only call something a merge blocker when GitHub confirms it, such as a required check failure or a merge conflict. Show a failing optional check as a failure. When requirements are unavailable, say so. Keep an unresolved question visible even if its original line is outdated.
+
+### Delivery order
+
+1. **Find and understand my PRs.** Discover open and draft PRs authored by the signed-in GitHub user across projects. Support opening a PR by URL. Reuse the Milestone 11 reader, source navigation and investigation tools. Group review replies into conversations and distinguish resolved, outdated, unanswered and waiting threads. Keep outdated questions accessible. Recheck access before showing private content. Fetch detailed logs only on demand. Ship this read-only path first.
+2. **Answer without changing code.** Write a reply in context or ask the agent for a draft using selected evidence. Keep drafts private across restarts. Preview the account, PR, thread and exact text. Recheck the latest conversation and commit before posting. If a response is lost, check GitHub for the reply before allowing another attempt. Never resolve a thread as a side effect.
+3. **Make a scoped fix.** Reuse a linked task when its reviewed revision matches the PR. Otherwise choose a trusted checkout, verify the repository and start a separate worktree at the exact published head. Show which feedback, code and log excerpts the agent will receive. Approve editable paths and checks, review the resulting diff and see which findings the agent addressed. Preserve the original checkout, staging area and unrelated local work.
+4. **Follow the new push.** Keep acceptance, commit, push and replies separately approved. Target the existing PR branch. If someone else pushed first, stop and offer a comparison. After a successful push, track checks on the new commit and show any new replies. Let the author verify a proposed “fixed in” reply against the published diff. Reopen at the same conversation after restart.
+
+### Boundaries
+
+- Use the same account, repository ID and PR number across Home, review and delivery. Keep task identity separate. Put author discovery, thread state and reply operations behind code-host interfaces. The agent can propose work and cannot publish it.
+- For an externally opened PR, record its remote source branch and published commit separately from the local task branch and the PR’s target branch. Review the fix against that published commit, with the full PR available for context. Recheck the destination and expected remote commit at push time. Never create a second PR or overwrite a diverged branch.
+- Start with GitHub. Limit pushes to verified same-repository branches. Keep fork PRs readable and allow replies when permitted. Defer force pushes, automatic rebases, remote CI reruns, thread resolution and merging.
+- Treat unavailable checks, missing permissions and ambiguous replies as unknown. Show what the developer can do next. Never infer merge readiness from a passing test suite alone.
+
+### Exit demo
+
+Use disposable checkouts and simulated GitHub and agent accounts on Linux, macOS and Windows.
+
+1. **Start outside Cheesesauce.** With no linked task or checkout, discover a draft PR with a failing required check and an unanswered thread. Open either from the same Home row. Verify a superseded failure and a resolved thread stay out of the current count. Opening the PR makes no agent request or write.
+2. **Reply without a checkout.** Save a draft, restart, then receive a newer comment before confirming. Require a fresh preview. Lose the response to a successful submission and recover the single posted reply without duplicating it or resolving the thread.
+3. **Fix and return.** Select a trusted checkout with unrelated staged and unstaged changes. Approve a fix, inspect only the new edits, then separately approve a commit and push to the original PR branch. Confirm the checkout and index are unchanged. Show checks for the new commit and bring the PR back to attention when the reviewer follows up.
+4. **Handle changes safely.** Repeat with a linked task and verify a single Home entry. Block a push if the remote branch advances. Test incomplete results, a closed PR and revoked access. Preserve local work and keep private content hidden until access is verified.

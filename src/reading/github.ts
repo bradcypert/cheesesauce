@@ -1,3 +1,5 @@
+import { GitHubAuthor } from "./github-author";
+import { failedLog } from "../delivery/github";
 import { githubApi, type Api } from "../issues/github";
 import { permitted } from "../tasks/git";
 import { parsePatch, type FileDiff } from "../review/diff";
@@ -125,7 +127,17 @@ export class GitHubReviews implements ReviewHost {
   get publication() {
     return this;
   }
-  constructor(private api: Api = githubApi) {}
+  readonly authors: GitHubAuthor;
+  constructor(private api: Api = githubApi) {
+    this.authors = new GitHubAuthor(api, (repo, job) =>
+      failedLog(repo, job, {
+        ...process.env,
+        GH_PROMPT_DISABLED: "1",
+        GH_DEBUG: "",
+        GH_NO_UPDATE_NOTIFIER: "1",
+      }),
+    );
+  }
   private async current(k: PullKey) {
     const repo = root(k);
     const [actor, p] = await Promise.all([
@@ -382,6 +394,16 @@ export class GitHubReviews implements ReviewHost {
           line: n.commit_id === head ? n.line : undefined,
         })),
     };
+    if (p.login && p.user.login.toLowerCase() === p.login.toLowerCase()) {
+      data.mine = true;
+      try {
+        data.authorDetails = await this.authors.details(data);
+      } catch {
+        data.warnings.push(
+          "Author feedback unavailable. Check GitHub access and refresh.",
+        );
+      }
+    }
     await this.verify(data);
     return data;
   }

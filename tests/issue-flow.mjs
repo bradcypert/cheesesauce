@@ -73,12 +73,147 @@ export async function mockGitHub(app) {
             const path = args[5].split("?")[0],
               method = args[4],
               body = input ? JSON.parse(input) : null;
-            if (method !== "GET")
+            if (method !== "GET" && path !== "graphql")
               globalThis.writes.push({ path, method, body });
             const id = Number(path.split("/")[4]);
             const target = issues.find((i) => i.number === id);
             let data;
-            if (path === "user")
+            if (path === "graphql") {
+              if (!body.query.startsWith("query "))
+                throw Error("Unexpected mutation");
+              const viewer = {
+                login: "avery",
+                databaseId: globalThis.trackerUser ?? 35,
+              };
+              const comments = [
+                {
+                  fullDatabaseId: "733",
+                  viewerDidAuthor: false,
+                  author: { login: "sam" },
+                  body: "Can an empty shortcut reach the lookup?",
+                  updatedAt: "2026-01-01T00:00:00Z",
+                },
+                ...(globalThis.authorReply
+                  ? [
+                      {
+                        fullDatabaseId: "734",
+                        viewerDidAuthor: true,
+                        author: { login: "avery" },
+                        body: globalThis.authorReply,
+                        updatedAt: "2026-01-02T00:00:00Z",
+                      },
+                    ]
+                  : []),
+              ];
+              const pr = {
+                title: "Normalize keyboard shortcuts",
+                number: 92,
+                state: "OPEN",
+                viewerDidAuthor: true,
+                headRefOid: "a".repeat(40),
+                baseRefOid: "b".repeat(40),
+                updatedAt: "2026-01-01T00:00:00Z",
+                repository: {
+                  databaseId: 452,
+                  nameWithOwner: "northstar/studio",
+                  isPrivate: true,
+                },
+                isDraft: true,
+                mergeable: "MERGEABLE",
+                mergeStateStatus: "BLOCKED",
+                reviewDecision: "CHANGES_REQUESTED",
+                commits: {
+                  nodes: [
+                    {
+                      commit: {
+                        oid: "a".repeat(40),
+                        statusCheckRollup: {
+                          contexts: {
+                            totalCount: 2,
+                            nodes: [
+                              {
+                                name: "Windows",
+                                status: "COMPLETED",
+                                conclusion: "FAILURE",
+                                summary:
+                                  "Expected an empty shortcut to be ignored.",
+                                isRequired: true,
+                              },
+                              {
+                                context: "Lint",
+                                state: "SUCCESS",
+                                isRequired: false,
+                              },
+                            ],
+                          },
+                        },
+                      },
+                    },
+                  ],
+                },
+                reviewThreads: {
+                  totalCount: 2,
+                  nodes: [
+                    {
+                      id: "previous",
+                      path: "src/palette.ts",
+                      line: 3,
+                      diffSide: "RIGHT",
+                      isOutdated: true,
+                      isResolved: true,
+                      comments: {
+                        totalCount: 1,
+                        nodes: [
+                          {
+                            fullDatabaseId: "732",
+                            viewerDidAuthor: false,
+                            author: { login: "jo" },
+                            body: "Previously resolved note",
+                            updatedAt: "2025-01-01T00:00:00Z",
+                          },
+                        ],
+                      },
+                    },
+                    {
+                      id: "thread-1",
+                      path: "src/palette.ts",
+                      line: 4,
+                      diffSide: "RIGHT",
+                      isResolved: false,
+                      isOutdated: false,
+                      comments: {
+                        totalCount: comments.length,
+                        nodes: comments,
+                      },
+                    },
+                  ],
+                },
+              };
+              data = body.query.includes("query MyPulls")
+                ? {
+                    data: {
+                      viewer: {
+                        ...viewer,
+                        pullRequests: {
+                          pageInfo: { hasNextPage: false },
+                          nodes: [pr],
+                        },
+                      },
+                    },
+                  }
+                : { data: { viewer, repository: { pullRequest: pr } } };
+            } else if (
+              path.endsWith("/pulls/92/comments/733/replies") &&
+              method === "POST"
+            ) {
+              globalThis.authorReply = body.body;
+              setTimeout(
+                () =>
+                  callback(Error("lost reply"), "", "connection interrupted"),
+                10,
+              );
+              return;
+            } else if (path === "user")
               data = { id: globalThis.trackerUser ?? 35, login: "avery" };
             else if (path === "user/repos") data = projects;
             else if (path === "repos/northstar/orbit") data = projects[0];
@@ -117,18 +252,25 @@ export async function mockGitHub(app) {
                 ],
               };
             } else if (
+              path === "repos/northstar/studio/pulls/92" ||
               path === "repos/northstar/studio/pulls/86" ||
               path === "repos/northstar/studio/pulls/85"
             )
               data = {
                 state: "open",
                 number: id,
-                title: "Fix the shortcut palette",
+                title:
+                  id === 92
+                    ? "Normalize keyboard shortcuts"
+                    : "Fix the shortcut palette",
                 body: "Normalize shortcuts before looking up the command.",
                 changed_files: globalThis.largeReview ? 82 : 2,
                 additions: 3,
                 deletions: 1,
-                user: { id: 99, login: "mia" },
+                user:
+                  id === 92
+                    ? { id: 35, login: "avery" }
+                    : { id: 99, login: "mia" },
                 head: {
                   sha: (globalThis.largeReview ? "e" : "a").repeat(40),
                   ref: "fix/shortcut-palette",
@@ -158,7 +300,16 @@ export async function mockGitHub(app) {
               };
             else if (path.startsWith("repos/northstar/studio/compare/"))
               data = { merge_base_commit: { sha: "c".repeat(40) } };
-            else if (path.endsWith("/pulls/86/files"))
+            else if (
+              path.endsWith("/pulls/92/reviews") ||
+              path.endsWith("/pulls/92/comments") ||
+              path.endsWith("/studio/issues/92/comments")
+            )
+              data = [];
+            else if (
+              path.endsWith("/pulls/92/files") ||
+              path.endsWith("/pulls/86/files")
+            )
               data = [
                 {
                   filename: files[0],
@@ -413,7 +564,11 @@ export async function testIssues(app, win) {
   await click("Save draft");
   assert.equal((await writes()).length, 6);
   await testLinear(app, win);
-  assert.equal((await writes()).length, 7);
+  assert.equal((await writes()).length, 8);
+  assert.equal(
+    (await writes()).filter((x) => x.path.endsWith("/replies")).length,
+    1,
+  );
   assert.equal(
     (await writes()).filter((x) => x.path.endsWith("/reviews")).length,
     1,

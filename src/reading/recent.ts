@@ -2,6 +2,7 @@ import type { Audience, Incoming, SourceResult } from "../workspace/model";
 import type { journal } from "../workspace/journal";
 import type { ReviewHost } from "./host";
 import type { PullData, PullKey } from "./types";
+import { replyDestination } from "./replies";
 import { publicationState } from "./publication";
 
 const id = (k: PullKey) =>
@@ -41,6 +42,18 @@ export class RecentReviews {
       ...s,
       rows: s.rows.map((r) => ({ ...r })),
     }));
+    for (const row of result.flatMap((s) => s.rows)) {
+      if (!row.authored || !row.scope) continue;
+      const target = replyDestination({
+        host: row.scope.provider,
+        account: row.account,
+        repository: row.project,
+        repositoryId: row.scope.project.id,
+        number: Number(row.display.split("#").at(-1)),
+      });
+      if (this.book.read(target).pending)
+        row.authored = { ...row.authored, pendingReply: true };
+    }
     const rows: Incoming[] = [];
     const { saved } = this.tracked(owner);
     for (let i = 0; i < saved.length; i += 3)

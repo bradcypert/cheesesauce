@@ -96,6 +96,7 @@ aside .recents {
   font-size: 13px;
   color: var(--muted);
 }
+.w-head .w-open-pr,
 .w-head .w-refresh,
 .w-filters label,
 .w-filters select {
@@ -333,4 +334,83 @@ aside .recents {
   .w-head small {
     display: none;
   }
+}
+
+.w-own {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 4px 12px;
+}
+.w-own .w-own-title {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  width: 100%;
+  padding: 0;
+  white-space: normal;
+  text-align: left;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.w-own-title svg {
+  align-self: flex-start;
+  color: var(--lilac);
+  width: 18px;
+  height: 20px;
+  flex-shrink: 0;
+}
+.w-own-title strong {
+  font-weight: 600;
+}
+.w-own-title small {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 12px;
+}
+.w-signals {
+  display: flex;
+  align-items: center;
+  gap: 6px 15px;
+  flex-wrap: wrap;
+  margin: 4px 0 0 28px;
+}
+.w-signals button {
+  display: inline-flex;
+  align-items: center;
+  font-size: 12px;
+  color: #bebdd0;
+  padding: 2px 0;
+  gap: 5px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.w-signals button:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.w-signals svg {
+  width: 13px;
+  height: 13px;
+}
+.w-signals .bad {
+  color: #ffa29a;
+}
+.w-signals .ask {
+  color: var(--amber);
+}
+.w-signals .ok {
+  color: var(--green);
+}
+.w-paste {
+  padding: 20px;
+  display: grid;
+  gap: 16px;
+}
+.w-paste input {
+  width: 100%;
+  margin-top: 8px;
+}
+.w-paste button {
+  justify-self: end;
 }

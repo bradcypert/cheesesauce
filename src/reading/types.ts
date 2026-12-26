@@ -28,7 +28,76 @@ export type Inspection = {
   warning?: string;
   server?: string;
 };
+export type AuthorCheck = {
+  name: string;
+  status: string;
+  failed: boolean;
+  pending: boolean;
+  required?: boolean;
+  details?: string;
+  job?: string;
+};
+export type ThreadComment = {
+  id: string;
+  author: string;
+  mine: boolean;
+  body: string;
+  updated: string;
+};
+export type ReviewThread = {
+  id: string;
+  path: string;
+  line?: number;
+  side: Side;
+  resolved: boolean;
+  outdated: boolean;
+  incomplete: boolean;
+  comments: ThreadComment[];
+};
+export type AuthorSummary = {
+  pendingReply?: boolean;
+  draft: boolean;
+  blockers: string[];
+  review?: string;
+  failed: string[];
+  running: number;
+  unanswered: number;
+  waiting: number;
+  warnings: string[];
+};
+export type AuthorDetails = {
+  login: string;
+  summary: AuthorSummary;
+  threads: ReviewThread[];
+  checks: AuthorCheck[];
+};
+export type AuthorFocus = "Checks" | "Threads" | "Overview";
+export type AuthorTarget = AuthorFocus | "Waiting";
+export type ReplyPreview = {
+  token: string;
+  body: string;
+  login: string;
+  thread: string;
+  head: string;
+};
+export type ReplyAttempt = { thread: string; head: string; login: string };
+export type AuthorRequest = (
+  | { type: "previewReply"; thread: string; body: string }
+  | { type: "sendReply"; token: string }
+  | { type: "recoverReply" }
+  | {
+      type: "suggestReply";
+      thread: string;
+      model: string;
+      guidance: string;
+      includeLine: boolean;
+    }
+  | { type: "stopReply" }
+  | { type: "failedLog"; job: string }
+) & { source: Source };
 export type PullData = {
+  mine?: boolean;
+  authorDetails?: AuthorDetails;
   key: PullKey;
   title: string;
   author: string;
@@ -45,6 +114,7 @@ export type PullData = {
 };
 export type Launch = {
   publication?: PublicationState;
+  pendingReply?: ReplyAttempt;
   source: Source;
   pull: PullData;
   memory: Record<string, string>;
@@ -115,6 +185,8 @@ export type WorkRequest = (
   | { type: "stopWork" }
 ) & { source: Source };
 export type Request =
+  | AuthorRequest
+  | { type: "resolvePull"; url: string }
   | PublishRequest
   | WorkRequest
   | { type: "open"; key: PullKey }
@@ -125,6 +197,11 @@ export type Request =
   | { type: "enable"; source: Source; token: string }
   | { type: "cancel"; source: Source };
 export type Response = {
+  resolvedKey?: PullKey;
+  suggestion?: string;
+  replyPreview?: ReplyPreview;
+  pendingReply?: ReplyAttempt;
+  replied?: boolean;
   submission?: SubmissionPreview;
   publication?: PublicationState;
   link?: string;
