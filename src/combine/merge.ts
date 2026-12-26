@@ -39,7 +39,7 @@ async function changes(tasks: Task[]) {
         "--find-renames",
         "--no-ext-diff",
         "--no-textconv",
-        t.base.sha,
+        t.feature?.start ?? t.base.sha,
         t.revision!.tree,
         "--",
       ])
@@ -129,16 +129,22 @@ export async function preview(tasks: Task[], selection: Selection) {
   };
   try {
     for (const [file, edits] of await changes(tasks)) {
-      const base = await read(edits[0].old, file);
+      const original = await read(edits[0].old, file);
       let value = await read(edits[0].next, file),
         conflict: Conflict | undefined;
       let kind: FileInfo["kind"] =
         edits.length > 1 ? "Identical" : "Independent";
       const contributors = edits.map((e) => e.index);
-      const seen = new Set([edits[0].next]);
+      const seen = new Set<string>();
       for (const [n, edit] of edits.entries()) {
-        if (seen.has(edit.next)) continue;
-        seen.add(edit.next);
+        const pair = edit.old + ":" + edit.next;
+        if (n === 0 || (!tasks[edit.index].feature?.start && seen.has(pair))) {
+          seen.add(pair);
+          continue;
+        }
+        seen.add(pair);
+        const base =
+          edit.old === edits[0].old ? original : await read(edit.old, file);
         const right = await read(edit.next, file);
         if (right === value) continue;
         const merged =
@@ -189,7 +195,7 @@ export async function preview(tasks: Task[], selection: Selection) {
         conflict,
         result: conflict ? undefined : value,
       });
-      if (!conflict && value !== base)
+      if (!conflict && value !== original)
         output.push({ path: file, mode: edits[0].mode, body: value });
     }
     if (approved.length !== selection.resolutions.length)
@@ -243,5 +249,106 @@ export async function writeTree(first: Task, files: Output[]) {
     return (await run("write-tree")).trim();
   } finally {
     await rm(dir, { force: true, recursive: true });
+  }
+}
+
+// Only the contribution's paths participate. Other files on the updated
+// target stay byte-for-byte as they are in the target commit.
+export async function replayContribution(
+  source: Task,
+  target: string,
+  resolutions: Selection["resolutions"],
+) {
+  const start = source.feature!.start!;
+  const original = await preview([source], {
+    picks: [{ id: source.id, tree: source.revision!.tree }],
+    resolutions: [],
+  });
+  const output: Output[] = [],
+    files: Preview["files"] = [];
+  const dir = await mkdtemp(path.join(tmpdir(), "cheesesauce-replay-"));
+  const keys = new Set<string>();
+  async function version(tree: string, file: Output) {
+    const row = await git(source.root, [
+      "--literal-pathspecs",
+      "ls-tree",
+      "-z",
+      tree,
+      "--",
+      file.path,
+    ]);
+    if (!row) return null;
+    const [mode, type, id] = row.split("\t")[0].split(" ");
+    if (
+      mode !== file.mode ||
+      type !== "blob" ||
+      row.split("\t")[1] !== file.path + "\0"
+    )
+      throw Error(
+        "File type or permissions changed on the target for " + file.path,
+      );
+    const value = await blob(source, id);
+    validateText(value, file.path);
+    return value;
+  }
+  try {
+    for (const file of original.output) {
+      const [base, left] = await Promise.all([
+        version(start, file),
+        version(target, file),
+      ]);
+      const right = file.body;
+      if (left === right) continue;
+      let value: string | null | undefined;
+      if (base === left) value = right;
+      else {
+        const mergeResult =
+          base !== null && left !== null && right !== null
+            ? await merge(dir, base, left, right)
+            : undefined;
+        value = mergeResult?.clean;
+        if (value === undefined) {
+          const key = digest([
+            source.id,
+            source.revision!.tree,
+            start,
+            target,
+            file.path,
+            base,
+            left,
+            right,
+          ]);
+          const resolution = resolutions.find((r) => r.key === key);
+          if (!resolution) {
+            files.push({
+              path: file.path,
+              contributors: [0, 1],
+              kind: "Conflict",
+              conflict: {
+                key,
+                base,
+                left,
+                right,
+                prior: [0],
+                incoming: 1,
+                preferred: mergeResult?.preferred,
+              },
+            });
+            continue;
+          }
+          if (resolution.result === null && left !== null && right !== null)
+            throw Error("Deletion was not part of the conflict.");
+          value = resolution.result;
+          keys.add(key);
+        }
+      }
+      validateText(value, file.path);
+      if (value !== left) output.push({ ...file, body: value });
+    }
+    if (keys.size !== resolutions.length)
+      throw Error("A resolution expired. Compare the target again.");
+    return { files, output };
+  } finally {
+    await rm(dir, { recursive: true, force: true });
   }
 }

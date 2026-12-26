@@ -46,6 +46,29 @@ export function taskResponse(input) {
       ],
     };
   }
+  if (text.includes("Plan a single software feature"))
+    return {
+      title: "Export counter reports",
+      outcome:
+        "Desktop and CLI export identical CSV files, including quoted names.",
+      checks: ["node report.test.js"],
+      steps: [
+        {
+          key: "writer",
+          title: "Shared CSV writer",
+          goal: "Write the current count and limit to CSV.",
+          criteria: "Quote names containing commas, quotes or line breaks.",
+          needs: [],
+        },
+        ...["Desktop", "CLI"].map((name) => ({
+          key: name,
+          title: name + " export",
+          goal: "Export a report from the " + name + ".",
+          criteria: "The file matches the shared writer.",
+          needs: [{ key: "writer", reason: "Use the shared CSV format." }],
+        })),
+      ],
+    };
   if (text.includes("Turn discussion into work."))
     return {
       items: [

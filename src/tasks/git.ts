@@ -2,7 +2,15 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { copyFile, mkdir, mkdtemp, rm, realpath } from "node:fs/promises";
+import {
+  copyFile,
+  stat,
+  utimes,
+  mkdir,
+  mkdtemp,
+  rm,
+  realpath,
+} from "node:fs/promises";
 import path from "node:path";
 import type { Repository, Revision, Task } from "./types";
 
@@ -193,7 +201,15 @@ export async function snapshot(t: Task, cwd = t.folder): Promise<Revision> {
         "index",
       ])
     ).trimEnd();
+    // A fresh timestamp on the copy can hide same-size edits within the
+    // original index timestamp's precision. Keep Git's racy-file checks
+    // active for that entire second, including on coarse filesystems.
+    const indexTime = Math.max(
+      1,
+      Math.floor((await stat(index)).mtimeMs / 1000) - 1,
+    );
     await copyFile(index, env.GIT_INDEX_FILE);
+    await utimes(env.GIT_INDEX_FILE, indexTime, indexTime);
     // Exclude only the dependency directory this task restored. Never edit
     // the repository's ignore rules or a developer's real index.
     const excluded =
@@ -202,7 +218,7 @@ export async function snapshot(t: Task, cwd = t.folder): Promise<Revision> {
         : [];
     await git(cwd, ["add", "-A", "--", ".", ...excluded], env);
     const tree = (await git(cwd, ["write-tree"], env)).trim();
-    const diff = (mode: string, from = t.base.sha) =>
+    const diff = (mode: string, from = t.feature?.start ?? t.base.sha) =>
       git(
         cwd,
         [
@@ -275,7 +291,7 @@ export async function copyTree(t: Task, tree: string) {
   ]);
   await git(t.folder, ["read-tree", tree]);
   await git(t.folder, ["checkout-index", "--all"]);
-  await git(t.folder, ["read-tree", t.base.sha]);
+  await git(t.folder, ["read-tree", t.feature?.start ?? t.base.sha]);
   const copy = await snapshot(t);
   if (copy.tree !== tree)
     throw Error("The isolated copy differs from the original. Review stopped.");

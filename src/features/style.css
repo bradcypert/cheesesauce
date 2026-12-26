@@ -1,0 +1,220 @@
+.i-dialog:has(> .ft) {
+  margin: auto;
+  width: min(1000px, 96vw);
+  height: min(830px, 94vh);
+  border: 1px solid #454652;
+  border-radius: 14px;
+}
+.ft {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.ft .ft-summary,
+.ft footer {
+  padding: 16px 24px;
+  flex: none;
+  overflow: auto;
+  max-height: 32%;
+}
+.ft-summary {
+  border-bottom: 1px solid var(--edge);
+}
+.ft h2,
+.ft .ft-summary > input {
+  font-size: 21px;
+  letter-spacing: -0.4px;
+  font-weight: 640;
+  line-height: 1.3;
+}
+.ft p,
+.ft-list p {
+  white-space: pre-wrap;
+  color: #c2c2ce;
+  margin: 8px 0 14px;
+}
+.ft small,
+.ft-link small {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 450;
+  line-height: 1.5;
+}
+.ft label,
+.ft h3 {
+  display: block;
+  font-size: 14px;
+  font-weight: 610;
+  margin: 12px 0 6px;
+}
+.ft label:first-child {
+  margin-top: 0;
+}
+.ft input,
+.ft select,
+.ft textarea {
+  display: block;
+  width: 100%;
+  margin: 5px 0 10px;
+  font-weight: 430;
+}
+.ft textarea {
+  resize: vertical;
+  min-height: 58px;
+  line-height: 1.5;
+}
+.ft-summary textarea {
+  height: 58px;
+}
+.ft-split {
+  display: grid;
+  grid-template-columns: 34% 1fr;
+  min-height: 0;
+  flex: 1;
+}
+.ft-split > aside,
+.ft-split > section {
+  min-width: 0;
+  overflow: auto;
+  padding: 20px 24px;
+}
+.ft-split > aside {
+  background: var(--rail);
+  border-right: 1px solid var(--edge);
+  padding: 12px;
+}
+.ft-split aside strong {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  margin: 10px;
+}
+.ft-split aside button,
+.ft button.ft-edge,
+.ft-link,
+.ft-list .ft-link {
+  display: flex;
+  gap: 11px;
+  width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+  justify-content: start;
+  align-items: flex-start;
+  padding: 11px;
+  line-height: 1.4;
+  height: auto;
+}
+.ft-split aside svg,
+.ft-edge svg {
+  color: var(--lilac);
+  margin-top: 2px;
+  flex: none;
+}
+.ft-split aside button[aria-pressed="true"] {
+  background: #353145;
+  box-shadow: inset 3px 0 var(--lilac);
+}
+.ft button.ft-edge,
+.ft-need {
+  background: #242530;
+  border-left: 2px solid var(--lilac);
+  margin: 6px 0;
+}
+.ft-need {
+  padding: 10px;
+}
+.ft-actions,
+.ft-track {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.ft .ft-track button {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  height: 6px;
+  background: var(--amber);
+  border-radius: 3px;
+}
+.ft .ft-track .done {
+  background: #85d5bc;
+}
+.ft .ft-track .blocked {
+  background: #454652;
+}
+.ft footer {
+  border-top: 1px solid var(--edge);
+}
+.ft footer select {
+  width: auto;
+  margin: 0;
+}
+.ft summary {
+  cursor: pointer;
+  color: var(--lilac);
+  margin-bottom: 8px;
+}
+.ft-diff {
+  font:
+    12px/1.6 Jet,
+    monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.ft-link svg {
+  color: var(--lilac);
+  align-self: center;
+}
+.ft-link span {
+  flex: 1;
+}
+.ft-link:hover {
+  background: #ffffff08;
+}
+.ft :focus-visible,
+.ft-link:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: -2px;
+}
+@media (max-height: 700px) {
+  .ft .ft-summary,
+  .ft footer {
+    padding: 10px 18px;
+  }
+  .ft-split > section {
+    padding: 14px 18px;
+  }
+}
+.ft section,
+.ft aside {
+  width: 100%;
+  margin: 0;
+}
+.ft aside {
+  display: block;
+}
+.ft input,
+.ft textarea {
+  background: var(--slab);
+  padding: 8px 10px;
+  border-radius: 6px;
+}
+.ft .ft-summary > input {
+  margin: 0 0 4px;
+}
+.ft .ft-summary label {
+  margin: 6px 0 0;
+}
+.ft .ft-summary textarea {
+  margin-bottom: 0;
+}
+.ft-split aside button svg {
+  flex-shrink: 0;
+}

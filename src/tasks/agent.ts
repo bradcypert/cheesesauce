@@ -62,7 +62,8 @@ export async function work(
   const feedback = selectedFeedback(t);
   const files = await manifest(
     t,
-    pass?.tree ?? (feedback ? t.revision!.tree : t.base.sha),
+    pass?.tree ??
+      (feedback ? t.revision!.tree : (t.feature?.start ?? t.base.sha)),
   );
   const inventory = [...files.keys()];
   const context: Record<string, string> = Object.create(null);

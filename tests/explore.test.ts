@@ -436,3 +436,36 @@ test("adding a repository to an ordinary conversation keeps the question and the
   assert.match(prompts[0], /Check the configured count/);
   assert.match(prompts[0], /What about here/);
 });
+
+test("feature proposals share selected messages only and cannot assign existing task IDs or publish", async (t) => {
+  const { service, self, replies, prompts, ask, open } = await chat(t);
+  replies.push({ answer: "Export a report" });
+  await ask(service, "My private question");
+  const plan = {
+    title: "Report",
+    outcome: "Both clients agree",
+    checks: [],
+    mode: "separate",
+    steps: ["format", "desktop"].map((key) => ({
+      key,
+      title: key,
+      goal: "Add " + key,
+      criteria: "Works",
+      needs: [],
+      existing: "private-task",
+    })),
+  };
+  replies.push({
+    ...plan,
+    steps: plan.steps.map((s, i) =>
+      i ? { ...s, needs: [{ key: "format", reason: "Use it" }] } : s,
+    ),
+  });
+  const proposal = await service.propose(self, [1], "Split by client", true);
+  assert.equal(proposal?.mode, "one");
+  assert.equal(proposal?.steps[0].existing, undefined);
+  assert.doesNotMatch(prompts.at(-1)!, /My private question|DUMMY_SECRET/);
+  assert.match(prompts.at(-1)!, /Export a report/);
+  assert.equal(open().snapshot().sessions[0].batch, undefined);
+  await assert.rejects(service.propose(self, [1, 1], "", true), /12 messages/);
+});

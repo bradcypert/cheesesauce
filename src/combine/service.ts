@@ -21,7 +21,7 @@ type Request = Exclude<
   { type: "resolutionDraft" | "cancelResolution" }
 >;
 const title = (t: Task) => t.fix?.title ?? t.issue.title;
-function sources(list: Task[], picks: Picked[]) {
+export function sources(list: Task[], picks: Picked[]) {
   if (
     !Array.isArray(picks) ||
     picks.length < 2 ||
@@ -38,13 +38,24 @@ function sources(list: Task[], picks: Picked[]) {
       );
     return t;
   });
-  for (const t of tasks) {
+  for (const [index, t] of tasks.entries()) {
+    if (t.feature?.deliveryOf)
+      throw Error("Use the original contribution from the feature.");
+    if (
+      t.feature?.inputs.some(
+        (p) =>
+          !picks
+            .slice(0, index)
+            .some((other) => other.id === p.id && other.tree === p.tree),
+      )
+    )
+      throw Error("Include the current prerequisites first, in feature order.");
     const reason = unavailable(t, tasks[0]);
     if (reason) throw Error(title(t) + " · " + reason);
   }
   return tasks;
 }
-async function verifySources(tasks: Task[], picks: Picked[]) {
+export async function verifySources(tasks: Task[], picks: Picked[]) {
   const first = tasks[0],
     identity = await repositoryIdentity(first.root);
   await verifyRepository({ root: first.root, info: first, identity });
@@ -196,6 +207,7 @@ export class Combinations {
       sources(this.list(), a.picks);
       const binding = digest([
         result.stamp,
+        a.feature,
         recipe,
         first.provider,
         first.account,
@@ -254,6 +266,7 @@ export class Combinations {
       const id = randomUUID(),
         now = new Date().toISOString();
       const combined = {
+        feature: a.feature,
         sources: tasks.map((t, i) => ({
           id: t.id,
           tree: a.picks[i].tree,

@@ -79,6 +79,12 @@ export function storage(dir: string) {
     },
   };
   const tasks: import("./tasks/service").TaskStore = {
+    features: () =>
+      db
+        .prepare("SELECT data FROM state WHERE key LIKE 'feature:%'")
+        .all()
+        .map((r) => JSON.parse(String(r.data))),
+    saveFeature: (f) => set.run("feature:" + f.id, JSON.stringify(f)),
     resolution: (key, value) => {
       const name = "resolution:" + key;
       if (value !== undefined) set.run(name, JSON.stringify(value));

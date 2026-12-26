@@ -372,6 +372,7 @@ export function TaskView({
   toggle,
   capture,
 }: Props) {
+  const [inputs, inspectInputs] = useState<string>();
   const [tip, confirmTip] = useState<string>();
   const [policy, configure] = useState<RunOptions>({ repairs: 0 });
   const key =
@@ -550,6 +551,17 @@ export function TaskView({
             {t.base.name}
           </span>
           <code title={t.base.sha}>{t.base.sha.slice(0, 10)}</code>
+          {t.feature?.start && (
+            <button
+              onClick={() =>
+                void act({ type: "featureDiff", id: t.id, inherited: true })
+                  .then((r) => inspectInputs(r.diff))
+                  .catch((e) => warn(message(e)))
+              }
+            >
+              View inherited code
+            </button>
+          )}
           <div className="spacer" />
           {running && (
             <button disabled={busy} onClick={() => run("stop")}>
@@ -782,7 +794,8 @@ export function TaskView({
                   <>
                     {t.sourceSession && !t.version ? (
                       <span>
-                        Planning uses {t.base.sha.slice(0, 8)} only
+                        Planning uses {t.base.sha.slice(0, 8)}{" "}
+                        {t.feature?.start ? "plus accepted inputs" : "only"}
                         {t.sourceSession.edits ? " · local edits excluded" : ""}
                       </span>
                     ) : (
@@ -864,6 +877,13 @@ export function TaskView({
           )}
         </div>
       </div>
+      {inputs !== undefined && (
+        <Modal title="Inherited code" close={() => inspectInputs(undefined)}>
+          <div className="i-scroll i-pad">
+            <pre className="ft-diff">{inputs}</pre>
+          </div>
+        </Modal>
+      )}
       {tip && (
         <Modal
           narrow
@@ -879,8 +899,10 @@ export function TaskView({
               </p>
             )}
             <p>
-              Planning and implementation start from committed code only. Local
-              edits from the discussion stay in your original checkout.
+              {t.feature?.start
+                ? "Planning and implementation include the accepted prerequisite code."
+                : "Planning and implementation start from committed code only."}{" "}
+              Local edits from the discussion stay in your original checkout.
             </p>
             <div className="i-line">
               <button onClick={() => confirmTip(undefined)}>Cancel</button>
@@ -904,6 +926,12 @@ export function TaskView({
             <code className="t-path">
               <GitCommitHorizontal />
               {t.base.name} · {t.base.sha}
+              {t.feature?.start && (
+                <p>
+                  Includes {t.feature.inputs.length} accepted inputs · tree{" "}
+                  {t.feature.start.slice(0, 10)}
+                </p>
+              )}
             </code>
             {!capacity && (
               <Note>

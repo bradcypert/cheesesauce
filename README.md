@@ -20,6 +20,16 @@ Manage accounts and plan usage from **Connection settings**. OpenAI determines e
 
 The picker previews up to 100 changed files totaling 2 MB. Selected edits must fit within 512 KB. Text reads are limited to 256 KB per file. Common credential paths, symlinks and binary content are excluded. File restrictions cannot detect secrets embedded in ordinary source files. Choose only repositories and edits you can share with your agent.
 
+## Plan and deliver a feature
+
+1. From a repository discussion, choose **Turn into work**, select the messages to share and choose **Plan a feature**. Edit the proposed outcome, tasks, acceptance criteria and checks. Add a prerequisite with a reason, or link a compatible existing task. **Save feature** stores the breakdown locally. Saving makes no tracker updates and starts no coding runs.
+2. Open **Features** or find the feature on **Home**. Select a task to see what it needs and what it unlocks. **Plan task** opens the task planner. Approve each task individually. Independent tasks use the normal coding queue.
+3. **Accept locally** unlocks dependent tasks before merge. Review any overlapping inputs, then inspect **View inherited code** before drafting the next plan. Each task's review shows its contribution against the inherited files. Use **Feature** to see the cumulative diff. If a prerequisite changes, review the new input and rebuild affected tasks. Previous work remains available in Task activity.
+4. Once all contributions are accepted, choose **Test feature** to review the complete diff and run the combined checks with approval. For an early subset use **Test together** and select prerequisites first. Keep results local or choose a delivery strategy in **Edit feature** before delivery starts.
+5. **One combined PR** uses the combined review. **Separate task PRs** lets independent tasks ship first. Refresh PR status and update your local target branch after prerequisite PRs merge. Choose **Prepare separate branch** to inspect merged inputs and reconcile any differences. Run the checks on the new review. Each commit, push and draft PR still needs separate approval. **Refresh PRs** updates the feature with available CI, merge and release evidence.
+
+A feature spans 2–12 tasks from one checkout, account and base commit. Selected local edits can inform the discussion but stay outside the starting code. The desktop keeps inherited trees reachable under local Git refs in `refs/cheesesauce/inputs/`. It uses new worktrees for execution and delivery. Separate PRs target the original named branch, so keep that branch up to date locally. Transfer changes made only in the combined review back to the relevant source tasks before separate delivery.
+
 ## Pick up work across projects
 
 Open **Home** with **Ctrl+Shift+H** on Windows or Linux and **Cmd+Shift+H** on macOS. Use **Ctrl/Cmd+K** to jump directly to a task, conversation, issue, saved draft or review request by project, title, issue key or PR number. Arrow keys move through matches and Enter opens the selection. The project filter on Home leaves the issue desk’s current destination alone. Opening a specific assignment or draft switches the desk to that project.

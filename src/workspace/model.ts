@@ -56,6 +56,7 @@ export type WorkspaceBridge = {
 export type Group =
   "My PRs" | "Needs you" | "Incoming" | "Running" | "Queued" | "Recent";
 export type Item = {
+  feature?: string;
   id: string;
   project: string;
   projectId: string;

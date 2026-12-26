@@ -303,6 +303,42 @@ async function start() {
             value.session = sessions.bind(owner, context);
             break;
           }
+          case "planFeature":
+            value.plan = await sessions.propose(
+              owner,
+              request.messages,
+              request.instruction,
+              true,
+            );
+            value.compatible = tasks
+              .list()
+              .filter(
+                (t) =>
+                  t.checkoutIdentity === prior?.identity &&
+                  t.root === prior?.root &&
+                  t.provider === owner.provider &&
+                  t.account === owner.account &&
+                  t.base.sha === prior?.info.base.sha &&
+                  !t.feature &&
+                  !t.combined &&
+                  !t.fix,
+              )
+              .map((t) => t.id);
+            break;
+          case "saveFeature":
+            if (
+              !owner.session ||
+              !prior ||
+              prior.info.version !== request.version
+            )
+              throw Error(
+                "The selected repository changed. Generate a fresh breakdown.",
+              );
+            await verifyRepository(prior);
+            if (sessions.context(owner) !== prior)
+              throw Error("Reopen the original discussion.");
+            value.feature = tasks.features.create(owner, prior, request);
+            break;
           case "propose":
             await sessions.propose(
               owner,

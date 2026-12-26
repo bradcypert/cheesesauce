@@ -1,0 +1,836 @@
+import type { Item } from "../workspace/model";
+import { useState, useLayoutEffect } from "react";
+import {
+  GitFork,
+  ArrowRight,
+  CircleCheck,
+  CircleDashed,
+  LockKeyhole,
+  GitPullRequest,
+  Layers,
+  FlaskConical,
+  Pencil,
+} from "lucide-react";
+import { Modal, message, Note } from "../issues/components";
+import type { Task, TaskBridge, Branch } from "../tasks/types";
+import type { Owner } from "../explore/types";
+import type { Memory } from "../workspace/memory";
+import { Combine, Resolve } from "../combine/view";
+import {
+  input,
+  type Selection,
+  type Resolution,
+  type Conflict,
+} from "../combine/types";
+import {
+  progress,
+  parents,
+  taskFor,
+  nextRow,
+  combinedFor,
+  type Feature,
+  type Breakdown,
+} from "./model";
+import { taskStatus, matchesPull } from "../delivery/status";
+import { Editor } from "./editor";
+export type Draft = {
+  compatible?: string[];
+  root?: string;
+  id: string;
+  owner: Owner;
+  version: string;
+  message: number;
+  plan: Breakdown;
+  base: Branch;
+  name: string;
+  revision?: number;
+  key?: string;
+};
+export type Begin = (d: Draft) => void;
+type Props = {
+  tasks: Task[];
+  act: TaskBridge["act"];
+  book: Memory;
+  open: (id: string) => void;
+  capacity: boolean;
+  owner: Omit<Owner, "model">;
+};
+const repo = (f: Feature) => f.root.split(/[\\/]/).at(-1)!;
+function delivery(t: Task) {
+  const d = t.delivery;
+  return [
+    d?.pull && "#" + d.pull.number,
+    taskStatus(t),
+    d?.ci && "CI " + d.ci.state,
+    d?.ci?.unanswered ? d.ci.unanswered + " unanswered" : "",
+    d?.lifecycle?.stage === "merged" && !d.lifecycle.release
+      ? "Release unconfirmed"
+      : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+function summary(f: Feature, tasks: Task[]) {
+  const rows = progress(f, tasks),
+    n = nextRow(rows),
+    done = rows.filter((r) => r.ok).length;
+  if (done !== rows.length) return n.s.title + " · " + n.status;
+  if (f.mode === "one") {
+    const t = combinedFor(f, tasks);
+    return t ? delivery(t) : "Ready to test together";
+  }
+  const merged = rows.filter((r) => r.merged).length;
+  return (
+    merged +
+    " of " +
+    rows.length +
+    " merged" +
+    (merged === rows.length
+      ? ""
+      : " · " +
+        n.s.title +
+        " · " +
+        (n.branch ? delivery(n.branch) : "Waiting for merge"))
+  );
+}
+export function useFeatures(props: Props) {
+  const { book, owner, tasks } = props;
+  const [records, set] = useState<Feature[]>([]),
+    [view, show] = useState(""),
+    [drafts, write] = useState<Draft[]>([]),
+    [error, warn] = useState("");
+  const draft = drafts.find((d) => view === "edit:" + d.id);
+  const features = records.filter(
+    (f) => f.account === owner.account && f.provider === owner.provider,
+  );
+  function visit(id: string) {
+    show(id);
+    book.put("features:view", id);
+  }
+  function begin(d: Draft) {
+    const next = [d, ...drafts.filter((other) => other.id !== d.id)];
+    book.put(
+      "features:drafts",
+      next.map((x) => x.id),
+    );
+    book.put("features:draft:" + d.id, d);
+    write(next);
+    visit("edit:" + d.id);
+  }
+  function discard(id: string) {
+    const next = drafts.filter((d) => d.id !== id);
+    write(next);
+    book.put(
+      "features:drafts",
+      next.map((x) => x.id),
+    );
+    book.removeItem("features:draft:" + id);
+  }
+  useLayoutEffect(() => {
+    let live = true;
+    set([]);
+    show(book.get("features:view", ""));
+    write(
+      book
+        .get<string[]>("features:drafts", [])
+        .flatMap(
+          (id) => book.get<Draft | null>("features:draft:" + id, null) ?? [],
+        ),
+    );
+    warn("");
+    if (owner.account)
+      void window.desktop.tasks
+        .act({ type: "features" })
+        .then((r) => {
+          if (live) set(r.features ?? []);
+        })
+        .catch((e) => {
+          if (live) warn(message(e));
+        });
+    return () => {
+      live = false;
+    };
+  }, [book]);
+  const close = () => visit("");
+  const feature = features.find((f) => f.id === view);
+  const destination = (t: Task) => {
+    const f = features.find(
+      (f) =>
+        f.id === (t.feature?.id ?? t.combined?.feature) ||
+        (t.combined &&
+          !t.combined.feature &&
+          t.combined.sources.some((p) =>
+            tasks.some(
+              (source) => source.id === p.id && source.feature?.id === f.id,
+            ),
+          )),
+    );
+    if (
+      f &&
+      (t.feature?.start ||
+        (t.combined && (!t.combined.feature || f.mode === "separate")) ||
+        (t.feature && f.mode === "one"))
+    )
+      return () => visit(f.id);
+  };
+  const links = features.map((f) => (
+    <button className="ft-link" key={f.id} onClick={() => visit(f.id)}>
+      <GitFork />
+      <span>
+        <strong>{f.title}</strong>
+        <small>
+          {repo(f)} · {summary(f, tasks)}
+        </small>
+      </span>
+      <ArrowRight />
+    </button>
+  ));
+  const save = async (plan: Breakdown) => {
+    if (!draft) return;
+    if (draft.revision) {
+      const r = await props.act({
+        type: "editFeature",
+        feature: draft.id,
+        version: draft.revision,
+        plan,
+      });
+      set(r.features!);
+    } else {
+      await window.desktop.explore(draft.owner, {
+        type: "saveFeature",
+        message: draft.message,
+        version: draft.version,
+        id: draft.id,
+        plan,
+      });
+      set((await props.act({ type: "features" })).features!);
+    }
+    discard(draft.id);
+    visit(draft.id);
+  };
+
+  function back(t: Task) {
+    const f = features.find(
+      (f) =>
+        f.id === (t.feature?.id ?? t.combined?.feature) ||
+        f.steps.some((s) => s.existing === t.id),
+    );
+    return (
+      f && (
+        <button onClick={() => visit(f.id)}>
+          <GitFork />
+          Feature
+        </button>
+      )
+    );
+  }
+  const items: Item[] = features.map((f) => {
+    const rows = progress(f, tasks),
+      next = nextRow(rows);
+    const target = f.mode === "one" ? combinedFor(f, tasks) : next.branch;
+    const focus = rows.every((r) => r.ok) ? target : next.task;
+    const done =
+      f.mode === "one"
+        ? target &&
+          matchesPull(target) &&
+          target.delivery?.lifecycle?.stage === "merged"
+        : rows.every((r) => r.merged);
+    const running =
+      focus &&
+      ["planning", "preparing", "implementing", "testing"].includes(
+        focus.phase,
+      );
+    const queued = focus?.phase === "queued" && !focus.queue?.hold;
+    return {
+      id: "feature:" + f.id,
+      feature: f.id,
+      title: f.title,
+      project: repo(f),
+      projectId: JSON.stringify(["local", f.account, f.root]),
+      reason: "Feature · " + summary(f, tasks),
+      action: "Open feature",
+      group: done
+        ? "Recent"
+        : running
+          ? "Running"
+          : queued
+            ? "Queued"
+            : "Needs you",
+      priority: focus?.queue?.order ?? 2,
+      icon: running ? "run" : "plan",
+      updated: Math.max(
+        f.updated,
+        ...rows.map((r) => r.task?.updated ?? 0),
+        target?.updated ?? 0,
+      ),
+      started: running ? focus.started : undefined,
+      keywords: ["feature", f.outcome, ...rows.map((r) => r.s.title)].join(" "),
+    };
+  });
+  const grouped = new Set(
+    tasks
+      .filter((t) =>
+        features.some(
+          (f) =>
+            f.id === (t.feature?.id ?? t.combined?.feature) ||
+            f.steps.some((s) => s.existing === t.id),
+        ),
+      )
+      .map((t) => t.id),
+  );
+  function home(list: Item[]) {
+    return [
+      ...items,
+      ...list.filter(
+        (i) => i.view?.kind !== "task" || !grouped.has(i.view.id!),
+      ),
+    ].sort((a, b) => b.updated - a.updated);
+  }
+  function openFeature(id: string) {
+    const f = features.find((f) => f.id === id);
+    if (f) book.put("feature:step:" + id, nextRow(progress(f, tasks)).s.key);
+    visit(id);
+  }
+  return {
+    begin,
+    back,
+    destination,
+    home,
+    items,
+    openFeature,
+    nav: owner.account && (
+      <button className="i-draftlink" onClick={() => visit("list")}>
+        <GitFork />
+        Features
+        {drafts.length > 0 && (
+          <em>
+            {drafts.length} draft{drafts.length > 1 ? "s" : ""}
+          </em>
+        )}
+      </button>
+    ),
+    modal: draft ? (
+      <Editor
+        draft={draft}
+        tasks={tasks}
+        save={save}
+        update={begin}
+        close={close}
+      />
+    ) : feature ? (
+      <Workspace
+        key={feature.id + feature.version}
+        {...props}
+        f={feature}
+        close={close}
+        edit={() =>
+          begin(
+            drafts.find((x) => x.id === feature.id) ?? {
+              id: feature.id,
+              revision: feature.version,
+              owner: { ...owner, model: feature.model },
+              base: feature.base,
+              root: feature.root,
+              name: repo(feature),
+              message: feature.source.message,
+              version: "",
+              plan: {
+                title: feature.title,
+                outcome: feature.outcome,
+                steps: feature.steps,
+                checks: feature.checks,
+                mode: feature.mode,
+              },
+            },
+          )
+        }
+      />
+    ) : view === "list" ? (
+      <Modal title="Features" close={close}>
+        <div className="i-scroll i-pad ft-list">
+          {error && <Note>{error}</Note>}
+          {drafts.map((d) => (
+            <div key={d.id} className="i-line">
+              <button className="ft-link" onClick={() => visit("edit:" + d.id)}>
+                <Pencil />
+                Resume draft · {d.plan.title}
+              </button>
+              <details>
+                <summary>Discard</summary>
+                <button onClick={() => discard(d.id)}>Discard draft</button>
+              </details>
+            </div>
+          ))}
+          {links}
+          <p>
+            To plan a feature, open a repository conversation and choose{" "}
+            <strong>Turn into work</strong>, then{" "}
+            <strong>Plan a feature</strong>.
+          </p>
+        </div>
+      </Modal>
+    ) : null,
+  };
+}
+function Workspace({
+  f,
+  tasks,
+  act,
+  open,
+  close,
+  edit,
+  book,
+  capacity,
+}: Props & { f: Feature; close: () => void; edit: () => void }) {
+  const rows = progress(f, tasks),
+    next = nextRow(rows),
+    saved = "feature:step:" + f.id;
+  const [key, pick] = useState(() => book.get(saved, next.s.key)),
+    [error, warn] = useState(""),
+    [busy, wait] = useState(false);
+  const [group, combine] = useState<"inputs" | "full">(),
+    [detail, show] = useState<{
+      text: string;
+      target?: string;
+      title: string;
+    }>();
+  const [conflict, resolve] = useState<{
+    c: Conflict;
+    path: string;
+    target: string;
+    resolutions: Resolution[];
+  }>();
+  const row = rows.find((r) => r.s.key === key) ?? next,
+    { s, task, blocked, ok, stale } = row;
+  const prereqs = parents(f, s).map((p) => taskFor(f, p, tasks)!);
+  const count = rows.filter((r) => r.ok).length,
+    combined = combinedFor(f, tasks);
+  const all = count === rows.length;
+  function select(key: string) {
+    pick(key);
+    warn("");
+    book.put(saved, key);
+  }
+  function go(id: string) {
+    close();
+    open(id);
+  }
+  async function run(fn: () => Promise<void>) {
+    wait(true);
+    warn("");
+    try {
+      await fn();
+    } catch (e) {
+      warn(message(e));
+    } finally {
+      wait(false);
+    }
+  }
+  const request = { feature: f.id, version: f.version, key: s.key };
+  async function prepare(selection?: Selection) {
+    const r = await act({
+      type: "prepareStep",
+      ...request,
+      inputs: selection?.picks ?? prereqs.map(input),
+      resolutions: selection?.resolutions ?? [],
+    });
+    go(r.id!);
+  }
+  async function branch(target?: string, resolutions: Resolution[] = []) {
+    const r = await act({
+      type: "prepareBranch",
+      ...request,
+      source: input(task!),
+      target,
+      resolutions,
+    });
+    if (r.id) return go(r.id);
+    if (r.group) {
+      const file = r.group.files[0];
+      resolve({
+        c: file.conflict!,
+        path: file.path,
+        target: r.tip!,
+        resolutions,
+      });
+      return;
+    }
+    show({
+      title: "Check merged prerequisites · " + r.tip!.slice(0, 9),
+      text:
+        r.diff ||
+        "The target contains the accepted prerequisite code unchanged.",
+      target: r.tip,
+    });
+  }
+  const canBranch = parents(f, s).every(
+    (p) => rows.find((r) => r.s === p)?.merged,
+  );
+  const deliveries = f.mode === "one" ? [combined] : rows.map((r) => r.branch);
+  const pulls = deliveries.filter((t): t is Task => !!t?.delivery?.pull);
+  async function refresh() {
+    const failures: string[] = [];
+    for (const t of pulls) {
+      try {
+        await act({
+          type: "trackPull",
+          id: t.id,
+          tree: t.revision!.tree,
+          serial: t.review!.serial,
+        });
+      } catch (e) {
+        failures.push(t.issue.title + " · " + message(e));
+      }
+    }
+    if (failures.length) warn(failures.join(" · "));
+  }
+  const groups = [
+    {
+      label: "Needs attention",
+      test: (r: typeof row) =>
+        !r.blocked.length &&
+        !r.ok &&
+        (r.stale ||
+          (!!r.task && ["paused", "review", "draft"].includes(r.task.phase)) ||
+          !!r.task?.queue?.hold),
+    },
+    {
+      label: "Ready to plan",
+      test: (r: typeof row) => !r.task && !r.blocked.length,
+    },
+    {
+      label: "In progress",
+      test: (r: typeof row) =>
+        !!r.task &&
+        !r.blocked.length &&
+        !r.ok &&
+        !r.stale &&
+        !["paused", "review", "draft"].includes(r.task.phase) &&
+        !r.task.queue?.hold,
+    },
+    { label: "Waiting", test: (r: typeof row) => !!r.blocked.length },
+    { label: "Accepted", test: (r: typeof row) => r.ok },
+  ];
+  return (
+    <Modal title="Feature workspace" close={busy ? undefined : close}>
+      <div className="ft">
+        <section className="ft-summary">
+          <div className="i-line">
+            <h2>{f.title}</h2>
+            <div className="spacer" />
+            <button onClick={edit}>
+              <Pencil />
+              Edit feature
+            </button>
+          </div>
+          <small>
+            {repo(f)} · {f.base.name} · {f.base.sha.slice(0, 9)} · {count} of{" "}
+            {rows.length} accepted
+          </small>
+          <p>{f.outcome}</p>
+          <div className="ft-track">
+            {rows.map((r) => (
+              <button
+                key={r.s.key}
+                title={r.s.title + " · " + r.status}
+                aria-label={r.s.title + " · " + r.status}
+                onClick={() => select(r.s.key)}
+                className={
+                  r.ok ? "done" : r.blocked.length ? "blocked" : "ready"
+                }
+              />
+            ))}
+          </div>
+        </section>
+        <div className="ft-split">
+          <aside>
+            {groups.map((g) => {
+              const list = rows.filter(g.test);
+              return (
+                list.length > 0 && (
+                  <div key={g.label}>
+                    <strong>{g.label}</strong>
+                    {list.map((r) => (
+                      <button
+                        key={r.s.key}
+                        aria-pressed={r === row}
+                        onClick={() => select(r.s.key)}
+                      >
+                        {r.ok ? (
+                          <CircleCheck />
+                        ) : r.blocked.length ? (
+                          <LockKeyhole />
+                        ) : (
+                          <CircleDashed />
+                        )}
+                        <span>
+                          {r.s.title}
+                          <small>
+                            {f.mode === "separate" && r.branch?.delivery?.pull
+                              ? delivery(r.branch)
+                              : r.status}
+                          </small>
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )
+              );
+            })}
+          </aside>
+          <section key={s.key}>
+            <h2>{s.title}</h2>
+            <p>{s.goal}</p>
+            <h3>Acceptance criteria</h3>
+            <p>{s.criteria}</p>
+            {s.needs.length > 0 && <h3>Builds on</h3>}
+            {s.needs.map((n) => {
+              const r = rows.find((r) => r.s.key === n.key)!;
+              return (
+                <button
+                  key={n.key}
+                  className="ft-edge"
+                  onClick={() => select(n.key)}
+                >
+                  {r.ok ? <CircleCheck /> : <LockKeyhole />}
+                  <span>
+                    {r.s.title}
+                    <small>{n.reason}</small>
+                  </span>
+                </button>
+              );
+            })}
+            {rows.some((r) => r.s.needs.some((n) => n.key === s.key)) && (
+              <h3>Unlocks</h3>
+            )}
+            {rows
+              .filter((r) => r.s.needs.some((n) => n.key === s.key))
+              .map((r) => (
+                <button key={r.s.key} onClick={() => select(r.s.key)}>
+                  <GitFork />
+                  {r.s.title}
+                </button>
+              ))}
+            <p>{row.status}</p>
+            {stale && (
+              <p>
+                Earlier work is preserved. Start a fresh plan with the current
+                inputs once they’re accepted.
+              </p>
+            )}
+            <div className="ft-actions">
+              {task && (
+                <button
+                  className={stale ? "" : "i-primary"}
+                  onClick={() => go(task.id)}
+                >
+                  {stale
+                    ? "Previous task"
+                    : task.revision
+                      ? "Open review"
+                      : "Open task"}
+                </button>
+              )}
+              {(!task || stale) && !blocked.length && (
+                <button
+                  disabled={busy}
+                  className="i-primary"
+                  onClick={() =>
+                    prereqs.length > 1
+                      ? combine("inputs")
+                      : void run(() => prepare())
+                  }
+                >
+                  {stale
+                    ? "Rebuild task"
+                    : prereqs.length > 1
+                      ? "Compare inputs"
+                      : "Plan task"}
+                  <ArrowRight />
+                </button>
+              )}
+              {task?.feature?.start &&
+                [true, false].map(
+                  (inherited) =>
+                    (inherited || task.revision) && (
+                      <button
+                        key={String(inherited)}
+                        onClick={() =>
+                          run(async () =>
+                            show({
+                              title: inherited
+                                ? "Inherited code"
+                                : "All changes since the base",
+                              text: (
+                                await act({
+                                  type: "featureDiff",
+                                  id: task.id,
+                                  inherited,
+                                })
+                              ).diff!,
+                            }),
+                          )
+                        }
+                      >
+                        {inherited ? "Inherited code" : "Cumulative diff"}
+                      </button>
+                    ),
+                )}
+            </div>
+            {f.mode === "separate" && ok && (
+              <>
+                <h3>Delivery to {f.base.name}</h3>
+                {row.branch ? (
+                  <button onClick={() => go(row.branch!.id)}>
+                    <GitPullRequest />
+                    {delivery(row.branch)}
+                  </button>
+                ) : canBranch ? (
+                  <button disabled={busy} onClick={() => run(() => branch())}>
+                    Prepare separate branch
+                  </button>
+                ) : (
+                  <p>
+                    Waiting for prerequisite PRs to merge. Refresh their status
+                    in each review.
+                  </p>
+                )}
+              </>
+            )}
+          </section>
+        </div>
+        <footer>
+          {error && <Note clear={() => warn("")}>{error}</Note>}
+          {combined && (
+            <small>
+              {combined.changed
+                ? "Checks outdated"
+                : combined.checks.length
+                  ? combined.checks.filter((c) => c.status === "passed")
+                      .length +
+                    " of " +
+                    combined.checks.length +
+                    " combined checks passed"
+                  : "Combined changes not tested"}
+              {combined.revision?.tree !== combined.combined!.original &&
+              f.mode === "separate"
+                ? " · Transfer combined edits to their source tasks before delivery"
+                : ""}
+            </small>
+          )}
+          <div className="i-line">
+            <Layers />
+            <span>
+              <strong>
+                {f.mode === "one" ? "One combined PR" : "Separate task PRs"}
+              </strong>
+              <small>{summary(f, tasks)}</small>
+            </span>
+            <div className="spacer" />
+            {pulls.length > 0 && (
+              <button disabled={busy} onClick={() => run(refresh)}>
+                Refresh PRs
+              </button>
+            )}
+            {combined && (
+              <button onClick={() => go(combined.id)}>Combined review</button>
+            )}
+            {all ? (
+              <button className="i-primary" onClick={() => combine("full")}>
+                <FlaskConical />
+                Test feature
+              </button>
+            ) : (
+              next !== row && (
+                <button onClick={() => select(next.s.key)}>
+                  Next decision
+                  <ArrowRight />
+                </button>
+              )
+            )}
+          </div>
+        </footer>
+      </div>
+      {conflict && task && (
+        <Modal
+          title={"Reconcile " + conflict.path}
+          close={() => resolve(undefined)}
+        >
+          <div className="cg">
+            <div className="cg-scroll cg-inspect">
+              <Resolve
+                manual
+                key={conflict.c.key}
+                conflict={conflict.c}
+                selection={{ picks: [], resolutions: [] }}
+                stamp={conflict.target}
+                rows={[
+                  {
+                    ...task,
+                    base: { name: f.base.name, sha: task.feature!.start! },
+                    issue: {
+                      ...task.issue,
+                      title: f.base.name + " · " + conflict.target.slice(0, 9),
+                    },
+                  },
+                  task,
+                ]}
+                act={act}
+                busy={busy}
+                approve={(r) => {
+                  resolve(undefined);
+                  void run(() =>
+                    branch(conflict.target, [...conflict.resolutions, r]),
+                  );
+                }}
+              />
+            </div>
+          </div>
+        </Modal>
+      )}
+      {detail && (
+        <Modal title={detail.title} close={() => show(undefined)}>
+          <div className="i-scroll i-pad">
+            <pre className="ft-diff">{detail.text}</pre>
+            {detail.target && (
+              <>
+                <p>
+                  Review differences from the accepted inputs. Copy only this
+                  task’s contribution into a fresh worktree for testing and
+                  review.
+                </p>
+                <button
+                  disabled={busy}
+                  onClick={() => {
+                    show(undefined);
+                    void run(() => branch(detail.target));
+                  }}
+                >
+                  Prepare on this commit
+                </button>
+              </>
+            )}
+          </div>
+        </Modal>
+      )}
+      {group && (
+        <Combine
+          fixed={
+            group === "inputs"
+              ? prereqs.map((t) => t.id)
+              : rows.map((r) => r.task!.id)
+          }
+          feature={group === "full" ? f : undefined}
+          prepare={group === "inputs" ? prepare : undefined}
+          tasks={tasks}
+          seed={undefined}
+          act={act}
+          close={() => combine(undefined)}
+          open={go}
+          capacity={capacity}
+          book={book}
+        />
+      )}
+    </Modal>
+  );
+}

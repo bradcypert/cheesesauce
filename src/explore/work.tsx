@@ -13,6 +13,7 @@ import type { Owner, Work } from "./types";
 
 type Entry = Work & { selected: boolean; scope?: Scope; error?: string };
 export function WorkPanel({
+  planFeature,
   owner,
   session,
   close,
@@ -20,6 +21,7 @@ export function WorkPanel({
   openTask,
   openDraft,
 }: {
+  planFeature: import("../features/view").Begin;
   owner: Owner;
   session: Session;
   close: () => void;
@@ -55,6 +57,33 @@ export function WorkPanel({
       ...old.filter((x) => x.id !== item.id),
       { ...item, error: undefined, ...update },
     ]);
+  }
+  async function feature() {
+    wait("Generating");
+    warn("");
+    try {
+      const indices = [...selected].sort((a, b) => a - b);
+      const { plan, compatible } = await window.desktop.explore(owner, {
+        type: "planFeature",
+        messages: indices,
+        instruction,
+      });
+      planFeature({
+        compatible,
+        id: crypto.randomUUID(),
+        owner,
+        version: context!.version,
+        message: indices.at(-1)!,
+        plan: plan!,
+        base: context!.base,
+        name: context!.name,
+      });
+      close();
+    } catch (e) {
+      warn(message(e));
+    } finally {
+      wait("");
+    }
   }
   async function generate() {
     wait("Generating");
@@ -297,6 +326,14 @@ export function WorkPanel({
           </button>
         )}
         <div className="spacer" />
+        {!preview && (
+          <button
+            disabled={!!busy || !selected.length || selected.length > 12}
+            onClick={feature}
+          >
+            Plan a feature
+          </button>
+        )}
         <button
           className="i-primary"
           disabled={

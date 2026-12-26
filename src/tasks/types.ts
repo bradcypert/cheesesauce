@@ -84,6 +84,7 @@ export type QueueEntry = {
   conflict?: string;
 };
 export type Task = {
+  feature?: import("../features/model").Membership;
   combined?: import("../combine/types").Combined;
   started?: number;
   operation?: string;
@@ -141,6 +142,7 @@ export function currentChecks(t: Task) {
   return t.changed || t.combined?.stale ? [] : t.checks;
 }
 export type TaskAction =
+  | import("../features/model").FeatureAction
   | import("../combine/types").CombineAction
   | import("../delivery/types").DeliveryAction
   | import("../review/types").ReviewAction
@@ -207,6 +209,8 @@ export type TaskAction =
   | { type: "stop"; id: string; operation: string }
   | { type: "refresh" | "open"; id: string };
 export type Result = {
+  features?: import("../features/model").Feature[];
+  diff?: string;
   group?: import("../combine/types").Preview;
   suggestion?: import("../combine/types").Suggestion;
   draft?: string | null;

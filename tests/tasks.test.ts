@@ -1,3 +1,11 @@
+import {
+  validateBreakdown,
+  progress,
+  type Feature,
+  type Breakdown,
+} from "../src/features/model";
+import { input } from "../src/combine/types";
+import { repositoryIdentity } from "../src/explore/repository";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -5,6 +13,7 @@ import {
   mkdtempSync,
   mkdirSync,
   writeFileSync,
+  utimesSync,
   readFileSync,
   existsSync,
   rmSync,
@@ -17,7 +26,7 @@ import { Deliveries } from "../src/delivery/service";
 import { pushCommit } from "../src/delivery/git";
 import type { CodeHost } from "../src/delivery/host";
 import type { Pull, Signal } from "../src/delivery/types";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   NpmToolchain,
   lockedPackages,
@@ -2267,4 +2276,382 @@ test("a cancelled conflict suggestion discards a late response and cannot create
   assert.equal(tasks.list().length, 2);
   assert.equal((await snapshot(a)).tree, a.revision!.tree);
   assert.equal((await snapshot(b)).tree, b.revision!.tree);
+});
+
+const exportPlan: Breakdown = {
+  title: "Export",
+  outcome: "Same CSV in both clients",
+  checks: ["node test.js"],
+  mode: "one",
+  steps: ["writer", "desktop", "cli", "compare"].map((key, i) => ({
+    key,
+    title: key,
+    goal: "Implement " + key,
+    criteria: "Pass " + key,
+    needs: (i === 3 ? ["desktop", "cli"] : i ? ["writer"] : []).map((key) => ({
+      key,
+      reason: "Use " + key,
+    })),
+  })),
+};
+test("feature validation rejects missing steps, duplicate links and cycles with the actual path", () => {
+  const p = structuredClone(exportPlan);
+  p.steps[0].needs = [{ key: "compare", reason: "circular" }];
+  assert.throws(
+    () => validateBreakdown(p),
+    /writer → compare → desktop → writer/,
+  );
+  p.steps[0].needs = [];
+  p.steps[1].needs.push(...p.steps[1].needs);
+  assert.throws(() => validateBreakdown(p), /duplicate dependencies/);
+  p.steps[1].needs.pop();
+  p.steps.shift();
+  assert.throws(() => validateBreakdown(p), /missing task/);
+});
+async function featureFixture(
+  t: import("node:test").TestContext,
+  plan = exportPlan,
+) {
+  const f = fixture(t, true);
+  const { tasks, root, git, responses, storage } = f;
+  let feature: Feature;
+  storage.saveFeature = (x) => {
+    feature = structuredClone(x);
+  };
+  storage.features = () => [structuredClone(feature)];
+  const base = { name: "main", sha: git(root, "rev-parse", "HEAD") };
+  const id = tasks.features.create(
+    { provider: "a", account: "test", model: "test", session: "chat" },
+    {
+      root,
+      identity: await repositoryIdentity(root),
+      info: { base, name: "original", version: "1", edits: [] },
+      files: [],
+    },
+    { type: "saveFeature", id: randomUUID(), version: "1", message: 0, plan },
+  );
+  const request = { feature: id, version: 1 };
+  async function prepare(key: string, ...inputs: Task[]) {
+    const r = await tasks.handle({
+      type: "prepareStep",
+      ...request,
+      key,
+      inputs: inputs.map(input),
+      resolutions: [],
+    });
+    return tasks.list().find((x) => x.id === r.id)!;
+  }
+  async function implement(task: Task, file: string, edit: object) {
+    const plan = { files: [file], body: "Test", checks: [] };
+    responses.splice(
+      0,
+      responses.length,
+      { message: "Plan", plan },
+      { message: "Done", edits: [edit] },
+    );
+    await tasks.handle({
+      type: "discuss",
+      id: task.id,
+      version: 0,
+      plan: task.plan,
+      instruction: "Plan it",
+    });
+    await f.settle();
+    assert.equal(task.version, 1, task.error);
+    await tasks.handle({ type: "approve", id: task.id, version: 1, plan });
+    await f.settle();
+    assert.equal(task.phase, "review", task.error ?? task.run?.reason);
+    assert.ok(task.revision?.patch, task.error);
+    await tasks.handle({
+      type: "accept",
+      id: task.id,
+      tree: task.revision.tree,
+      serial: task.review!.serial,
+    });
+    return task;
+  }
+  return { ...f, request, prepare, implement, feature: () => feature };
+}
+test("feature tasks use accepted uncommitted inputs, review only their contribution, combine a diamond once and hold stale descendants", async (t) => {
+  const {
+    root,
+    tasks,
+    prepare,
+    implement,
+    service,
+    prompts,
+    feature,
+    request,
+    setAccount,
+    git,
+  } = await featureFixture(t);
+  assert.equal(tasks.list().length, 0);
+  assert.equal(prompts.length, 0);
+  assert.equal(service().features.all().length, 1);
+  const writer = await prepare("writer");
+  assert.equal(existsSync(writer.folder), false);
+  await assert.rejects(prepare("desktop", writer), /Waiting|tree/);
+  await implement(writer, "writer.js", {
+    path: "writer.js",
+    create: "shared writer\n",
+  });
+  assert.equal(git(writer.folder, "rev-parse", "HEAD"), writer.base.sha);
+  const desktop = await prepare("desktop", writer),
+    cli = await prepare("cli", writer);
+  await implement(desktop, "writer.js", {
+    path: "writer.js",
+    find: "shared writer",
+    replace: "shared writer with desktop",
+  });
+  assert.match(desktop.revision!.patch, /-shared writer/);
+  assert.doesNotMatch(desktop.revision!.patch, /new file/);
+  await implement(cli, "cli.js", { path: "cli.js", create: "cli\n" });
+  assert.doesNotMatch(cli.revision!.patch, /writer.js/);
+  const compare = await prepare("compare", writer, desktop, cli);
+  await implement(compare, "test.js", {
+    path: "test.js",
+    create: "check both\n",
+  });
+  assert.equal(
+    readFileSync(path.join(compare.folder, "writer.js"), "utf8"),
+    "shared writer with desktop\n",
+  );
+  assert.equal(
+    readFileSync(path.join(compare.folder, "cli.js"), "utf8"),
+    "cli\n",
+  );
+  const selection = {
+    feature: request.feature,
+    ...groupOf(writer, desktop, cli, compare),
+  };
+  const result = await tasks.handle({ type: "previewGroup", ...selection });
+  assert.equal(result.group?.changes, 3);
+  const group = await tasks.handle({
+    type: "createGroup",
+    ...selection,
+    stamp: result.group!.stamp,
+    title: "Together",
+    checks: [],
+    offline: false,
+  });
+  const combined = tasks.list().find((x) => x.id === group.id)!;
+  assert.equal(combined.revision?.tree, compare.revision?.tree);
+  assert.equal(combined.combined?.feature, request.feature);
+  await assert.rejects(tasks.features.verify(combined, true), /feature checks/);
+  const subset = groupOf(writer, cli);
+  const comparison = await tasks.handle({ type: "previewGroup", ...subset });
+  const partial = await tasks.handle({
+    type: "createGroup",
+    ...subset,
+    stamp: comparison.group!.stamp,
+    title: "Early subset",
+    checks: [],
+    offline: false,
+  });
+  const early = tasks.list().find((x) => x.id === partial.id)!;
+  await assert.rejects(
+    tasks.handle({
+      type: "prepareDelivery",
+      id: early.id,
+      tree: early.revision!.tree,
+      serial: early.review!.serial,
+    }),
+    /subset test/,
+  );
+  assert.equal(
+    readFileSync(path.join(root, "main.js"), "utf8"),
+    "Keep my edits",
+  );
+  await assert.rejects(tasks.features.verify(desktop, true), /delivery branch/);
+  setAccount();
+  assert.deepEqual(tasks.features.all(), []);
+  setAccount("test");
+  writeFileSync(path.join(writer.folder, "writer.js"), "different\n");
+  await assert.rejects(tasks.features.verify(compare), /changed on disk/);
+  await tasks.handle({ type: "refresh", id: writer.id });
+  assert.ok(
+    progress(feature(), tasks.list())
+      .slice(1)
+      .every((x) => x.stale),
+  );
+  await assert.rejects(tasks.features.verify(combined), /accept all/);
+  assert.ok(
+    service()
+      .list()
+      .find((x) => x.id === compare.id)?.revision,
+  );
+});
+
+test("separate PR preparation waits for a verified merge, reconciles a changed target and never copies inherited changes", async (t) => {
+  const f = await featureFixture(t, { ...exportPlan, mode: "separate" });
+  const { root, tasks, prepare, implement, git, request } = f;
+  const writer = await implement(await prepare("writer"), "main.js", {
+    path: "main.js",
+    find: "= 1",
+    replace: "= 2",
+  });
+  const cli = await implement(await prepare("cli", writer), "main.js", {
+    path: "main.js",
+    find: "= 2",
+    replace: "= 3",
+  });
+  const req = {
+    type: "prepareBranch" as const,
+    ...request,
+    key: "cli",
+    source: input(cli),
+  };
+  await assert.rejects(tasks.handle(req), /merged PR/);
+  writeFileSync(path.join(root, "main.js"), "module.exports = 4;\n");
+  git(root, "add", "main.js");
+  git(
+    root,
+    "-c",
+    "user.name=Test",
+    "-c",
+    "user.email=test@example.invalid",
+    "commit",
+    "-m",
+    "Squash with reviewer edit",
+  );
+  const target = git(root, "rev-parse", "HEAD");
+  writer.delivery = {
+    commits: [{ sha: "abc", tree: writer.revision!.tree, message: "Writer" }],
+    destination: {
+      base: "main",
+      host: "github.com",
+      repository: "example/test",
+      account: "test",
+      repositoryId: "1",
+      visibility: "private",
+    },
+    pull: { url: "https://github.com/example/test/pull/1", number: 1 },
+    lifecycle: {
+      stage: "merged",
+      head: "abc",
+      mergeSha: target,
+      checked: Date.now(),
+    },
+  };
+  const review = await tasks.handle(req);
+  assert.equal(review.tip, target);
+  assert.match(review.diff!, /module.exports = 4/);
+  await assert.rejects(
+    tasks.handle({ ...req, target: "older" }),
+    /Target moved/,
+  );
+  const { group } = await tasks.handle({ ...req, target });
+  const conflict = group!.files[0].conflict!;
+  assert.match(conflict.left!, /= 4/);
+  assert.match(conflict.right!, /= 3/);
+  const r = await tasks.handle({
+    ...req,
+    target,
+    resolutions: [{ key: conflict.key, result: "module.exports = 5;\n" }],
+  });
+  const branch = tasks.list().find((x) => x.id === r.id)!;
+  assert.equal(branch.base.sha, target);
+  assert.equal(branch.review?.accepted, undefined);
+  assert.deepEqual(branch.checks, []);
+  assert.match(branch.revision!.patch, /-module.exports = 4/);
+  assert.match(branch.revision!.patch, /\+module.exports = 5/);
+  assert.equal((await tasks.handle(req)).id, branch.id);
+  assert.equal(git(root, "status", "--porcelain"), "");
+  assert.match(readFileSync(path.join(cli.folder, "main.js"), "utf8"), /= 3/);
+  await assert.rejects(
+    tasks.handle({ type: "editFeature", ...request, plan: exportPlan }),
+    /Delivery has started/,
+  );
+});
+
+test("a queued dependent plan is held after a prerequisite changes, and re-planning preserves independent tasks", async (t) => {
+  const f = await featureFixture(t);
+  const { tasks, request, prepare, implement, responses, settle, feature } = f;
+  const writer = await implement(await prepare("writer"), "writer.js", {
+    path: "writer.js",
+    create: "writer\n",
+  });
+  const desktop = await prepare("desktop", writer);
+  const cli = await prepare("cli", writer);
+  const draft = { body: "Write one file", files: ["cli.js"], checks: [] };
+  responses.push({ message: "Plan", plan: draft });
+  await tasks.handle({
+    type: "discuss",
+    id: cli.id,
+    version: 0,
+    plan: cli.plan,
+    instruction: "Draft",
+  });
+  await settle();
+  // Occupy the sole slot without invoking another command.
+  await tasks.handle({ type: "limit", limit: 1 });
+  desktop.phase = "implementing";
+  await tasks.handle({ type: "approve", id: cli.id, version: 1, plan: draft });
+  assert.equal(cli.phase, "queued");
+  writeFileSync(path.join(writer.folder, "writer.js"), "new writer\n");
+  desktop.phase = "draft";
+  await tasks.handle({ type: "limit", limit: 2 });
+  await settle();
+  assert.equal(cli.queue?.hold, "stale");
+  assert.equal(existsSync(cli.folder), false);
+  await tasks.handle({
+    type: "queue",
+    id: cli.id,
+    operation: "remove",
+    entry: cli.queue!.id,
+  });
+  await tasks.handle({ type: "refresh", id: writer.id });
+  await tasks.handle({
+    type: "accept",
+    id: writer.id,
+    tree: writer.revision!.tree,
+    serial: writer.review!.serial,
+  });
+  const rebuilt = await prepare("cli", writer);
+  assert.notEqual(rebuilt.id, cli.id);
+  assert.equal(rebuilt.version, 0);
+  assert.equal(cli.plan.body, draft.body);
+  const updated = structuredClone(exportPlan);
+  updated.steps[1].criteria = "A new requirement";
+  await tasks.handle({ type: "editFeature", ...request, plan: updated });
+  const rows = progress(feature(), tasks.list());
+  assert.ok(rows.find((x) => x.s.key === "desktop")?.stale);
+  assert.equal(rows.find((x) => x.s.key === "cli")?.stale, false);
+  await assert.rejects(
+    tasks.handle({ type: "editFeature", ...request, plan: updated }),
+    /changed/,
+  );
+});
+
+test("a private snapshot sees same-size edits made within the original index timestamp", async (t) => {
+  const f = fixture(t),
+    { git, root } = f;
+  const file = path.join(root, "main.js");
+  git(root, "config", "core.trustctime", "false");
+  git(root, "config", "core.checkStat", "minimal");
+  const when = Math.floor(Date.now() / 1000) - 10;
+  writeFileSync(file, "value = 1;\n");
+  utimesSync(file, when, when);
+  git(root, "add", "main.js");
+  git(
+    root,
+    "-c",
+    "user.name=Test",
+    "-c",
+    "user.email=test@example.invalid",
+    "commit",
+    "-m",
+    "Base",
+  );
+  const index = path.join(root, ".git", "index");
+  utimesSync(index, when, when);
+  const before = readFileSync(index);
+  writeFileSync(file, "value = 2;\n");
+  utimesSync(file, when, when);
+  const captured = await snapshot({
+    folder: root,
+    base: { sha: git(root, "rev-parse", "HEAD") },
+  } as Task);
+  assert.match(captured.patch, /\+value = 2/);
+  assert.deepEqual(readFileSync(index), before);
 });

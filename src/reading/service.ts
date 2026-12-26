@@ -351,7 +351,8 @@ export class Reading {
           (tree, i) =>
             tree &&
             s.head === tree &&
-            (s.base === (t.review?.history[i]?.base ?? t.base.sha) ||
+            (s.base ===
+              (t.review?.history[i]?.base ?? t.feature?.start ?? t.base.sha) ||
               (i > 0 && s.base === revisions[i - 1])),
         );
       if (!t || !valid) throw Error("Reopen the local review.");

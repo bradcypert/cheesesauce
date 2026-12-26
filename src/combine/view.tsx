@@ -67,7 +67,8 @@ function FileSide({
   );
 }
 
-function Resolve({
+export function Resolve({
+  manual = false,
   conflict: c,
   selection,
   stamp,
@@ -76,6 +77,7 @@ function Resolve({
   busy,
   act,
 }: {
+  manual?: boolean;
   conflict: Conflict;
   selection: Selection;
   stamp: string;
@@ -187,51 +189,53 @@ function Resolve({
           starts with the current side for conflicts.
         </small>
       )}
-      <div className="cg-assist">
-        <div className="i-line">
-          <input
-            aria-label="Resolution guidance"
-            placeholder="What should the resolution preserve?"
-            maxLength={4000}
-            value={instruction}
-            onChange={(e) => guide(e.target.value)}
-          />
-          {asking ? (
-            <button onClick={cancel}>
-              <LoaderCircle className="spin" />
-              Stop suggestion
-            </button>
-          ) : (
-            <button disabled={busy} onClick={request}>
-              <Sparkles />
-              Ask agent
-            </button>
+      {!manual && (
+        <div className="cg-assist">
+          <div className="i-line">
+            <input
+              aria-label="Resolution guidance"
+              placeholder="What should the resolution preserve?"
+              maxLength={4000}
+              value={instruction}
+              onChange={(e) => guide(e.target.value)}
+            />
+            {asking ? (
+              <button onClick={cancel}>
+                <LoaderCircle className="spin" />
+                Stop suggestion
+              </button>
+            ) : (
+              <button disabled={busy} onClick={request}>
+                <Sparkles />
+                Ask agent
+              </button>
+            )}
+          </div>
+          <small>
+            Sends this path, the base, both file versions and your guidance to{" "}
+            {rows[0].model}. Your draft stays local.
+          </small>
+          {suggestion && (
+            <article>
+              <strong>Proposed resolution</strong>
+              <p>{suggestion.explanation}</p>
+              <pre>{body(suggestion.result)}</pre>
+              <div className="i-line">
+                <button
+                  disabled={busy || value === undefined}
+                  onClick={() => {
+                    change(suggestion.result);
+                    suggest(undefined);
+                  }}
+                >
+                  Use suggestion
+                </button>
+                <button onClick={() => suggest(undefined)}>Dismiss</button>
+              </div>
+            </article>
           )}
         </div>
-        <small>
-          Sends this path, the base, both file versions and your guidance to{" "}
-          {rows[0].model}. Your draft stays local.
-        </small>
-        {suggestion && (
-          <article>
-            <strong>Proposed resolution</strong>
-            <p>{suggestion.explanation}</p>
-            <pre>{body(suggestion.result)}</pre>
-            <div className="i-line">
-              <button
-                disabled={busy || value === undefined}
-                onClick={() => {
-                  change(suggestion.result);
-                  suggest(undefined);
-                }}
-              >
-                Use suggestion
-              </button>
-              <button onClick={() => suggest(undefined)}>Dismiss</button>
-            </div>
-          </article>
-        )}
-      </div>
+      )}
       {error && <Note clear={() => warn("")}>{error}</Note>}
       <div className="cg-resolution">
         <strong>Resolution</strong>
@@ -261,6 +265,9 @@ function Resolve({
 }
 
 type Props = {
+  feature?: import("../features/model").Feature;
+  fixed?: string[];
+  prepare?: (selection: Selection) => Promise<void>;
   tasks: Task[];
   seed: Task | undefined;
   act: Act;
@@ -270,6 +277,9 @@ type Props = {
   capacity: boolean;
 };
 export function Combine({
+  feature,
+  fixed,
+  prepare,
   tasks,
   seed,
   act,
@@ -280,6 +290,7 @@ export function Combine({
 }: Props) {
   const [ids, choose] = useState<string[]>(
     () =>
+      fixed ??
       seed?.combined?.sources.map((s) => s.id) ??
       (seed ? [seed.id] : book.get("combine:selection", [])),
   );
@@ -296,7 +307,7 @@ export function Combine({
     .map((id) => tasks.find((t) => t.id === id))
     .filter((t): t is Task => !!t);
   const first = rows[0],
-    candidates = tasks.filter((t) => !t.combined && t.revision);
+    candidates = fixed ? rows : tasks.filter((t) => !t.combined && t.revision);
   const eligible =
     rows.length >= 2 &&
     rows.length === ids.length &&
@@ -309,7 +320,12 @@ export function Combine({
     !!preview &&
     (!eligible ||
       rows.some((t, i) => t.revision!.tree !== selection.picks[i]?.tree));
-  const suggested = [...new Set(rows.flatMap((t) => t.plan.checks))];
+  const suggested = [
+    ...new Set([
+      ...(feature?.checks ?? []),
+      ...rows.flatMap((t) => t.plan.checks),
+    ]),
+  ];
   const suite = checks
     .split("\n")
     .map((s) => s.trim())
@@ -324,18 +340,22 @@ export function Combine({
     wait(true);
     warn("");
     try {
-      const request = { picks: rows.map(input), resolutions };
+      const request = {
+        feature: feature?.id,
+        picks: rows.map(input),
+        resolutions,
+      };
       const next = (await act({ type: "previewGroup", ...request })).group!;
       show(next);
       set(request);
       select(next.files.find((f) => f.conflict)?.path ?? next.files[0]?.path);
-      book.put("combine:selection", ids);
+      if (!fixed) book.put("combine:selection", ids);
       if (!preview) {
         rename(
-          (seed?.combined ? title(seed) : rows.map(title).join(" + ")).slice(
-            0,
-            256,
-          ),
+          (
+            feature?.title ??
+            (seed?.combined ? title(seed) : rows.map(title).join(" + "))
+          ).slice(0, 256),
         );
         commands((seed?.combined ? seed.plan.checks : suggested).join("\n"));
         setup(false);
@@ -358,7 +378,7 @@ export function Combine({
         checks: suite,
         offline: offline && !!suite.length,
       });
-      book.removeItem("combine:selection");
+      if (!fixed) book.removeItem("combine:selection");
       close();
       open(id!);
     } catch (e) {
@@ -373,10 +393,23 @@ export function Combine({
     else show(undefined);
   }
   return (
-    <Modal title="Test together" close={busy ? undefined : close}>
+    <Modal
+      title={
+        prepare
+          ? "Review prerequisites"
+          : feature
+            ? "Test feature"
+            : "Test together"
+      }
+      close={busy ? undefined : close}
+    >
       <div className="cg">
         <div className="cg-progress">
-          {["Select tasks", "Compare changes", "Run checks"].map((s, i) => (
+          {[
+            fixed ? "Contributions" : "Select tasks",
+            "Compare changes",
+            prepare ? "Open planner" : "Run checks",
+          ].map((s, i) => (
             <span
               key={s}
               className={i === (testing ? 2 : preview ? 1 : 0) ? "active" : ""}
@@ -387,10 +420,17 @@ export function Combine({
         </div>
         {!preview ? (
           <div className="cg-scroll cg-pick">
-            <h2>Which changes belong together?</h2>
+            <h2>
+              {feature?.title ??
+                (prepare
+                  ? "Review the inherited code"
+                  : "Which changes belong together?")}
+            </h2>
             <p>
-              Choose revisions from one checkout and base commit. The original
-              tasks stay separate.
+              {fixed
+                ? "Each contribution is included once."
+                : "Choose revisions from one checkout and base commit."}{" "}
+              The original tasks stay separate.
             </p>
             {seed?.combined && (
               <p>
@@ -424,7 +464,9 @@ export function Combine({
                     type="checkbox"
                     aria-label={title(t)}
                     disabled={
-                      busy || (!checked && (!!reason || ids.length >= 12))
+                      !!fixed ||
+                      busy ||
+                      (!checked && (!!reason || ids.length >= 12))
                     }
                     checked={checked}
                     onChange={() => toggle(t.id)}
@@ -662,9 +704,19 @@ export function Combine({
             <button
               className="i-primary"
               disabled={busy || !!conflicts.length || outdated || noChanges}
-              onClick={() => test(true)}
+              onClick={async () => {
+                if (!prepare) return test(true);
+                wait(true);
+                try {
+                  await prepare(selection);
+                } catch (e) {
+                  warn(message(e));
+                } finally {
+                  wait(false);
+                }
+              }}
             >
-              Review checks
+              {prepare ? "Use these inputs" : "Review checks"}
               <ArrowRight />
             </button>
           )}

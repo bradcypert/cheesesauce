@@ -47,10 +47,24 @@ export type Work = {
 export type Batch = { messages: number[]; items: Work[]; version: string };
 export type Owner = Audience & { session?: string; model: string };
 export type Request =
+  | { type: "planFeature"; messages: number[]; instruction: string }
+  | {
+      type: "saveFeature";
+      version: string;
+      id: string;
+      message: number;
+      plan: import("../features/model").Breakdown;
+    }
   | { type: "choose" }
   | { type: "preview"; ticket: string; ref: string }
   | { type: "bind"; ticket: string; paths: string[] }
   | { type: "propose"; messages: number[]; instruction: string }
   | { type: "keep"; item: Work; scope?: Scope };
-export type Result = { preview?: Preview; session?: string };
+export type Result = {
+  compatible?: string[];
+  plan?: import("../features/model").Breakdown;
+  feature?: string;
+  preview?: Preview;
+  session?: string;
+};
 export type ExploreBridge = (owner: Owner, request: Request) => Promise<Result>;

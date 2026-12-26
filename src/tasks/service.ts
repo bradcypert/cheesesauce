@@ -1,3 +1,5 @@
+import { Features } from "../features/service";
+import type { Feature } from "../features/model";
 import { Combinations, verifyCombined } from "../combine/service";
 import { verifyLinked } from "../reading/fixes";
 import type { PullData } from "../reading/types";
@@ -48,6 +50,8 @@ import {
 } from "./types";
 
 export interface TaskStore {
+  features?(): Feature[];
+  saveFeature?(f: Feature): void;
   resolution?(key: string, value?: string | null): string | null | undefined;
   limit?(): number;
   setLimit?(limit: number): void;
@@ -55,6 +59,7 @@ export interface TaskStore {
   save(t: Task): void;
 }
 export class Tasks {
+  readonly features: Features;
   private tasks: Task[];
   private queue: CodingQueue;
   private groups: Combinations;
@@ -76,6 +81,50 @@ export class Tasks {
     private tools: Toolchain = new NpmToolchain(),
   ) {
     this.tasks = store.list();
+    this.features = new Features(
+      store,
+      () => this.list(),
+      (f) =>
+        agents.some(
+          (p) => p.info().id === f.provider && p.info().active === f.account,
+        ),
+      async (f, s, id) => {
+        const ticket = randomUUID();
+        return this.newTask(
+          {
+            type: "local",
+            provider: f.provider,
+            model: f.model,
+            base: f.base,
+            ticket,
+            title: s.title,
+            body:
+              s.goal +
+              "\n\nAcceptance criteria\n" +
+              s.criteria +
+              "\n\nFeature outcome\n" +
+              f.outcome +
+              s.needs
+                .map(
+                  (n) =>
+                    "\nRequires " +
+                    f.steps.find((x) => x.key === n.key)!.title +
+                    " · " +
+                    n.reason,
+                )
+                .join(""),
+            instruction: "",
+          },
+          { root: f.root, branches: [f.base], ticket, dirty: false },
+          { id, link: f.source },
+        );
+      },
+      (t) => {
+        this.store.save(t);
+        this.tasks.unshift(t);
+        this.notify();
+      },
+    );
     this.groups = new Combinations(
       () => this.list(),
       root,
@@ -113,6 +162,7 @@ export class Tasks {
       this.notify,
       async (t) => {
         this.agent(t);
+        await this.features.verify(t);
         if (t.combined) await verifyCombined(t, () => this.list(), true);
         if (t.fix) await this.verifyFix(t);
         if (t.sourceSession && !t.fix)
@@ -204,6 +254,7 @@ export class Tasks {
   }
   get busy() {
     return (
+      this.features.busy ||
       this.groups.busy ||
       this.queue.busy ||
       this.runs.size > 0 ||
@@ -495,12 +546,12 @@ export class Tasks {
     );
     return result.id!;
   }
-  private async create(
+  private async newTask(
     a: Extract<TaskAction, { type: "start" | "local" | "import" }>,
     repo?: Repository,
     source?: { id: string; link: NonNullable<Task["sourceSession"]> },
     pull?: { fix: PullFix; delivery: Delivery },
-  ): Promise<Result> {
+  ): Promise<Task> {
     const base = repo?.branches.find(
       (b) => b.name === a.base.name && b.sha === a.base.sha,
     );
@@ -597,8 +648,18 @@ export class Tasks {
       checks: [],
       updated: Date.now(),
     };
+    t.sourceSession = source?.link;
+    return t;
+  }
+  private async create(
+    a: Extract<TaskAction, { type: "start" | "local" | "import" }>,
+    repo?: Repository,
+    source?: { id: string; link: NonNullable<Task["sourceSession"]> },
+    pull?: { fix: PullFix; delivery: Delivery },
+  ): Promise<Result> {
+    const t = await this.newTask(a, repo, source, pull);
+    const { id } = t;
     if (source) {
-      t.sourceSession = source.link;
       this.store.save(t);
       this.tasks.unshift(t);
       this.notify();
@@ -662,6 +723,13 @@ export class Tasks {
     a: TaskAction,
     open?: (folder: string) => Promise<string>,
   ): Promise<Result> {
+    if (
+      a.type === "features" ||
+      a.type === "editFeature" ||
+      a.type === "prepareStep" ||
+      a.type === "prepareBranch"
+    )
+      return this.features.handle(a);
     if (a.type === "cancelResolution") {
       this.groups.cancel(a.stamp);
       return { tasks: this.list() };
@@ -670,8 +738,17 @@ export class Tasks {
       a.type === "previewGroup" ||
       a.type === "createGroup" ||
       a.type === "resolveGroup"
-    )
+    ) {
+      // Full feature membership includes every accepted ancestor. The
+      // combination service verifies the on-disk snapshots once per source.
+      if (a.feature) this.features.group(a.feature, a.picks);
+      else
+        for (const p of a.picks) {
+          const t = this.list().find((x) => x.id === p.id);
+          if (t?.feature) await this.features.verify(t);
+        }
       return this.groups.handle(a);
+    }
     if (a.type === "start" || a.type === "import" || a.type === "local") {
       return this.create(a, this.chosen);
     }
@@ -679,6 +756,45 @@ export class Tasks {
     if (!("id" in a)) return { tasks: this.list(), limit: this.limit };
     const t = this.list().find((t) => t.id === a.id);
     if (!t) throw Error("This task is unavailable for the current account.");
+    if (a.type === "featureDiff") {
+      if (!t.feature) throw Error("Open a feature task.");
+      await verifyRepository({
+        root: t.root,
+        info: t,
+        identity: t.checkoutIdentity!,
+      });
+      const tree = a.inherited ? t.feature.start : t.revision?.tree;
+      if (!tree) throw Error("No changes yet.");
+      const diff = await git(t.root, [
+        "diff",
+        "--no-ext-diff",
+        "--no-textconv",
+        t.base.sha,
+        tree,
+        "--",
+      ]);
+      if (!this.list().includes(t)) throw Error("Account changed.");
+      return { tasks: this.list(), diff };
+    }
+    if (
+      (t.feature || t.combined) &&
+      [
+        "accept",
+        "revise",
+        "fix",
+        "rerun",
+        "resume",
+        "prepareDelivery",
+        "confirmDelivery",
+        "discuss",
+        "approve",
+      ].includes(a.type)
+    ) {
+      await this.features.verify(
+        t,
+        a.type === "prepareDelivery" || a.type === "confirmDelivery",
+      );
+    }
     if (a.type === "resolutionDraft") {
       if (
         !/^[a-f0-9]{64}$/.test(a.key) ||

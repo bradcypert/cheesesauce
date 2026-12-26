@@ -90,6 +90,7 @@ function Edit({
   );
 }
 export function RepositoryBar({
+  planFeature,
   owner,
   session,
   locked,
@@ -98,6 +99,7 @@ export function RepositoryBar({
   openTask,
   openDraft,
 }: {
+  planFeature: import("../features/view").Begin;
   owner: Owner;
   session?: Session;
   locked: boolean;
@@ -342,6 +344,7 @@ export function RepositoryBar({
       )}
       {work && session && (
         <WorkPanel
+          planFeature={planFeature}
           owner={owner}
           session={session}
           close={() => toggle(false)}

@@ -2,7 +2,11 @@ import type { Task, Recipe } from "../tasks/types";
 
 export type Picked = { id: string; tree: string };
 export type Resolution = { key: string; result: string | null };
-export type Selection = { picks: Picked[]; resolutions: Resolution[] };
+export type Selection = {
+  feature?: string;
+  picks: Picked[];
+  resolutions: Resolution[];
+};
 export type Conflict = {
   key: string;
   left: string | null;
@@ -18,6 +22,7 @@ export type FileInfo = {
   kind: "Independent" | "Identical" | "Clean overlap" | "Conflict" | "Resolved";
 };
 export type Combined = {
+  feature?: string;
   sources: (Picked & { title: string; round: number })[];
   files: FileInfo[];
   original: string;

@@ -100,9 +100,16 @@ export class Deliveries {
       )
         return result;
       if (remote.remoteHead !== head) return { ...result, state: "moved" };
-      if (!this.host.author || !t.fix) return result;
+      if (!this.host.author || !d.destination || !d.pull) return result;
+      const key = t.fix?.key ?? {
+        host: d.destination.host,
+        account: accountId(d.destination.account),
+        repositoryId: d.destination.repositoryId,
+        repository: d.destination.repository,
+        number: d.pull.number,
+      };
       const { summary, checks, incompleteChecks } = await this.host.author(
-        t.fix.key,
+        key,
         head,
         remote.baseHead,
       );
@@ -218,6 +225,12 @@ export class Deliveries {
             : prior.lastVerified;
         }
         d.lifecycle = status;
+        if (
+          (t.feature || t.combined?.feature) &&
+          d.pushed &&
+          ["draft", "open"].includes(status.stage)
+        )
+          d.ci = await this.track(t);
         if (d.ci && status.head !== d.ci.head)
           d.ci = { head: d.ci.head, state: "moved", checked: status.checked };
         save();

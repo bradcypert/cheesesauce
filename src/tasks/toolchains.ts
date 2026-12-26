@@ -159,7 +159,7 @@ export class NpmToolchain implements Toolchain {
     private download = fetchPackage,
   ) {}
   async detect(t: Task): Promise<Recipe | undefined> {
-    const ids = await metadata(t, t.base.sha);
+    const ids = await metadata(t, t.feature?.start ?? t.base.sha);
     if (!ids) return;
     const packages = lockedPackages(await contents(t, ids.lock));
     return { tool: "npm", ...ids, packages: packages.length, command };

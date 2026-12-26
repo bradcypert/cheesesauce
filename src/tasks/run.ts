@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { AgentProvider } from "../provider";
 import { describe } from "../session";
 import { SteeringChanged, work } from "./agent";
-import { compareTrees, createWorkspace, git, snapshot } from "./git";
+import { copyTree, compareTrees, createWorkspace, git, snapshot } from "./git";
 import type { CheckRunner } from "./checks";
 import { CacheMiss, type Toolchain } from "./toolchains";
 import type { Attempt, Check, Run, RunOptions, Task } from "./types";
@@ -120,10 +120,15 @@ export async function executeRun(
   }
   if (!r.tree) {
     log("Creating " + t.branch + " at " + t.base.sha.slice(0, 10));
-    await createWorkspace(t);
-    r.tree = (
-      await git(t.folder, ["rev-parse", t.base.sha + "^{tree}"])
-    ).trim();
+    if (t.feature?.start) {
+      await copyTree(t, t.feature.start);
+      r.tree = t.feature.start;
+    } else {
+      await createWorkspace(t);
+      r.tree = (
+        await git(t.folder, ["rev-parse", t.base.sha + "^{tree}"])
+      ).trim();
+    }
   }
   await verifyTree();
   log("Verifying test isolation");

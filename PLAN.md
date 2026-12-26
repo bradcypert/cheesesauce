@@ -211,6 +211,7 @@ Use a disposable locked project and a simulated agent. Start with a missing depe
 | 12 · Finish my pull requests | Find an externally opened PR on Home, reply to a thread, approve a local fix, push to the existing branch and track checks for the published commit. |
 | 13 · Coordinate parallel tasks | Queue three approved tasks, find the one that needs a decision, review one while another runs, and recover after a restart without losing a diff or repeating a command. |
 | 14 · Test parallel changes together | Combine local revisions, review a conflict resolution, run checks on the combined tree and optionally deliver one new branch and draft PR without changing the source tasks. |
+| 15 · Plan and deliver a feature | Split a feature into dependent tasks with the agent, build on locally accepted work and track delivery through one PR or separate PRs. |
 
 **Remote control boundaries** — Keep the desktop responsible for execution and credentials. Require authenticated, revocable device pairing and encrypted transport. Reject stale approvals against changed revisions. Keep raw shell access and the Codex server off the network.
 
@@ -562,3 +563,61 @@ Use disposable Git repositories and simulated agent and GitHub responses on Linu
 2. Create a real conflict. Ask the agent, edit the suggestion, leave the view and restart. Recover the draft, approve it, run checks, review the full diff and verify that the developer’s original staged and unstaged changes and both source tasks are intact.
 3. Change an input while queued and again after a successful run. Block stale execution and delivery, show the difference, rebuild and require fresh approval. Verify a cancelled run never repeats on restart.
 4. Keep one result local. For another, approve one commit on a new branch, one push and one draft PR. Simulate a lost response and reconcile it without duplicating the PR. Verify no source branch, issue or existing PR was updated.
+
+## Milestone 15 · Plan and deliver a feature
+
+**Confirmed direction.** Plan a feature with the agent, split it into dependent tasks and track it through delivery. Accepting a prerequisite locally unlocks dependent work before it merges. Choose one combined PR or separate task PRs for each feature.
+
+### The first five minutes
+
+In a repository conversation, ask “Can we export the same report from the desktop and the CLI?” Select the relevant messages and choose **Plan a feature**. The agent proposes a shared CSV writer, a desktop action and a CLI command. Edit the proposal and add a requirement that both entry points produce identical bytes for names containing commas, quotes and newlines.
+
+Save the feature locally. Its first suggested action is **Plan CSV writer** with the explanation “Unblocks Desktop export and CLI export.” Opening it takes you straight to the existing task planner. Saving the breakdown starts no runs and publishes nothing.
+
+After accepting the writer locally, approve the desktop and CLI plans independently. Return from Home the next morning and see the most useful decision first.
+
+| Task | What happened | Next action |
+| --- | --- | --- |
+| Shared CSV writer | Accepted revision 2, used by both entry points | Inspect inherited code |
+| Desktop export | Checks passed, awaiting your review | Review just the desktop changes |
+| CLI export | The quoting test failed | Open the failure and steer the agent |
+
+Once both are accepted, choose **Test feature**. Run the same fixture through both entry points and compare the bytes. A mismatch takes you from the failing check to the contributing changes. Review the full diff against the original base. Open **Delivery** to compare one draft PR containing all three changes with three focused PRs. Show which PRs can open now and why others must wait.
+
+### Delivery order
+
+1. **Shape the feature.** Extend **Turn into work** with an editable breakdown. Capture the outcome, feature checks, task goals, acceptance criteria and a plain-language reason for each dependency. Allow a new local task or a link to a compatible existing task. Keep GitHub and Linear references and issue drafts optional. Preview additions, removals and edits before saving. Reject cycles with the exact path, and flag any omitted prerequisite before saving a partial selection.
+2. **Make the next decision obvious.** Group tasks by needs attention, ready, waiting and accepted. Explain each wait by linking to the blocking task and showing what would unlock it. Distinguish a missing prerequisite from a busy coding slot or a possible file overlap. Show the feature once on Home with a direct link to the next decision. Keep individual runs visible in Task activity. Restore the selected task, draft and return path after restart.
+3. **Build on accepted work.** Prepare each dependent task from the exact accepted prerequisite revisions in an isolated worktree. Show inherited changes before planning. Reuse the existing conflict preview and editable resolutions when several inputs disagree. Require approval of the task plan against that starting tree before it can enter the queue. Independent tasks can run in parallel. Review the task against its starting tree by default, with an option to inspect all changes since the feature began.
+4. **Verify the outcome.** Extend **Test together** to assemble each contribution exactly once, including a prerequisite shared by several tasks. Show which tasks and revisions are included and any missing work. Allow an early subset test with its scope clearly labeled. For the full result, preview the combined checks and feature criteria, distinguish automated results from manual verification, and review the cumulative diff.
+5. **Deliver and track the feature.** Save the delivery choice per feature. Preview each branch, target, diff and draft PR before taking action. Keep commit, push and PR creation separately approved. Roll up CI, feedback, merge and release evidence on the feature with links to the individual PRs. Surface the next blocker on Home. Show partial delivery until all required changes have merged, and track release evidence separately.
+
+### Proposed delivery behavior
+
+| Choice | What can ship | What the developer reviews |
+| --- | --- | --- |
+| One PR | The verified feature on one new branch | One cumulative diff including any integration fixes |
+| Separate PRs | One new branch per task, in dependency order | Each task's contribution against the target branch, with its own checks and review |
+
+For separate PRs, start with the CSV writer targeting the main branch. Both clients can already be implemented and tested locally. Once the writer merges, prepare the desktop and CLI changes independently against the updated target. Both PRs can then open in parallel. This keeps the writer out of both client diffs and works when a task needs several prerequisites.
+
+Verify the merged prerequisite content against the accepted inputs, including after a squash merge. Apply only the task's contribution in a fresh worktree. Show any differences or conflicts, rerun checks with approval and review the actual outgoing diff. If a fix exists only in the combined result, require assigning it to a task and verifying the result again before separate delivery.
+
+Allow **Keep local** at any point. Let the developer switch delivery choices freely before the first delivery action. Once delivery starts, preserve the existing branches and PRs and show the remaining steps on resume. Never silently duplicate, close or retarget a PR.
+
+### Boundaries and recovery
+
+- Start with one verified checkout, one base commit and one agent account per feature. Keep the breakdown local and independent of the tracker and agent provider. Defer cross-repository execution, stacked PRs, automatic tracker updates and unattended approvals.
+- Store stable task links and prerequisite relationships separately from follow-up links. Record each task's starting tree, accepted input revisions and resulting tree. Keep those objects available after restart without requiring a user-visible commit. Use the same starting tree for planning, edit scope, review and contribution comparison.
+- If a prerequisite or dependency changes, identify exactly which descendants are affected. Hold queued starts, preserve active and completed work as evidence against its original inputs, and offer **Compare and rebuild**. Recheck before acceptance and delivery. Never silently transfer approvals, resolutions or test results. Keep independent work current.
+- Keep a saved breakdown distinct from permission to run code. An unlocked task becomes ready for planning. A blocked task occupies no coding slot. Reopening a feature cannot replay a run or publish an issue, commit, push or PR.
+
+### Exit demo
+
+Use disposable repositories and simulated agent, tracker and GitHub responses on Linux, macOS and Windows.
+
+1. Save the export discussion, reuse an existing task, reject a dependency cycle and reopen from Home with all links intact. Verify that no worktree, external issue or agent run was created by saving.
+2. Accept the writer without committing. Start the two approved tasks in parallel, review only their individual edits, and verify the combined diff contains the writer once. Make both individual suites pass while the cross-entry-point check fails.
+3. Change the writer while one dependent task is queued and another is under review. Preserve drafts and earlier evidence, hold affected work across restart, leave an unrelated task alone and require fresh approval after rebuilding.
+4. Fix the mismatch, verify the current combined tree and keep it local. Repeat with approved delivery and a lost PR response. Reconcile to one draft PR and track its checks without changing the original checkout, source branches or tracker state.
+5. Choose separate PRs for another feature. Accept the writer and run both clients before the writer merges. Simulate a squash merge with a reviewer edit. Detect the changed input, reconcile it and verify each outgoing diff excludes the writer. Restart with one client merged and the other blocked on CI. Resume at the failed check and verify the feature stays partially delivered until the final merge.

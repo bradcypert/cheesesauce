@@ -22,6 +22,7 @@ function approval(t: Task, policy: RunOptions) {
     t.folder,
     t.branch,
     t.combined,
+    t.feature,
     t.recipe,
     t.fix,
     t.delivery?.destination,

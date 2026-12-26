@@ -61,6 +61,35 @@ export async function testExplore(app, win, requests) {
   await win.getByText(/limit = 23/).waitFor();
   await button("Close panel").click();
   await button("Turn into work").click();
+  await button("Plan a feature").click();
+  await win.getByLabel("Feature title").waitFor({ timeout: 15000 });
+  const featureCount = requests.length;
+  await win.getByLabel("Feature delivery").selectOption("separate");
+  await win.screenshot({ path: "release/feature-plan.png", scale: "css" });
+  await button("Save feature").click();
+  await button("Plan task").waitFor();
+  await win.screenshot({ path: "release/feature-workspace.png", scale: "css" });
+  await win
+    .locator(".ft-split aside button")
+    .filter({ hasText: "CLI export" })
+    .click();
+  await win.getByText("Use the shared CSV format.").waitFor();
+  assert.equal(await button("Plan task").count(), 0);
+  await button("Close panel").click();
+  assert.equal(requests.length, featureCount);
+  await button("Home").click();
+  await win
+    .locator(".w-item")
+    .filter({ hasText: "Export counter reports" })
+    .click();
+  await button("Plan task").click();
+  await button("Draft plan").waitFor();
+  assert.equal(requests.length, featureCount);
+  await button("Feature").click();
+  await button("Open task").waitFor();
+  await button("Close panel").click();
+  await button("Source session").click();
+  await button("Turn into work").click();
   await button("Preview work").click();
   await win.getByLabel("Keep Test the counter").check({ timeout: 15000 });
   await win.getByLabel("Keep Document counter").check();

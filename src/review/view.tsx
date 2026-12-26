@@ -43,6 +43,7 @@ type Props = {
   task: Task;
   act: Act;
   toggle: () => void;
+  featureDelivery?: () => void;
   fromHome?: boolean;
   fromActivity?: boolean;
   back: () => void;
@@ -52,6 +53,7 @@ type Props = {
 };
 
 export function Review({
+  featureDelivery,
   book,
   report,
   onReportOpened,
@@ -508,8 +510,10 @@ export function Review({
           task: t.id,
           head: revision.tree,
           base: isDelta
-            ? (r.history[current - 2]?.revision.tree ?? t.base.sha)
-            : (round?.base ?? t.base.sha),
+            ? (r.history[current - 2]?.revision.tree ??
+              t.feature?.start ??
+              t.base.sha)
+            : (round?.base ?? t.feature?.start ?? t.base.sha),
         }}
         book={book}
         body={body}
@@ -643,8 +647,12 @@ export function Review({
               !["merged", "closed"].includes(
                 t.delivery?.lifecycle?.stage ?? "",
               ) &&
-              (t.fix &&
-              nextStep(t.revision!.tree, t.delivery) === "feedback" ? (
+              (featureDelivery ? (
+                <button className="i-primary" onClick={featureDelivery}>
+                  Feature delivery
+                </button>
+              ) : t.fix &&
+                nextStep(t.revision!.tree, t.delivery) === "feedback" ? (
                 <button
                   className="i-primary"
                   disabled={locked}

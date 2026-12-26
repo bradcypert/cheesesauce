@@ -1,3 +1,4 @@
+import { useFeatures } from "./features/view";
 import type { Task } from "./tasks/types";
 import { Combine } from "./combine/view";
 import { RepositoryBar, Sources } from "./explore/view";
@@ -140,6 +141,14 @@ function App() {
   );
   const ws = useWorkspace(owner, home && !pull, state, tasks.list);
   const { book } = ws;
+  const features = useFeatures({
+    book,
+    tasks: tasks.list,
+    act: tasks.act,
+    owner,
+    capacity: tasks.capacity,
+    open: openTask,
+  });
   const priorOwner = useRef(owner);
   const [restored, restore] = useState<typeof book>();
   const returnHome = useRef(false),
@@ -292,6 +301,10 @@ function App() {
     ws.find(false);
     ws.warn("");
     ws.inspect(undefined);
+    if (item.feature) {
+      features.openFeature(item.feature);
+      return;
+    }
     const v = item.view,
       r = item.source;
     if (v?.kind === "task" && v.id) {
@@ -685,6 +698,7 @@ function App() {
             New session
             <kbd>{navigator.platform.includes("Mac") ? "⌘" : "Ctrl"} N</kbd>
           </button>
+          {features.nav}
           <div className="i-rail">
             <button
               className={issues && !task ? "chosen" : ""}
@@ -1001,6 +1015,7 @@ function App() {
             <div className="composer">
               {active && model && (
                 <RepositoryBar
+                  planFeature={features.begin}
                   key={JSON.stringify([owner, selected])}
                   owner={{
                     ...owner,
@@ -1257,7 +1272,7 @@ function App() {
           }}
           key={"home:" + JSON.stringify(owner)}
           {...ws.props}
-          items={ws.items}
+          items={features.home(ws.items)}
           open={openItem}
           toggle={() => toggle(!panel)}
           quick={
@@ -1282,6 +1297,7 @@ function App() {
           }
         />
       )}
+      {active && features.modal}
       {groupSeed && active && (
         <Combine
           seed={groupSeed.task}
@@ -1308,7 +1324,7 @@ function App() {
       )}
       {ws.search && (
         <Switcher
-          items={ws.items}
+          items={[...features.items, ...ws.items]}
           open={openItem}
           close={() => ws.find(false)}
         />
@@ -1359,12 +1375,14 @@ function App() {
                   Review PR #{task.fix.key.number}
                 </button>
               )}
+              {features.back(task)}
               <Related tasks={tasks} />
             </>
           }
           book={book}
           report={report}
           onReportOpened={() => setReport(false)}
+          featureDelivery={features.destination(task)}
           key={reviewKey(task)}
           task={task}
           act={tasks.act}
@@ -1430,6 +1448,7 @@ function App() {
                     Review PR #{task.fix.key.number}
                   </button>
                 )}
+                {features.back(task)}
                 <Related tasks={tasks} />
               </>
             }
