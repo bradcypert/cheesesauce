@@ -31,18 +31,24 @@ Open **Projects → Set up project** or start from a task’s checkout picker. C
 
 ### Prepare offline dependencies
 
-Install the tools on the desktop PATH yourself. Choose a dedicated directory with **Choose offline inputs** when needed. The directory can contain the following subdirectories for the whole project. Keep it small and free of secrets, links and unrelated files. Selected packages are copied into disposable storage. Prepare these inputs separately from Cheesesauce.
+Install the language tools on the desktop PATH. In **Projects → Set up project**, select the directories you want and enable **Restore dependencies**. Choose **Review dependencies** to inspect the displayed commit locally. This reads pinned files and checks local inputs without running project code or contacting registries.
+
+**Approve downloads once** covers one batch across the selected directories. Expand a registry to see the package names, versions, file types and directories involved. The listed hosts receive those package names and versions. A pip batch can include a PyPI metadata lookup to identify a matching wheel. Cheesesauce sends no registry credentials, rejects redirects and checks the files against the pinned hashes. Download approval never starts a command. Choose **Try setup** separately.
+
+The desktop keeps verified files for reuse across tasks. Each check gets its own writable installation. Parallel tasks can share an in-progress transfer. **Cancel** stops your request and keeps completed files. Review again to see only outstanding downloads. Changing the revision, runtime, directory selection or dependency inputs requires a fresh preview. With all files available locally, setup needs no download approval.
+
+For fully offline setup, **Choose offline inputs** accepts a dedicated directory with the subdirectories described below. Keep it free of secrets, links and unrelated files. Private registries, source builds for Python, linked JS workspaces and automatic runtime installation are outside this workflow.
 
 On Windows, Go and Cargo need access to the `NUL` device for child process input. If a check reports access denied for `NUL`, that Windows configuration blocks the tool inside AppContainer. The desktop leaves device permissions unchanged. The Windows Server integration job uses a separate test helper that temporarily grants only its disposable profile access to `NUL`.
 
-| Manager | Dependency inputs |
-| --- | --- |
-| npm | Commit `package.json` and a v2 or v3 `package-lock.json` with SHA-512 public registry tarballs. Cheesesauce checks the npm cache and its own verified downloads. You can approve fetching missing tarballs for one attempt. Install scripts are disabled. |
-| pnpm | Use pnpm 10, `package.json` and `pnpm-lock.yaml`. Populate a dedicated `pnpm/` store with the relevant v10 files and index. Installs are offline and frozen with scripts and pnpmfile hooks disabled. Use manual checks for linked workspaces. |
-| pip | Pin every dependency in `requirements.txt` with `==` and SHA-256 hashes. Provide compatible wheels in a committed `wheels/` or in the offline directory’s `wheels/`. Install Python with venv and ensurepip support. |
-| uv | Commit `pyproject.toml` and `uv.lock`. Supply wheels as for pip. Cheesesauce exports frozen requirements and requires hashes. Python downloads and source builds are disabled. |
-| Go | Commit `go.mod` and vendor any external modules, including `vendor/modules.txt`. The local Go toolchain uses vendor mode with the module proxy and cgo disabled. |
-| Cargo | Commit `Cargo.toml` and `Cargo.lock`. Use a committed `vendor/` or put vendored registry crates with their checksum files under `cargo/` in the offline directory. Install a stable Rust toolchain and linker. Checks can execute build scripts and procedural macros. |
+| Manager | Supported downloads | Existing offline inputs |
+| --- | --- | --- |
+| npm | Public SHA-512 tarballs from a v2 or v3 `package-lock.json` with `package.json`. Install scripts stay disabled. | The local npm cache and previously verified downloads. |
+| pnpm | Public SHA-512 tarballs from a v9 `pnpm-lock.yaml`. Use pnpm 10. Installation is frozen with scripts and pnpmfile hooks disabled. | A dedicated `pnpm/` store with the v10 index and files. |
+| pip | Pin every entry in `requirements.txt` with `==` and SHA-256 hashes. Automatic selection supports universal Python 3 wheels from PyPI. Install Python with venv and ensurepip. | Compatible hashed wheels in committed `wheels/` or the offline directory’s `wheels/`. |
+| uv | Commit `pyproject.toml` and `uv.lock` with hashed universal Python 3 wheels from PyPI. The installer uses frozen requirements. | Supply platform-specific or other compatible wheels as for pip. |
+| Go | Public requirements in `go.mod` with both module and manifest checksums in `go.sum`. The desktop verifies files from `proxy.golang.org`. An isolated `go mod vendor` reads a local file proxy. Checks use vendor mode with cgo disabled. | A committed `vendor/` including `vendor/modules.txt`. Use this for replacements, exclusions and modules that require redirects. |
+| Cargo | Commit `Cargo.toml` and `Cargo.lock` with checksummed crates.io dependencies. Install stable Rust and a linker. Checks can execute build scripts and procedural macros. | Committed `vendor/` or vendored crates with checksum files under `cargo/` in the offline directory. |
 
 Use one source per package. Disposable copies omit Git metadata, symlinks and common credential paths. Up to 64 directories and 12 checks can be active. Each staged source or offline input set has a 1 GB limit and individual files are limited to 128 MB. Never put secrets in check commands, scripts, source files, packages or logs. Task planning shares the selected commands with the agent.
 
@@ -50,7 +56,7 @@ Use one source per package. Disposable copies omit Git metadata, symlinks and co
 
 Link a GitHub repository or Linear team to suggest a checkout for matching assignments. A unique account and project match selects the saved checkout. Multiple matches leave the choice to you. New tasks use the current local branch tip. Repository conversations, feature prerequisites and PR fixes retain their pinned starting points. **Reconnect** reviews a moved or replaced checkout. **Forget** removes the local settings and leaves the checkout and task history alone.
 
-Expand project settings in a plan to adjust checks or skip a restore for that task. **Save checks as defaults** opens the project editor for review. **Compare with project** shows newer defaults. Dequeue a waiting plan before applying changes and approving it again. Changing defaults never updates approved runs. If the selected dependency metadata, package inputs or runtime change, review setup again. For a task that intentionally changes dependency files, skip restore for that directory before approval. Project restores require desktop approval. When combining tasks with different settings, choose which setup to use and review the combined checks.
+Expand project settings in a plan to adjust checks or skip a restore for that task. **Save checks as defaults** opens the project editor for review. **Compare with project** shows newer defaults. Dequeue a waiting plan before applying changes and approving it again. Changing defaults never updates approved runs. If the selected dependency metadata, package inputs or runtime change, review setup again. If an approved task changes a supported lockfile, review the revised pins at the paused checkpoint. This updates that task’s inputs only. Changes to the manager, runtime or offline directory require reviewing the project settings again. Project restores require desktop approval. When combining tasks with different settings, choose which setup to use and review the combined checks.
 
 Run `npm run test:projects` with the six tools installed to exercise a trial and two independent task checks per manager using generated fixtures. On Windows, build the AppContainer helper first with `node scripts/windows-check.mjs`.
 
@@ -255,9 +261,9 @@ Choose **Review & run** on a saved plan. By default the desktop skips dependency
 
 For a checkout without saved project settings that has a committed root `package.json` and npm lockfile, choose **Dependencies → Restore from npm cache**. The desktop probes the sandbox and Node/npm versions, then builds a temporary cache from matching, SHA-512-verified tarballs. It runs the displayed `npm ci` command offline with lifecycle scripts disabled in a new staging directory. It moves the result into the isolated task worktree and excludes it from the app’s review snapshot. It never copies your original checkout’s dependency folder, edits ignore rules or replaces an existing installation.
 
-If a package is missing, populate the local cache independently and choose **Retry setup**, or select **Approve downloads & retry**. That approval lets the desktop fetch missing locked tarballs directly from `registry.npmjs.org` for this restore. The request reveals package names and versions to that registry. The downloader sends no npm credentials, rejects redirects and verifies each digest. Project code, npm and checks remain offline. You can end the run without granting download permission.
+If a package is missing, choose **Review dependencies** on the paused task. Approve the missing files once or supply them locally. **Retry setup** continues a root npm restore. **Resume** retries a blocked project check. The desktop verifies the worktree before continuing, preserves current results and does not replay the agent’s edits. You can end the run and review your changes at any time.
 
-The first adapter supports npm lockfile versions 2 and 3 and public registry tarballs. Workspaces with links, private registry authentication, install scripts, and plans that change dependency metadata require a different setup. The desktop checks the lockfile and runtime before reusing a restored installation on resume. The normal no-setup path remains available.
+The standalone npm option requires an unchanged manifest and lockfile. Use saved project settings for the other managers or for a task that changes dependency pins.
 
 ### Repair and steer
 

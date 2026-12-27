@@ -117,10 +117,17 @@ export type Request =
       dir: string;
       download?: boolean;
     }
-  | { type: "cancel"; ticket: string }
+  | {
+      type: "dependencies";
+      ticket: string;
+      settings: Settings;
+      approval?: string;
+    }
+  | { type: "cancel"; ticket: string; approval?: string }
   | { type: "use"; id: string; version: number };
 export type Result = {
   projects: Project[];
+  dependencies?: import("../dependencies/model").Readiness;
   preview?: Preview;
   repository?: Repository;
   trial?: Trial;
@@ -189,7 +196,7 @@ export function setupLabel(t: Target) {
     pnpm: "pnpm install · frozen, offline, scripts disabled",
     uv: "uv · locked wheels, offline",
     pip: "pip install · hashed wheels, offline",
-    go: "Go modules · committed vendor",
+    go: "Go modules · committed vendor or offline go mod vendor",
     cargo: "Cargo · frozen, vendored crates",
     manual: "Checks only",
   }[t.manager];

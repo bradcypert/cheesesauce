@@ -1,3 +1,5 @@
+import { VerifiedStore } from "../src/dependencies/store";
+import { Dependencies } from "../src/dependencies/service";
 import { repositoryIdentity } from "../src/explore/repository";
 import { originStamp } from "../src/projects/runtime";
 import type { Task } from "../src/tasks/types";
@@ -12,6 +14,7 @@ import {
   writeFileSync,
   readFileSync,
   mkdirSync,
+  renameSync,
   rmSync,
   readdirSync,
 } from "node:fs";
@@ -27,9 +30,14 @@ import { scan } from "../src/projects/discovery";
 import { defaults, trialKey } from "../src/projects/model";
 import { tryTarget } from "../src/projects/runner";
 const win = process.platform === "win32";
-for (const tool of ["npm", "pnpm", "pip", "uv", "go", "cargo"]) {
+const managers = ["npm", "pnpm", "pip", "uv", "go", "cargo"];
+for (const { fresh, tool } of [true, false].flatMap((fresh) =>
+  managers.map((tool) => ({ fresh, tool })),
+)) {
   test(
-    tool + " trial and two fresh tasks restore and import a dependency offline",
+    (fresh ? "Empty caches · " : "Offline inputs · ") +
+      tool +
+      " trial and two fresh tasks restore and import a dependency offline",
     async (ctx) => {
       const temp = realpathSync.native(
         mkdtempSync(path.join(tmpdir(), "setup 例 ")),
@@ -49,6 +57,22 @@ for (const tool of ["npm", "pnpm", "pip", "uv", "go", "cargo"]) {
       mkdirSync(inputs);
       const exec = (exe: string, args: string[]) =>
         execFileSync(exe, args, { cwd: dir, encoding: "utf8" });
+      const registry = new Map<string, Buffer>();
+      const requests: string[] = [];
+      const tools = new NpmToolchain(
+        new Dependencies(
+          new VerifiedStore(
+            fresh ? path.join(temp, "empty") : inputs,
+            async (url) => {
+              requests.push(url);
+              const data = registry.get(url);
+              assert.ok(data, "Unexpected request " + url);
+              return data;
+            },
+            path.join(temp, "verified"),
+          ),
+        ),
+      );
       if (tool === "npm" || tool === "pnpm") {
         write("package/index.js", "module.exports=42");
         write(
@@ -64,6 +88,12 @@ for (const tool of ["npm", "pnpm", "pip", "uv", "go", "cargo"]) {
         const hash = createHash("sha512").update(data).digest();
         const integrity = "sha512-" + hash.toString("base64");
         write(path.join(inputs, contentPath(hash.toString("hex"))), data);
+        registry.set(
+          "https://registry.npmjs.org/sample/-/sample-1.0.0.tgz",
+          data,
+        );
+
+        rmSync(path.join(dir, "sample.tgz"));
         const pkg = {
           name: "demo",
           version: "1.0.0",
@@ -144,20 +174,63 @@ snapshots:
 `,
           );
         }
+        rmSync(path.join(dir, "package"), { recursive: true });
         write("package.json", JSON.stringify(pkg));
       } else if (tool === "go") {
         write(
           "go.mod",
           "module example.invalid/app\n\ngo 1.20\nrequire example.invalid/sample v1.0.0\n",
         );
-        write(
-          "vendor/modules.txt",
-          "# example.invalid/sample v1.0.0\n## explicit; go 1.20\nexample.invalid/sample\n",
-        );
-        write(
-          "vendor/example.invalid/sample/sample.go",
-          "package sample\nconst Value=42\n",
-        );
+        if (fresh) {
+          const base =
+            "https://proxy.golang.org/example.invalid/sample/@v/v1.0.0";
+          const mod = "module example.invalid/sample\n\ngo 1.20\n";
+          const src = "package sample\nconst Value=42\n";
+          const prefix = "example.invalid/sample@v1.0.0/";
+          exec(win ? "python" : "python3", [
+            "-c",
+            `import zipfile
+with zipfile.ZipFile("module.zip","w") as z:
+ z.writestr("${prefix}go.mod",${JSON.stringify(mod)})
+ z.writestr("${prefix}sample.go",${JSON.stringify(src)})`,
+          ]);
+          registry.set(
+            base + ".zip",
+            readFileSync(path.join(dir, "module.zip")),
+          );
+          registry.set(base + ".mod", Buffer.from(mod));
+          rmSync(path.join(dir, "module.zip"));
+          const h = (text: string) =>
+            createHash("sha256").update(text).digest("hex");
+          const sum = (text: string) =>
+            "h1:" + createHash("sha256").update(text).digest("base64");
+          write(
+            "go.sum",
+            "example.invalid/sample v1.0.0 " +
+              sum(
+                h(mod) +
+                  "  " +
+                  prefix +
+                  "go.mod\n" +
+                  h(src) +
+                  "  " +
+                  prefix +
+                  "sample.go\n",
+              ) +
+              "\nexample.invalid/sample v1.0.0/go.mod " +
+              sum(h(mod) + "  go.mod\n") +
+              "\n",
+          );
+        } else {
+          write(
+            "vendor/modules.txt",
+            "# example.invalid/sample v1.0.0\n## explicit; go 1.20\nexample.invalid/sample\n",
+          );
+          write(
+            "vendor/example.invalid/sample/sample.go",
+            "package sample\nconst Value=42\n",
+          );
+        }
         write(
           "demo_test.go",
           'package demo\nimport ("testing";"example.invalid/sample")\nfunc TestValue(t *testing.T){if sample.Value!=42{t.Fail()}}',
@@ -181,6 +254,28 @@ snapshots:
           "Cargo.lock",
           'version = 3\n[[package]]\nname="demo"\nversion="1.0.0"\ndependencies=["sample"]\n[[package]]\nname="sample"\nversion="1.0.0"\nsource="registry+https://github.com/rust-lang/crates.io-index"\n',
         );
+        if (fresh) {
+          const crate = "sample-1.0.0";
+          const location = path.join(dir, crate);
+          renameSync(path.join(dir, "vendor/sample"), location);
+          rmSync(path.join(location, ".cargo-checksum.json"));
+          rmSync(path.join(dir, "vendor"), { recursive: true });
+          exec("tar", ["-czf", "sample.crate", crate]);
+          const data = readFileSync(path.join(dir, "sample.crate"));
+          registry.set(
+            "https://static.crates.io/crates/sample/sample-1.0.0.crate",
+            data,
+          );
+          rmSync(location, { recursive: true });
+          rmSync(path.join(dir, "sample.crate"));
+          write(
+            "Cargo.lock",
+            readFileSync(path.join(dir, "Cargo.lock"), "utf8") +
+              'checksum = "' +
+              createHash("sha256").update(data).digest("hex") +
+              '"\n',
+          );
+        }
       } else {
         const wheel = "wheels/sample-1.0-py3-none-any.whl";
         mkdirSync(path.join(dir, "wheels"));
@@ -196,6 +291,26 @@ with zipfile.ZipFile("${wheel}","w") as z:
         const hash = createHash("sha256")
           .update(readFileSync(path.join(dir, wheel)))
           .digest("hex");
+        const url =
+          "https://files.pythonhosted.org/packages/aa/bb/cc/sample-1.0-py3-none-any.whl";
+        if (fresh) {
+          registry.set(url, readFileSync(path.join(dir, wheel)));
+          registry.set(
+            "https://pypi.org/pypi/sample/1.0/json",
+            Buffer.from(
+              JSON.stringify({
+                urls: [
+                  {
+                    filename: path.basename(wheel),
+                    url,
+                    digests: { sha256: hash },
+                  },
+                ],
+              }),
+            ),
+          );
+          rmSync(path.join(dir, "wheels"), { recursive: true });
+        }
         write(
           "test_sample.py",
           "import sample, unittest\nclass TestSample(unittest.TestCase):\n def test_value(self): self.assertEqual(sample.value,42)",
@@ -223,7 +338,7 @@ requires-dist = [{ name = "sample", specifier = "==1.0" }]
 name = "sample"
 version = "1.0"
 source = { registry = "https://pypi.org/simple" }
-wheels = [{ url = "https://example.invalid/sample-1.0-py3-none-any.whl", hash = "sha256:${hash}" }]
+wheels = [{ url = "${url}", hash = "sha256:${hash}" }]
 `,
           );
         }
@@ -257,15 +372,40 @@ wheels = [{ url = "https://example.invalid/sample-1.0-py3-none-any.whl", hash = 
         path.join(temp, "sandbox"),
       );
       const signal = new AbortController().signal;
+      const context = {
+        root,
+        tree,
+        inputs: fresh ? undefined : inputs,
+        scope: "fixture",
+        targets: [t],
+        active: () => true,
+      };
+      const downloads = tools.dependencies;
+      const report = await downloads.handle(context, signal);
+      assert.equal(
+        report.directories[0].problem,
+        undefined,
+        JSON.stringify(report),
+      );
+      assert.equal(requests.length, 0);
+      if (fresh) {
+        assert.ok(report.approval, JSON.stringify(report));
+        const ready = await downloads.handle(context, signal, report.approval);
+        assert.equal(ready.failure, undefined, JSON.stringify(ready));
+        assert.equal(ready.downloads.length, 0);
+        assert.equal(requests.length, tool === "go" || tool === "pip" ? 2 : 1);
+        registry.clear();
+        requests.length = 0;
+      } else assert.equal(report.downloads.length, 0);
       const trial = await tryTarget(
         {
           root,
           tree,
-          inputs,
+          inputs: context.inputs,
           runner,
           temp,
           signal,
-          npm: new NpmToolchain(inputs),
+          dependencies: tools.dependencies,
         },
         t,
         trialKey(t, found[0], inputs),
@@ -282,36 +422,38 @@ wheels = [{ url = "https://example.invalid/sample-1.0-py3-none-any.whl", hash = 
         root,
         identity,
         origin: await originStamp(root),
-        inputs,
+        inputs: context.inputs,
         trials: [trial],
         updated: Date.now(),
       };
-      for (let i = 0; i < 2; i++) {
-        const snapshot = await resolveProject(project, tree);
-        const task = {
-          root,
-          project: snapshot,
-          checkoutIdentity: identity,
-          plan: { checks: projectChecks(snapshot) },
-          run: { tree, options: { repairs: 0 } },
-        } as Task;
-        let log = "";
-        const result = await projectCheck(
-          task,
-          runner,
-          new NpmToolchain(inputs),
-          false,
-          task.plan.checks[0],
-          signal,
-          (c) => (log += c),
-        );
-        assert.equal(result.status, "passed", log);
-        assert.equal((await git(root, ["status", "--porcelain"])).trim(), "");
-        assert.equal(
-          readdirSync(temp).some((x) => x.startsWith("project-")),
-          false,
-        );
-      }
+      await Promise.all(
+        [0, 1].map(async () => {
+          const snapshot = await resolveProject(project, tree);
+          const task = {
+            root,
+            project: snapshot,
+            checkoutIdentity: identity,
+            plan: { checks: projectChecks(snapshot) },
+            run: { tree, options: { repairs: 0 } },
+          } as Task;
+          let log = "";
+          const result = await projectCheck(
+            task,
+            runner,
+            tools,
+            task.plan.checks[0],
+            signal,
+            (c) => (log += c),
+          );
+          assert.equal(result.status, "passed", log);
+          assert.equal((await git(root, ["status", "--porcelain"])).trim(), "");
+        }),
+      );
+      assert.equal(requests.length, 0);
+      assert.equal(
+        readdirSync(temp).some((x) => x.startsWith("project-")),
+        false,
+      );
     },
   );
 }

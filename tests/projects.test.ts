@@ -432,7 +432,6 @@ test("additional root checks in a multi-directory project use a clean disposable
       },
     },
     new NpmToolchain(),
-    false,
     "generate",
     new AbortController().signal,
     () => {},

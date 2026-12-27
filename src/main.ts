@@ -1,3 +1,5 @@
+import { Dependencies } from "./dependencies/service";
+import { VerifiedStore } from "./dependencies/store";
 import { NpmToolchain } from "./tasks/toolchains";
 import { Projects } from "./projects/service";
 import { app, BrowserWindow, dialog, ipcMain, shell, Menu } from "electron";
@@ -158,17 +160,19 @@ async function start() {
       ? path.join(process.resourcesPath, "windows-check.exe")
       : undefined,
   );
-  const npm = new NpmToolchain(
-    undefined,
-    undefined,
-    path.join(dir, "verified-npm"),
+  // Retain the original cache location so existing verified tarballs still work.
+  const dependencies = new Dependencies(
+    new VerifiedStore(undefined, undefined, path.join(dir, "verified-npm")),
   );
+  const npm = new NpmToolchain(dependencies);
+  dependencies.progress = (approval, count) =>
+    win?.webContents.send("dependency-progress", approval, count);
   const projects = new Projects(
     projectStore,
     authorized,
     isolated,
     path.join(dir, "trials"),
-    npm,
+    dependencies,
   );
   const tasks: Tasks = new Tasks(
     taskStore,

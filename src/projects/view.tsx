@@ -1,3 +1,4 @@
+import { DependencyPanel } from "../dependencies/view";
 import type {
   Plan,
   Task,
@@ -404,6 +405,33 @@ function Editor({
                 )}
               </div>
               {v.inputs && <small>{v.inputs}</small>}
+            </fieldset>
+            {s.targets.some((x) => x.enabled && x.restore) && (
+              <DependencyPanel
+                key={JSON.stringify([v.ticket, s.targets, v.inputs])}
+                disabled={!!busy}
+                lock={(active) => {
+                  wait(active ? "dependencies" : "");
+                  warn("");
+                }}
+                request={(approval) =>
+                  window.desktop.projects(o, {
+                    type: "dependencies",
+                    ticket: v.ticket,
+                    settings: s,
+                    approval,
+                  })
+                }
+                cancel={(approval) =>
+                  window.desktop.projects(o, {
+                    type: "cancel",
+                    ticket: v.ticket,
+                    approval,
+                  })
+                }
+              />
+            )}
+            <fieldset disabled={!!busy}>
               <div className="pj-grid">
                 <div className="pj-dirs">
                   <h4>Directories</h4>
@@ -551,11 +579,12 @@ function Editor({
                       {
                         (
                           {
-                            pnpm: "pnpm/ in offline inputs",
-                            pip: "Committed wheels/ or offline inputs → wheels/",
-                            uv: "Committed wheels/ or offline inputs → wheels/",
-                            go: "Committed vendor/",
-                            cargo: "vendor/ or cargo/ in offline inputs",
+                            pnpm: "Public tarballs or pnpm/ in offline inputs",
+                            pip: "Hashed PyPI wheels or local wheels/",
+                            uv: "Locked PyPI wheels or local wheels/",
+                            go: "Committed vendor/ or locked go.sum",
+                            cargo:
+                              "crates.io, vendor/ or cargo/ in offline inputs",
                             npm: "Verified npm cache",
                             manual: "",
                           } as const
@@ -646,21 +675,6 @@ function Editor({
                         <summary>Trial output</summary>
                         <pre>{trial.output}</pre>
                       </details>
-                    )}
-                    {current && trial?.missing && (
-                      <button
-                        onClick={() =>
-                          run({
-                            type: "trial",
-                            ticket: v.ticket,
-                            dir,
-                            settings: s,
-                            download: true,
-                          })
-                        }
-                      >
-                        Download missing public npm packages once and retry
-                      </button>
                     )}
                   </div>
                 </div>

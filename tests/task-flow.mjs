@@ -1,3 +1,7 @@
+import { createHash } from "node:crypto";
+import { gzipSync } from "node:zlib";
+import { pack } from "tar-stream";
+import { buffer } from "node:stream/consumers";
 import { backlogResponse } from "./backlog-flow.mjs";
 import { approveOnPhone } from "./phone-flow.mjs";
 import { testDelivery } from "./delivery-flow.mjs";
@@ -542,6 +546,54 @@ export async function testTask(app, win) {
     "Offline setup, pause, steering, repair, attempt history and independent rerun passed.",
   );
   await click("Back to session");
+  // Exercise the real Electron bridge with a disposable package and an in-memory registry.
+  const tar = pack();
+  tar.entry(
+    { name: "package/package.json" },
+    JSON.stringify({ name: "orbit-fixture", version: "1.0.0" }),
+  );
+  tar.entry({ name: "package/index.js" }, "module.exports = 42;");
+  tar.finalize();
+  const bytes = gzipSync(await buffer(tar));
+  const url =
+    "https://registry.npmjs.org/orbit-fixture/-/orbit-fixture-1.0.0.tgz";
+  const updated = { ...pkg, dependencies: { "orbit-fixture": "1.0.0" } };
+  await writeFile(path.join(repo, "package.json"), JSON.stringify(updated));
+  await writeFile(
+    path.join(repo, "package-lock.json"),
+    JSON.stringify({
+      ...pkg,
+      lockfileVersion: 3,
+      packages: {
+        "": updated,
+        "node_modules/orbit-fixture": {
+          version: "1.0.0",
+          resolved: url,
+          integrity:
+            "sha512-" + createHash("sha512").update(bytes).digest("base64"),
+        },
+      },
+    }),
+  );
+  git("add", "package.json", "package-lock.json");
+  git("commit", "-m", "Exercise project download approval");
+  await app.evaluate(
+    (_, { url, body }) => {
+      const prior = globalThis.fetch;
+      globalThis.restoreRegistry = () => {
+        globalThis.fetch = prior;
+      };
+      globalThis.registryRequests = 0;
+      globalThis.fetch = async (target, options) => {
+        if (target !== url) return prior(target, options);
+        globalThis.registryRequests++;
+        if (options.credentials !== "omit" || options.redirect !== "error")
+          throw Error("Unsafe registry request");
+        return new Response(Buffer.from(body, "base64"));
+      };
+    },
+    { url, body: bytes.toString("base64") },
+  );
   await click("Projects");
   await click("Set up project");
   await win.getByLabel("Project name").fill("Orbit desktop");
@@ -549,6 +601,35 @@ export async function testTask(app, win) {
   await win
     .getByLabel("Check 1", { exact: true })
     .fill("node --check session.js");
+  await click("Review dependencies");
+  await win
+    .locator(".dep-panel")
+    .getByText("orbit-fixture", { exact: true })
+    .waitFor();
+  await win
+    .locator(".dep-panel")
+    .getByRole("button", { name: "Cancel" })
+    .click();
+  assert.equal(await app.evaluate(() => globalThis.registryRequests), 0);
+  await click("Review dependencies");
+  await click("Approve downloads once");
+  await win.getByText("No downloads needed", { exact: true }).waitFor();
+  await win.locator(".dep-panel").getByText("package-lock.json").waitFor();
+  assert.equal(await win.getByText("Approve downloads once").count(), 0);
+  assert.equal(
+    await app.evaluate(() => {
+      globalThis.restoreRegistry();
+      return globalThis.registryRequests;
+    }),
+    1,
+  );
+  assert.equal(
+    await win
+      .locator(".pj-trial")
+      .getByText("Verified", { exact: true })
+      .count(),
+    0,
+  );
   await click("Try setup");
   await win
     .locator(".pj-trial")

@@ -1,13 +1,7 @@
+import { Dependencies } from "../dependencies/service";
 import { stageWindows } from "./windows";
 import { originStamp, runtimeStamp } from "./runtime";
-import {
-  mkdir,
-  mkdtemp,
-  rm,
-  realpath,
-  readFile,
-  writeFile,
-} from "node:fs/promises";
+import { mkdir, mkdtemp, rm, realpath, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { tmpdir } from "node:os";
 import type { CheckRunner } from "../tasks/checks";
@@ -33,11 +27,11 @@ export type Execution = {
   runner: CheckRunner;
   signal: AbortSignal;
   inputs?: string;
-  download?: boolean;
-  npm?: NpmToolchain;
+  dependencies?: Dependencies;
 };
 const windows = process.platform === "win32";
 export class SetupError extends Error {}
+export class PinsChanged extends SetupError {}
 export async function verifyProject(
   t: Task,
   tree = t.run?.tree ?? t.feature?.start ?? t.base.sha,
@@ -58,7 +52,7 @@ export async function verifyProject(
       continue;
     const d = found.find((d) => d.dir === x.dir && d.manager === x.manager);
     if (x.problem || !d || d.problem || d.stamp !== x.stamp)
-      throw new SetupError(
+      throw new PinsChanged(
         x.problem ??
           d?.problem ??
           "Dependency metadata changed in " + x.dir + ". Review setup again.",
@@ -133,15 +127,21 @@ export async function executeTarget(
       if (expected && digest !== expected.inputHash)
         throw new SetupError("Offline inputs changed. Review setup.");
       if (t.manager === "npm") {
-        const npm = e.npm ?? new NpmToolchain();
-        const recipe = await npm.detect({ root, base: { sha: tree } });
-        await npm.restore(
-          { root, folder, run: { tree }, recipe },
-          runner,
-          !!e.download,
-          signal,
-          log,
-        );
+        try {
+          const npm = new NpmToolchain(e.dependencies);
+          const recipe = await npm.detect({ root, base: { sha: tree } });
+          await npm.restore(
+            { root, folder, run: { tree }, recipe },
+            runner,
+            signal,
+            log,
+          );
+        } catch (e) {
+          if (e instanceof CacheMiss) throw e;
+          throw new SetupError(
+            e instanceof Error ? e.message : "Check the locked npm packages.",
+          );
+        }
       } else {
         const tool = {
           pip: windows ? "python" : "python3",
@@ -160,6 +160,19 @@ export async function executeTarget(
           throw new SetupError(
             "Missing tool · install " + tool + " on the desktop PATH.",
           );
+        try {
+          const vendor = await (e.dependencies ?? new Dependencies()).prepare(
+            t,
+            folder,
+            signal,
+          );
+          if (vendor) await run("go mod vendor");
+        } catch (err) {
+          if (err instanceof CacheMiss || err instanceof SetupError) throw err;
+          throw new SetupError(
+            err instanceof Error ? err.message : "Check locked dependencies.",
+          );
+        }
         if (t.manager === "cargo") {
           await mkdir(path.join(folder, ".cargo"), { recursive: true });
           await writeFile(
@@ -167,20 +180,6 @@ export async function executeTarget(
             '[source.crates-io]\nreplace-with = "offline"\n[source.offline]\ndirectory = "vendor"\n',
             { flag: "wx" },
           );
-        }
-        if (t.manager === "pnpm") {
-          const locked = await readFile(
-            path.join(folder, "pnpm-lock.yaml"),
-            "utf8",
-          );
-          if (
-            /(?:git\+|git:|link:|workspace:|\bfile:|tarball:|patch:|^patchedDependencies:)/m.test(
-              locked,
-            )
-          )
-            throw new SetupError(
-              "Use registry packages in pnpm-lock.yaml. Local links and custom sources are unsupported.",
-            );
         }
         for (const cmd of setupCommands(t, windows)) await run(cmd);
       }
@@ -211,7 +210,6 @@ export async function projectCheck(
   t: Task,
   runner: CheckRunner,
   tools: Toolchain,
-  download: boolean,
   command: string,
   signal: AbortSignal,
   log: (s: string) => void,
@@ -234,10 +232,9 @@ export async function projectCheck(
       tree,
       runner,
       signal,
-      npm: tools instanceof NpmToolchain ? tools : undefined,
+      dependencies: tools.dependencies,
       temp: tmpdir(),
       inputs: t.project?.inputs,
-      download,
     },
     { ...target, checks: [command.slice(line(target.dir, "").length)] },
     log,

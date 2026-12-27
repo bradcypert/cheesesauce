@@ -1,5 +1,5 @@
 import { runtimeStamp } from "./runtime";
-import { lockedPackages } from "../tasks/toolchains";
+import { lockedPackages } from "../dependencies/npm";
 import { inputs } from "./stage";
 import path from "node:path";
 import { git, blob, permitted } from "../tasks/git";

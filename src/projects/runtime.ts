@@ -22,8 +22,8 @@ export async function stableRust() {
   return root;
 }
 // Capture installation identity without running any binaries during discovery.
-export async function runtimeStamp(t: Target) {
-  if (!t.restore) return "";
+export async function runtimeInfo(t: Target) {
+  if (!t.restore) return { stamp: "", missing: [] as string[] };
   const entries = (process.env.PATH ?? "")
     .split(path.delimiter)
     .filter((x) => path.isAbsolute(x));
@@ -57,5 +57,11 @@ export async function runtimeStamp(t: Target) {
       return [target, meta.size, meta.mtimeMs];
     }),
   );
-  return createHash("sha256").update(JSON.stringify(values)).digest("hex");
+  return {
+    stamp: createHash("sha256").update(JSON.stringify(values)).digest("hex"),
+    missing: tools.filter((_, i) => values[i][1] === "missing"),
+  };
+}
+export async function runtimeStamp(t: Target) {
+  return (await runtimeInfo(t)).stamp;
 }

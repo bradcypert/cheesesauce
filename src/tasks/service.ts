@@ -1,3 +1,4 @@
+import { taskDependencies } from "../dependencies/task";
 import { verifyProject } from "../projects/runner";
 import { mergeChecks, projectChecks } from "../projects/model";
 import { Features } from "../features/service";
@@ -76,6 +77,7 @@ export class Tasks {
     return this.queue.limit;
   }
   private chosen?: Repository;
+  private downloading = new Map<string, AbortController>();
   private checking = new Set<string>();
   private runs = new Map<string, AbortController>();
   constructor(
@@ -260,6 +262,7 @@ export class Tasks {
       this.groups.close();
       this.queue.close();
     } finally {
+      for (const ctrl of this.downloading.values()) ctrl.abort();
       for (const ctrl of this.runs.values()) ctrl.abort();
     }
   }
@@ -802,6 +805,46 @@ export class Tasks {
     if (!("id" in a)) return { tasks: this.list(), limit: this.limit };
     const t = this.list().find((t) => t.id === a.id);
     if (!t) throw Error("This task is unavailable for the current account.");
+    if (a.type === "dependencies" || a.type === "cancelDependencies") {
+      const active = () =>
+        t.phase === "paused" && t.run?.id === a.run && this.list().includes(t);
+      if (!active()) throw Error("The paused task changed.");
+      if (a.type === "cancelDependencies") {
+        if (a.approval) this.tools.dependencies?.discard(a.approval);
+        else this.downloading.get(t.id)?.abort();
+        return { tasks: this.list() };
+      }
+      if (this.checking.has(t.id) || this.runs.has(t.id))
+        throw Error("Wait for the current operation.");
+      const controller = new AbortController();
+      this.downloading.set(t.id, controller);
+      this.checking.add(t.id);
+      try {
+        const report = await taskDependencies(
+          t,
+          this.tools,
+          controller.signal,
+          active,
+          a.approval,
+        );
+        if (!active()) throw Error("Task changed.");
+        if (
+          a.approval &&
+          !report.downloads.length &&
+          !report.failure &&
+          !report.directories.some((d) => d.problem)
+        ) {
+          t.run!.cacheMiss = false;
+          t.run!.reason =
+            "Dependencies available locally. Resume to retry the paused step.";
+          this.persist(t);
+        }
+        return { tasks: this.list(), dependencies: report };
+      } finally {
+        this.downloading.delete(t.id);
+        this.checking.delete(t.id);
+      }
+    }
     if (
       a.type === "compareProject" ||
       a.type === "applyProject" ||
@@ -1031,17 +1074,9 @@ export class Tasks {
           } finally {
             this.checking.delete(t.id);
           }
-          if (a.download) {
-            if (
-              (r.step !== "setup" && !(t.project && r.step === "check")) ||
-              !r.cacheMiss ||
-              r.options.setup !== "offline"
-            )
-              throw Error("No offline restore to resume.");
-          }
+          if (a.download) throw Error("Review the dependency batch first.");
           this.begin(t, true, {
             mode: "resume",
-            download: a.download,
             prepare(next) {
               next.run!.reason = undefined;
             },
@@ -1285,12 +1320,10 @@ export class Tasks {
       instruction,
       policy = { repairs: 0 },
       mode = "start",
-      download = false,
       prepare,
     }: {
       instruction?: string;
       policy?: RunOptions;
-      download?: boolean;
       mode?: "start" | "resume" | "fix" | "rerun";
       prepare?: (next: Task) => void;
     },
@@ -1319,14 +1352,13 @@ export class Tasks {
       }
       next.updated = Date.now();
     });
-    void this.run(t, p, ctrl.signal, implement, download);
+    void this.run(t, p, ctrl.signal, implement);
   }
   private async run(
     t: Task,
     p: AgentProvider,
     signal: AbortSignal,
     implement: boolean,
-    download: boolean,
   ) {
     const log = (line: string) => {
       t.events.push(line);
@@ -1335,7 +1367,6 @@ export class Tasks {
     try {
       if (implement) {
         await executeRun(t, p, this.runner, this.tools, signal, {
-          download,
           save: () => this.persist(t),
           notify: this.notify,
           log,

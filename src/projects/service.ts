@@ -1,3 +1,4 @@
+import { Dependencies } from "../dependencies/service";
 import { inputs } from "./stage";
 import { originStamp, runtimeStamp } from "./runtime";
 import { randomUUID } from "node:crypto";
@@ -44,7 +45,7 @@ export class Projects {
     private active: (o: Audience) => boolean,
     private runner: CheckRunner,
     private temp: string,
-    private npm?: import("../tasks/toolchains").NpmToolchain,
+    private dependencies = new Dependencies(),
   ) {}
   private all(o: Audience) {
     if (!o.account || !this.active(o))
@@ -126,7 +127,8 @@ export class Projects {
     const prev = r.ticket ? this.previews.get(r.ticket) : undefined;
     if (r.ticket && (!prev || prev.owner !== key(o))) throw Error(stale);
     if (r.type === "cancel") {
-      this.running.get(r.ticket)?.abort();
+      if (r.approval) this.dependencies.discard(r.approval);
+      else this.running.get(r.ticket)?.abort();
       return response();
     }
     if (r.type === "inspect") {
@@ -231,19 +233,49 @@ export class Projects {
     if (this.running.has(v.ticket))
       throw Error("Wait for the current setup trial.");
     if (v.project) this.get(o, v.project.id, v.project.version);
+    if (r.type === "dependencies") {
+      const controller = new AbortController();
+      this.running.set(v.ticket, controller);
+      try {
+        const report = await this.dependencies.handle(
+          {
+            scope: JSON.stringify([
+              key(o),
+              v.ticket,
+              identity,
+              prev.origin,
+              v.project?.version,
+            ]),
+            root: repo.root,
+            tree: v.base.sha,
+            targets: s.targets,
+            inputs: v.inputs,
+            active: () =>
+              this.active(o) &&
+              this.previews.get(v.ticket) === prev &&
+              (!v.project ||
+                this.all(o).some(
+                  (p) =>
+                    p.id === v.project!.id && p.version === v.project!.version,
+                )),
+          },
+          controller.signal,
+          r.approval,
+        );
+        return response({ dependencies: report });
+      } finally {
+        this.running.delete(v.ticket);
+      }
+    }
     if (r.type === "trial") {
       const t = s.targets.find((x) => x.dir === r.dir);
       if (!t || !t.enabled) throw Error("Select a directory to try.");
       const d = v.found.find((x) => x.dir === t.dir && x.manager === t.manager);
       const stamp = trialKey(t, d, v.inputs);
-      if (
-        r.download &&
-        (!prev.trials.some(
-          (q) => q.missing && q.stamp === stamp && q.sha === v.base.sha,
-        ) ||
-          t.manager !== "npm")
-      )
-        throw Error("Review missing npm packages first.");
+      if (r.download)
+        throw Error(
+          "Review missing npm packages in the dependency report first.",
+        );
       const ctrl = new AbortController();
       if (this.running.has(v.ticket)) throw Error("Trial already running.");
       this.running.set(v.ticket, ctrl);
@@ -260,8 +292,7 @@ export class Projects {
             runner: this.runner,
             signal: ctrl.signal,
             inputs: v.inputs,
-            download: !!r.download,
-            npm: this.npm,
+            dependencies: this.dependencies,
           },
           t,
           stamp,

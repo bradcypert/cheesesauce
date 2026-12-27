@@ -1,3 +1,4 @@
+import { pathToFileURL } from "node:url";
 import { stableRust } from "../projects/runtime";
 import { randomUUID } from "node:crypto";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
@@ -198,8 +199,14 @@ export class IsolatedChecks implements CheckRunner {
               GOTOOLCHAIN: "local",
               GOTMPDIR: scratch,
               GOCACHE: path.join(scratch, "go-cache"),
-              GOPROXY: "off",
-              GOFLAGS: "-mod=vendor",
+              GOPROXY:
+                command === "go mod vendor"
+                  ? pathToFileURL(path.join(cwd, ".go-proxy")).href
+                  : "off",
+              GOSUMDB: "off",
+              GOWORK: "off",
+              GOFLAGS:
+                command === "go mod vendor" ? "-modcacherw" : "-mod=vendor",
               GOENV: "off",
               CGO_ENABLED: "0",
             }

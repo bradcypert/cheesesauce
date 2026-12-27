@@ -216,6 +216,7 @@ Use a disposable locked project and a simulated agent. Start with a missing depe
 | 17 · Plan a feature from the backlog | Start in GitHub or Linear issues, work out the scope with the agent, and save a feature with traceable requirements and no duplicate tracker issues. |
 | 18 · Set up a project once | Inspect a repository, edit and save local settings, then reuse the checkout, dependency setup and checks across tasks in several languages. |
 | 19 · Choose an agent per task | Choose Codex or Claude Code to implement a task. Optionally ask the other to review the diff, then send selected findings back to the original agent for revision. |
+| 20 · Get a fresh checkout ready to test | Approve one batch of missing public dependencies across all six supported package managers, then run checks on two independent tasks offline. |
 
 **Remote control boundaries** — Keep the desktop responsible for execution and credentials. Require authenticated, revocable device pairing and encrypted transport. Reject stale approvals against changed revisions. Keep raw shell access and the Codex server off the network.
 
@@ -870,3 +871,50 @@ Show findings inline with the reviewer and model. Keep each review’s summary a
 - Have Claude Code review a Codex change and Codex review a Claude Code change. Inspect the outgoing content, cancel once and verify nothing was sent. Submit a review, select one finding, revise with the original agent and compare the two revisions. Verify the reviewer cannot edit, accept or publish. Finish a third task without a second opinion and confirm only the chosen agent received its content.
 - Disconnect Claude Code in Cheesesauce and confirm the CLI remains signed in. Simulate a changed CLI account and an unexpected API-key billing route. Confirm both block the request before any project content leaves the desktop.
 - Exercise both adapters with deterministic fixtures on Linux, macOS and Windows. Include malformed output, unsupported capabilities, account changes, overlapping tasks and dummy secrets. Verify a real opt-in turn for each provider with disposable source before declaring support. Keep live credentials and billable calls out of CI.
+
+## Milestone 20 · Get a fresh checkout ready to test
+
+**Implementation status.** Project settings and paused tasks share a local report, one-use batch approvals, a verified file store and isolated restoration. Automatic Python downloads cover universal Python 3 wheels. Go downloads require checksums for both files per module and direct proxy responses. Existing manual inputs remain available. See [supported dependency formats](README.md#prepare-offline-dependencies).
+
+**Confirmed direction.** With Git and the required language tools installed, open a supported checkout and run its checks without preparing a package store by hand. Use the saved project settings from Milestone 18 and make the same workflow available when a task encounters a missing dependency.
+
+**First release.** Support public, locked dependencies for npm, pnpm, pip, uv, Go modules and Cargo on Linux, macOS and Windows. All six are release requirements. The phases below describe implementation order.
+
+**Download policy.** Whenever files are missing, show one batch for approval across all selected directories and package managers. Include any required registry lookups in that approval. If all required files are verified locally, make no registry requests and skip the download prompt. A project never gains standing permission to download.
+
+### The first five minutes
+
+Open **Projects → Set up project** and pick a fresh checkout. The project has a pnpm client and a Python service. Before running any code or contacting a registry, show what is already available, what needs downloading and what the desktop cannot verify. If the Python runtime is missing, offer to continue with the client alone. Keep the service visibly incomplete.
+
+Choose **Review downloads**. Group packages by directory and destination. Show package names, versions, which pinned input requires them and what each registry will learn. Count shared files once. When a registry lookup is needed to choose a compatible file, show the lookup and allowed download hosts before contacting them. Only accept files matching the approved version, platform and pinned hashes. Show known sizes and label unknown sizes.
+
+Approve the displayed downloads once. Cheesesauce verifies each file and saves it locally. **Try setup** then runs the selected commands in isolation. Download approval alone never runs a command. Tomorrow, a new task and a PR fix can use the verified files in separate environments. A later lockfile update should show only what changed.
+
+### Delivery order
+
+1. **Explain readiness.** Build one local dependency report for project settings, setup trials and paused tasks. Distinguish missing tools, absent packages, invalid content, unsupported sources and failing tests. Start with the existing npm path and replace discovery of one missing package at a time with a complete preview.
+2. **Prove the shared interface.** Add pnpm alongside npm. Let the desktop retrieve approved public artifacts, verify them against pinned inputs and stage the manager’s offline store. Use separate writable installations. Preserve manually supplied inputs and existing projects.
+3. **Extend across languages.** Add compatible hashed wheels for pip and uv, then locked registry crates for Cargo and verified Go module inputs. Each adapter must prove an empty-cache restore and a subsequent offline run on all three desktop platforms. Keep unsupported projects on their existing manual or vendored paths and explain the precise blocker.
+4. **Recover in place.** From a paused task, review missing packages and retry the blocked check without another agent edit. Preserve the original plan, agent and review history. Keep earlier check results only while their tree, runtime, commands and dependency inputs remain current. A changed lockfile, runtime, destination or expanded package set requires a new preview.
+
+### Shared dependency workflow
+
+Each package manager explains its pinned inputs, identifies compatible files and prepares an offline installation in a disposable directory. The desktop owns approvals, downloads, verification, storage and progress. A setup trial, a task and a PR fix should agree about what is missing for the same tree and runtime.
+
+When two tasks need the same file, show one transfer and let both use the verified result. Cancelling one task must leave the other running. If a package cannot be verified, identify the directory, package and reason, with an action to use local inputs or retry. Never mark a skipped directory as passing.
+
+### Boundaries
+
+- Only the desktop fetches approved artifacts. Package managers and checks stay offline. Never ask an agent to fetch packages, forward local registry credentials or give project code a writable shared cache.
+- Bind each approval to the account, project, revision, target directories and displayed requests. Recheck inputs before fetching and before use. Reuse verified content across tasks without persisting permission to contact a registry.
+- Preserve verified files after cancellation or a partial failure. Discard incomplete downloads. Restarting the app cannot replay network requests or commands. A setup trial never counts as an implementation check.
+- Defer private registries, runtime installation, lockfile generation, dependency upgrades and arbitrary install scripts. Keep the workflow usable with entirely local inputs.
+
+### Exit demo
+
+Use disposable repositories and simulated registries on Linux, macOS and Windows.
+
+1. Start each of the six managers with empty caches. Verify that cancelling the preview sends zero requests, including metadata lookups. Approve setup downloads and run a check that imports a real dependency for each manager.
+2. Prepare a mixed project with one approval across directories and managers. Interrupt one transfer. Verify the next batch contains only outstanding files. Reject a corrupt package and an unexpected destination.
+3. Disconnect the registry and run two tasks with different simulated agents in parallel. Both must pass independent checks without a download prompt or changes to the source checkout.
+4. Change the lockfile to require a new package. Confirm the task pauses before contacting the registry, offers one batch containing only missing files and resumes the blocked check after approval without replaying edits.

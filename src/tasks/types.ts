@@ -163,6 +163,12 @@ export function currentChecks(t: Task) {
 }
 export type TaskAction =
   | {
+      type: "dependencies" | "cancelDependencies";
+      id: string;
+      run: string;
+      approval?: string;
+    }
+  | {
       type: "compareProject" | "applyProject";
       id: string;
       revision: number;
@@ -240,6 +246,7 @@ export type TaskAction =
   | { type: "stop"; id: string; operation: string }
   | { type: "refresh" | "open"; id: string };
 export type Result = {
+  dependencies?: import("../dependencies/model").Readiness;
   reviewPreview?: { input: string; stamp: string };
   project?: import("../projects/model").Snapshot;
   features?: import("../features/model").Feature[];

@@ -1,3 +1,4 @@
+import { DependencyPanel } from "../dependencies/view";
 import { ProjectSummary } from "../projects/view";
 import { useState } from "react";
 import {
@@ -115,10 +116,7 @@ export function RunControls({ task: t, act }: { task: Task; act: Act }) {
     [busy, wait] = useState(false),
     [error, warn] = useState("");
   const queued = r.guidance.slice(r.used);
-  async function send(
-    type: "steer" | "resume" | "pause" | "finish",
-    download = false,
-  ) {
+  async function send(type: "steer" | "resume" | "pause" | "finish") {
     wait(true);
     warn("");
     try {
@@ -127,7 +125,6 @@ export function RunControls({ task: t, act }: { task: Task; act: Act }) {
         id: t.id,
         run: r.id,
         instruction: type === "steer" ? note : undefined,
-        download,
       });
       if (type === "steer") write("");
     } catch (e) {
@@ -166,20 +163,26 @@ export function RunControls({ task: t, act }: { task: Task; act: Act }) {
       {paused && (
         <>
           <p>{r.reason}</p>
-          {(r.step === "setup" || r.step === "check") && r.cacheMiss && (
-            <>
-              <p>
-                Fetch missing, integrity-pinned tarballs from registry.npmjs.org
-                for this lockfile only. npm and project checks stay offline.
-              </p>
-              <button
-                className="i-primary"
-                disabled={busy}
-                onClick={() => send("resume", true)}
-              >
-                Approve downloads &amp; retry
-              </button>
-            </>
+          {((r.step === "setup" && t.recipe) ||
+            (r.step === "check" &&
+              t.project?.targets.some((x) => x.restore))) && (
+            <DependencyPanel
+              key={r.id}
+              paused
+              disabled={busy}
+              lock={wait}
+              request={(approval) =>
+                act({ type: "dependencies", id: t.id, run: r.id, approval })
+              }
+              cancel={(approval) =>
+                act({
+                  type: "cancelDependencies",
+                  id: t.id,
+                  run: r.id,
+                  approval,
+                })
+              }
+            />
           )}
           <div className="i-line">
             <button disabled={busy} onClick={() => send("resume")}>

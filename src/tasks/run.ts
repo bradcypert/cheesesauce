@@ -1,4 +1,9 @@
-import { projectCheck, verifyProject, SetupError } from "../projects/runner";
+import {
+  projectCheck,
+  verifyProject,
+  SetupError,
+  PinsChanged,
+} from "../projects/runner";
 import { randomUUID } from "node:crypto";
 import type { AgentProvider } from "../provider";
 import { describe } from "../session";
@@ -96,7 +101,6 @@ export function steer(run: Run, instruction?: string) {
   run.guidance.push(instruction.trim());
 }
 type Hooks = {
-  download?: boolean;
   save: () => void;
   notify: () => void;
   log: (s: string) => void;
@@ -107,7 +111,7 @@ export async function executeRun(
   runner: CheckRunner,
   tools: Toolchain,
   signal: AbortSignal,
-  { save, notify, log, download = false }: Hooks,
+  { save, notify, log }: Hooks,
 ) {
   const r = t.run!;
   function pause(reason: string) {
@@ -172,14 +176,13 @@ export async function executeRun(
       };
       r.cacheMiss = false;
       try {
-        await tools.restore(t, runner, download, signal, append);
+        await tools.restore(t, runner, signal, append);
       } catch (e) {
         signal.throwIfAborted();
         r.options.setup = "offline";
         r.cacheMiss = e instanceof CacheMiss;
         return pause("Setup blocked. " + describe(e));
       }
-      download = false;
       r.ready = true;
       r.step = r.attempts[0]?.kind === "checks" ? "check" : "edit";
       log("Dependencies ready");
@@ -261,14 +264,11 @@ export async function executeRun(
       check.status = "running";
       log("$ " + check.command);
       try {
-        const grant = r.cacheMiss && download;
-        download = false;
         r.cacheMiss = false;
         const result = await projectCheck(
           t,
           runner,
           tools,
-          !!grant,
           check.command,
           signal,
           (chunk) => {
@@ -286,8 +286,7 @@ export async function executeRun(
           (e instanceof CacheMiss || e instanceof SetupError)
         ) {
           check.status = "skipped";
-          r.cacheMiss = e instanceof CacheMiss;
-          if (r.cacheMiss) r.options.setup = "offline";
+          r.cacheMiss = e instanceof CacheMiss || e instanceof PinsChanged;
           return pause("Setup blocked. " + describe(e));
         }
         check.status = signal.aborted ? "cancelled" : "failed";

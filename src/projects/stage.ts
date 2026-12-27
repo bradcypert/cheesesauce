@@ -19,6 +19,7 @@ export async function stage(
   tree: string,
   folder: string,
   signal: AbortSignal,
+  include?: (file: string) => boolean,
 ) {
   const rows = (await git(root, ["ls-tree", "-rlz", tree], {}, signal)).split(
     "\0",
@@ -28,7 +29,8 @@ export async function stage(
     if (
       !m ||
       !permitted(m[4]) ||
-      /(^|\/)(?:\.cs-tools|\.venv|\.offline-store|\.pnpmfile.cjs|\.pnpmfile.js|\.cargo\/config(?:\.toml)?|\.locked.txt)(?:\/|$)/i.test(
+      (include && !include(m[4])) ||
+      /(^|\/)(?:\.go-proxy|\.cs-tools|\.venv|\.offline-store|\.pnpmfile.cjs|\.pnpmfile.js|\.cargo\/config(?:\.toml)?|\.locked.txt)(?:\/|$)/i.test(
         m[4],
       )
     )

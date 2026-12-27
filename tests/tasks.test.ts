@@ -1,3 +1,5 @@
+import { VerifiedStore } from "../src/dependencies/store";
+import { Dependencies } from "../src/dependencies/service";
 import {
   validateBreakdown,
   progress,
@@ -1176,10 +1178,18 @@ function lockedFixture(t: import("node:test").TestContext, cached: boolean) {
     writeFileSync(file, tar);
   }
   const requests: string[] = [];
-  const tools = new NpmToolchain(cache, async (url) => {
-    requests.push(url);
-    return tar;
-  });
+  const tools = new NpmToolchain(
+    new Dependencies(
+      new VerifiedStore(
+        cache,
+        async (url) => {
+          requests.push(url);
+          return tar;
+        },
+        path.join(cache, "verified"),
+      ),
+    ),
+  );
   const f = fixture(t, false, undefined, tools);
   const obj = {
     name: "app",
@@ -1253,12 +1263,23 @@ for (const cached of [true, false])
           readFileSync(path.join(result.folder, "main.js"), "utf8").trim(),
           "module.exports = 1;",
         );
-        await tasks.handle({
-          type: "resume",
-          id: d.id,
-          run: result.run!.id,
-          download: true,
+        const key = { id: d.id, run: result.run!.id };
+        await assert.rejects(
+          tasks.handle({ ...key, type: "resume", download: true }),
+          /batch/,
+        );
+        const preview = (await tasks.handle({ ...key, type: "dependencies" }))
+          .dependencies!;
+        assert.equal(preview.downloads.length, 1);
+        assert.equal(requests.length, 0);
+        const approved = await tasks.handle({
+          ...key,
+          type: "dependencies",
+          approval: preview.approval,
         });
+        assert.equal(approved.dependencies!.downloads.length, 0);
+        assert.equal(approved.tasks[0].phase, "paused");
+        await tasks.handle({ ...key, type: "resume" });
         result = await settle();
         assert.equal(requests.length, 1);
       }
@@ -2866,4 +2887,122 @@ test("a deferred feature task picks an agent before planning without changing it
   assert.equal(planned.provider, f.feature().provider);
   assert.equal(planned.account, f.feature().account);
   assert.deepEqual(f.service().list()[0].executor, executor);
+});
+
+test("a revised project lockfile pauses after editing, resumes only the blocked check and keeps the agent attempt", async (t) => {
+  const {
+    tasks,
+    start,
+    settle,
+    root,
+    git,
+    responses,
+    prompts,
+    requests,
+    lock,
+  } = lockedFixture(t, false);
+  const { resolveProject } = await import("../src/projects/discovery");
+  const { originStamp } = await import("../src/projects/runtime");
+  const initial = '{"lockfileVersion":3,"packages":{"":{}}}';
+  writeFileSync(path.join(root, "package-lock.json"), initial);
+  git(root, "add", "package-lock.json");
+  git(
+    root,
+    "-c",
+    "user.name=Test",
+    "-c",
+    "user.email=test@example.invalid",
+    "commit",
+    "-m",
+    "start without dependency",
+  );
+  const first = 'cd "tests" && node --version';
+  const revised = {
+    ...plan,
+    files: [...plan.files, "package-lock.json"],
+    checks: [first, ...plan.checks],
+  };
+  responses[1] = { message: "Include the locked dependency", plan: revised };
+  (responses[2] as { edits: unknown[] }).edits.push({
+    path: "package-lock.json",
+    find: initial,
+    replace: JSON.stringify(lock),
+  });
+  await start();
+  const task = tasks.list()[0];
+  task.recipe = undefined;
+  task.project = await resolveProject(
+    {
+      id: "saved",
+      version: 1,
+      name: "Demo",
+      root,
+      branch: "main",
+      origin: await originStamp(root),
+      identity: await repositoryIdentity(root),
+      targets: [
+        {
+          dir: "tests",
+          manager: "manual",
+          enabled: true,
+          restore: false,
+          checks: ["node --version"],
+        },
+        {
+          dir: ".",
+          manager: "npm",
+          enabled: true,
+          restore: true,
+          checks: plan.checks,
+        },
+      ],
+      links: [],
+      trials: [],
+      updated: Date.now(),
+    },
+    task.base.sha,
+  );
+  await tasks.handle({
+    type: "approve",
+    id: task.id,
+    version: 1,
+    plan: revised,
+  });
+  const paused = await settle();
+  assert.equal(paused.phase, "paused", paused.error ?? paused.run?.reason);
+  assert.match(paused.run!.reason!, /metadata/);
+  assert.deepEqual(
+    paused.checks.map((c) => c.status),
+    ["passed", "skipped"],
+  );
+  const calls = prompts.length;
+  const key = { id: task.id, run: paused.run!.id };
+  const report = (await tasks.handle({ ...key, type: "dependencies" }))
+    .dependencies!;
+  assert.ok(report.directories[0].changed);
+  assert.equal(report.downloads.length, 1);
+  assert.equal(requests.length, 0);
+  const approved = await tasks.handle({
+    ...key,
+    type: "dependencies",
+    approval: report.approval,
+  });
+  assert.equal(approved.dependencies?.failure, undefined);
+  assert.equal(requests.length, 1);
+  assert.equal(task.phase, "paused");
+  assert.equal(task.checks[0].status, "passed");
+  await tasks.handle({ ...key, type: "resume" });
+  const result = await settle();
+  assert.equal(result.phase, "review", result.error ?? result.run?.reason);
+  assert.deepEqual(
+    result.checks.map((c) => c.status),
+    ["passed", "passed"],
+  );
+  assert.equal(result.events.filter((x) => x === "$ " + first).length, 1);
+  assert.equal(prompts.length, calls);
+  assert.equal(result.run!.attempts.length, 1);
+  assert.equal(
+    readFileSync(path.join(root, "package-lock.json"), "utf8"),
+    initial,
+  );
 });

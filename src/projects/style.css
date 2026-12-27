@@ -228,3 +228,61 @@
   font-size: 12px;
   margin: 0;
 }
+
+.dep-panel {
+  width: 100%;
+  min-width: 0;
+  margin: 12px 0;
+  padding: 12px 14px;
+  background: var(--rail);
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.dep-panel small {
+  display: block;
+  color: var(--soft);
+  font-size: 12px;
+  line-height: 1.55;
+}
+.dep-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 4px 0;
+}
+.dep-head > svg {
+  width: 18px;
+  color: var(--lav);
+}
+.dep-list {
+  max-height: 200px;
+  overflow: auto;
+  margin: 8px 0;
+  user-select: text;
+}
+.dep-list summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding: 6px 0;
+}
+.dep-row {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  padding: 7px 0;
+  border-top: 1px solid var(--edge);
+  gap: 4px 10px;
+}
+.dep-row > :nth-child(2) {
+  text-align: right;
+}
+.dep-panel .dep-error {
+  grid-column: 1 / -1;
+  color: var(--amber);
+}
+.dep-panel progress {
+  max-width: 100%;
+  accent-color: var(--lav);
+}
