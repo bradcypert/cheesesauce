@@ -167,6 +167,14 @@ export class Deliveries {
     const target = await this.target(t, head);
     const remote = await this.host.inspect(target);
     const d = t.delivery!;
+    if (
+      t.combined?.coordinated &&
+      !remote.existing &&
+      remote.baseHead !== t.base.sha
+    )
+      throw Error(
+        "The target branch moved since integration testing. Review the new base before publishing this candidate.",
+      );
     if (d.destination && !same(remote.destination, d.destination))
       throw Error(
         "Repository, visibility or publishing account changed. Check the original connection.",

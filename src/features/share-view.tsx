@@ -431,6 +431,7 @@ export function SharePanel({
       title: parent ? i.title : f.title,
       outcome: parent ? body : f.outcome,
       mode: f.mode,
+      projects: f.projects,
       checks: f.checks,
       steps: f.steps.map((step) =>
         step.key === s.key

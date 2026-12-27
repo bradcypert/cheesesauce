@@ -67,6 +67,7 @@ export type Item = {
   id: string;
   project: string;
   projectId: string;
+  relatedProjects?: { id: string; name: string }[];
   title: string;
   reason: string;
   action: string;

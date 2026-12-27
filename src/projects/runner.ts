@@ -28,6 +28,8 @@ export type Execution = {
   signal: AbortSignal;
   inputs?: string;
   dependencies?: Dependencies;
+  beforeCheck?: (folder: string) => Promise<void>;
+  onPass?: (folder: string) => Promise<void>;
 };
 const windows = process.platform === "win32";
 export class SetupError extends Error {}
@@ -184,6 +186,7 @@ export async function executeTarget(
         for (const cmd of setupCommands(t, windows)) await run(cmd);
       }
     }
+    await e.beforeCheck?.(folder);
     let result: Awaited<ReturnType<CheckRunner["run"]>> = {
       status: "passed",
       code: 0,
@@ -201,6 +204,7 @@ export async function executeTarget(
         break;
       }
     }
+    if (result.status === "passed") await e.onPass?.(folder);
     return result;
   } finally {
     await rm(work, { recursive: true, force: true, maxRetries: 4 });

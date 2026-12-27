@@ -1,3 +1,14 @@
+import { Projects } from "../src/projects/service";
+import type { Project } from "../src/projects/model";
+import { originStamp } from "../src/projects/runtime";
+import {
+  candidates,
+  integrationInputs,
+  verified,
+  overview,
+  type Integration,
+} from "../src/features/repositories";
+import { evidence } from "../src/features/share-model";
 import { VerifiedStore } from "../src/dependencies/store";
 import { Dependencies } from "../src/dependencies/service";
 import {
@@ -57,6 +68,7 @@ function fixture(
   host?: CodeHost,
   tools?: NpmToolchain,
   taskProviders: AgentProvider[] = [],
+  saved?: Project[],
 ) {
   const dir = mkdtempSync(path.join(tmpdir(), "task test ü "));
   t.after(() => rmSync(dir, { force: true, recursive: true, maxRetries: 4 }));
@@ -145,7 +157,17 @@ function fixture(
       notify,
       host ? new Deliveries(host) : undefined,
       tools,
-      undefined,
+      saved
+        ? new Projects(
+            {
+              list: () => saved,
+              write: () => assert.fail("no project writes"),
+            },
+            (o) => o.account === active,
+            runner,
+            dir,
+          )
+        : undefined,
       taskProviders,
     );
   const tasks = service();
@@ -2342,8 +2364,10 @@ async function featureFixture(
   t: import("node:test").TestContext,
   plan = exportPlan,
   taskProviders: AgentProvider[] = [],
+  host?: CodeHost,
 ) {
-  const f = fixture(t, true, undefined, undefined, taskProviders);
+  const saved: Project[] = [];
+  const f = fixture(t, true, host, undefined, taskProviders, saved);
   const { tasks, responses, storage } = f;
   let feature: Feature;
   storage.saveFeature = (x) => {
@@ -2356,7 +2380,7 @@ async function featureFixture(
     root,
     branches: [base],
   } = await tasks.choose(f.root);
-  const id = tasks.features.create(
+  const id = await tasks.features.create(
     { provider: "a", account: "test", model: "test", session: "chat" },
     {
       root,
@@ -2406,7 +2430,7 @@ async function featureFixture(
     });
     return task;
   }
-  return { ...f, request, prepare, implement, feature: () => feature };
+  return { ...f, saved, request, prepare, implement, feature: () => feature };
 }
 test("feature tasks use accepted uncommitted inputs, review only their contribution, combine a diamond once and hold stale descendants", async (t) => {
   const {
@@ -3005,4 +3029,499 @@ test("a revised project lockfile pauses after editing, resumes only the blocked 
     readFileSync(path.join(root, "package-lock.json"), "utf8"),
     initial,
   );
+});
+
+test("multi-repository feature pins checkouts, passes approved context, catches contract failures and tracks ordered draft PRs", async (t) => {
+  const pushed = new Map<string, string>(),
+    drafts = new Map<string, Pull>();
+  let writes = 0,
+    moved = false;
+  const host: CodeHost = {
+    async inspect(t) {
+      return {
+        baseHead: moved ? "d".repeat(40) : t.start,
+        remoteHead: pushed.get(t.repository),
+        existing: drafts.get(t.repository),
+        destination: {
+          host: "test",
+          repository: t.repository,
+          repositoryId: t.repository,
+          base: t.base,
+          account: "test",
+          visibility: "private",
+        },
+      };
+    },
+    async push(t) {
+      pushed.set(t.repository, t.head);
+      writes++;
+    },
+    async draft(t) {
+      const n = drafts.size + 1;
+      const pr = {
+        number: n,
+        url: "https://github.com/" + t.repository + "/pull/" + n,
+      };
+      drafts.set(t.repository, pr);
+      writes++;
+      return pr;
+    },
+    async lifecycle(d) {
+      return { stage: "draft", checked: 1, head: pushed.get(d.repository)! };
+    },
+    async feedback(t) {
+      return {
+        head: t.head,
+        passed: 1,
+        running: 0,
+        items: [],
+        fetched: Date.now(),
+      };
+    },
+    async open() {
+      assert.fail("Unexpected browser launch");
+    },
+    async openRelease() {
+      assert.fail("Unexpected release");
+    },
+  };
+  const f = await featureFixture(t, exportPlan, [], host);
+  const { git, tasks, saved, implement, feature, request, prepare } = f;
+  const root = feature().root;
+  const client = path.join(path.dirname(root), "storefront");
+  mkdirSync(client);
+  git(client, "init", "-b", "develop");
+  writeFileSync(
+    path.join(client, "client.js"),
+    "module.exports = x => x.date.toString();\n",
+  );
+  git(client, "add", ".");
+  git(
+    client,
+    "-c",
+    "user.name=Test",
+    "-c",
+    "user.email=test@example.invalid",
+    "commit",
+    "-m",
+    "client",
+  );
+  const pin = async (root: string, name: string, branch: string) => {
+    const id = randomUUID();
+    git(root, "config", "user.name", "Test");
+    git(root, "config", "user.email", "test@example.invalid");
+    const remote = "example/" + name;
+    git(
+      root,
+      "remote",
+      "add",
+      "origin",
+      "https://github.com/" + remote + ".git",
+    );
+    saved.push({
+      name,
+      id,
+      version: 1,
+      root,
+      remote,
+      origin: await originStamp(root),
+      identity: await repositoryIdentity(root),
+      targets: [],
+      trials: [],
+      links: [],
+      branch,
+      updated: 0,
+    });
+    return {
+      id,
+      name,
+      version: 1,
+      reason: "",
+      base: { name: branch, sha: git(root, "rev-parse", "HEAD") },
+    };
+  };
+  const api = await pin(root, "Orders", "main"),
+    web = await pin(client, "Storefront", "develop");
+  const plan: Breakdown = {
+    ...exportPlan,
+    checks: [],
+    projects: [web, api],
+    steps: exportPlan.steps
+      .slice(0, 2)
+      .map((s, i) => ({ ...s, project: i ? web.id : api.id })),
+  };
+  assert.throws(
+    () => validateBreakdown({ ...plan, projects: [api, api] }),
+    /distinct/,
+  );
+  assert.throws(
+    () =>
+      validateBreakdown({
+        ...plan,
+        steps: plan.steps.map((s) => ({ ...s, project: api.id })),
+      }),
+    /Assign/,
+  );
+  await assert.rejects(
+    tasks.handle({
+      type: "editFeature",
+      ...request,
+      plan: { ...plan, projects: [{ ...web, version: 2 }, api] },
+    }),
+    /Project changed/,
+  );
+  f.responses.splice(0, f.responses.length, {
+    mergeOrder: [
+      { repository: 1, reason: "Read both formats" },
+      { repository: 2, reason: "Enable new format" },
+    ],
+    steps: plan.steps.map((s, i) => ({ ...s, repository: i ? 1 : 2 })),
+  });
+  const proposal = await tasks.handle({
+    type: "distribute",
+    owner: { provider: "a", model: "test", account: "test" },
+    plan,
+  });
+  assert.equal(proposal.distribution?.steps[1].project, web.id);
+  assert.equal(
+    proposal.distribution?.projects?.[0].reason,
+    "Read both formats",
+  );
+  assert.ok(!f.prompts[0].includes(root));
+  await tasks.handle({ type: "editFeature", ...request, plan });
+  request.version++;
+  assert.equal(
+    f.service().features.get(request.feature).bindings?.[0].root,
+    client,
+  );
+  assert.equal(git(client, "status", "--short"), "");
+  assert.equal(tasks.list().length, 0);
+  const writer = await implement(await prepare("writer"), "schema.json", {
+    path: "schema.json",
+    create: '{"optional":"date"}\n',
+  });
+  const context = {
+    feature: request.feature,
+    version: request.version,
+    key: "desktop",
+    input: input(writer),
+  };
+  await assert.rejects(
+    tasks.handle({ type: "featureReference", ...context, path: ".env" }),
+    /tracked/,
+  );
+  const ref = (
+    await tasks.handle({
+      type: "featureReference",
+      ...context,
+      path: "schema.json",
+    })
+  ).reference!;
+  const recipient = {
+    type: "prepareStep" as const,
+    ...request,
+    key: "desktop",
+    inputs: [input(writer)],
+    resolutions: [],
+    references: [ref],
+  };
+  await assert.rejects(
+    tasks.handle({ ...recipient, references: [{ ...ref, text: "wrong" }] }),
+    /reference/,
+  );
+  const id = (await tasks.handle(recipient)).id;
+  const storefront = await implement(
+    tasks.list().find((t) => t.id === id)!,
+    "test.js",
+    {
+      path: "test.js",
+      create:
+        "console.error('password=' + 'fictional-test-value');\nrequire('./client')(require('./order.json'));\n",
+    },
+  );
+  assert.equal(storefront.root, client);
+  assert.equal(storefront.feature?.start, undefined);
+  assert.ok(f.prompts.at(-1)!.includes("optional"));
+  assert.ok(!existsSync(path.join(storefront.folder, "schema.json")));
+  await assert.rejects(
+    tasks.handle({
+      type: "previewGroup",
+      feature: request.feature,
+      ...groupOf(writer, storefront),
+    }),
+    /accept all/,
+  );
+  async function candidate(source: Task) {
+    const selection = { feature: request.feature, ...groupOf(source) };
+    const preview = await tasks.handle({ type: "previewGroup", ...selection });
+    const r = await tasks.handle({
+      type: "createGroup",
+      ...selection,
+      title: source.project!.name,
+      stamp: preview.group!.stamp,
+      offline: false,
+      checks: ["node --version"],
+    });
+    await f.settle();
+    const task = tasks.list().find((t) => t.id === r.id)!;
+    assert.equal(
+      task.checks[0]?.status,
+      "passed",
+      task.error ?? task.checks[0]?.output,
+    );
+    return task;
+  }
+  const producer = await candidate(writer);
+  const consumer = await candidate(storefront);
+  await assert.rejects(
+    tasks.features.verify(producer, true),
+    /shared integration/,
+  );
+  const integration: Integration = {
+    expected: "Omitted dates are safe",
+    stages: [
+      {
+        project: api.id,
+        dir: ".",
+        command: "node -e \"require('fs').writeFileSync('order.json','{}')\"",
+        output: "order.json",
+      },
+      { project: web.id, dir: ".", command: "node test.js", from: api.id },
+    ],
+  };
+  function check(plan = integration) {
+    return tasks.handle({
+      type: "integration",
+      ...request,
+      plan,
+      inputs: integrationInputs(feature(), tasks.list())!,
+    });
+  }
+  await assert.rejects(
+    check({
+      ...integration,
+      stages: [
+        { ...integration.stages[0], output: "../order.json" },
+        integration.stages[1],
+      ],
+    }),
+    /filename/,
+  );
+  await assert.rejects(
+    check({ ...integration, stages: [...integration.stages].reverse() }),
+    /earlier/,
+  );
+  await assert.rejects(
+    tasks.handle({
+      type: "integration",
+      ...request,
+      plan: integration,
+      inputs: "stale",
+    }),
+    /current candidates/,
+  );
+  await check();
+  request.version++;
+  assert.equal(
+    feature().history?.[0].failed,
+    web.id,
+    feature().history?.[0].output,
+  );
+  assert.match(feature().history![0].output, /TypeError/);
+  assert.doesNotMatch(feature().history![0].output, /fictional-test-value/);
+  assert.ok(!existsSync(path.join(consumer.folder, "order.json")));
+  assert.equal(verified(feature(), tasks.list()), false);
+  f.responses.push({
+    message: "Handle missing estimates",
+    edits: [
+      {
+        path: "test.js",
+        find: "require('./client')(require('./order.json'));",
+        replace:
+          "const data=require('./order.json'); if(data.date) require('./client')(data);",
+      },
+    ],
+  });
+  await tasks.handle({
+    type: "fix",
+    id: storefront.id,
+    tree: storefront.revision!.tree,
+    reviewSerial: storefront.review!.serial,
+    instruction: "Handle a missing date.",
+  });
+  await f.settle();
+  assert.ok(
+    storefront.revision?.patch.includes("const data"),
+    storefront.error,
+  );
+  await tasks.handle({
+    type: "accept",
+    id: storefront.id,
+    tree: storefront.revision!.tree,
+    serial: storefront.review!.serial,
+  });
+  assert.equal(candidates(feature(), tasks.list())[0].task, undefined);
+  const fixed = await candidate(storefront);
+  await check();
+  request.version++;
+  assert.equal(
+    verified(feature(), tasks.list()),
+    true,
+    feature().history![0].output,
+  );
+  assert.equal(feature().history?.length, 2);
+  assert.equal(feature().history![0].files[0].hash.length, 64);
+  const altered = structuredClone(tasks.list());
+  altered.find((t) => t.id === producer.id)!.project!.version++;
+  assert.equal(verified(feature(), altered), false);
+  await tasks.features.verify(producer, true);
+  async function publish(service: Tasks, task: Task) {
+    await service.handle({ type: "accept", ...at(task) });
+    for (const step of ["commit", "push", "draft"]) {
+      if (step === "push") {
+        moved = true;
+        await assert.rejects(
+          service.handle({ type: "prepareDelivery", ...at(task) }),
+          /target branch moved/,
+        );
+        moved = false;
+      }
+      const preview = (
+        await service.handle({ type: "prepareDelivery", ...at(task) })
+      ).preview!;
+      assert.equal(preview.step, step);
+      await service.handle({
+        type: "confirmDelivery",
+        ...at(task),
+        token: preview.token,
+        title: "Ship " + task.project!.name,
+        body: "",
+        selection: [],
+      });
+    }
+    await service.handle({ type: "trackPull", ...at(task) });
+  }
+  await publish(tasks, producer);
+  assert.equal(writes, 2);
+  const restart = f.service();
+  const restored = candidates(
+    restart.features.get(request.feature),
+    restart.list(),
+  );
+  assert.equal(restored[1].task?.delivery?.pull?.number, 1);
+  await publish(restart, restored[0].task!);
+  assert.equal(writes, 4);
+  assert.equal(drafts.size, 2);
+  fixed.delivery = restored[0].task!.delivery;
+  assert.match(overview(feature(), tasks.list()), /0 of 2 merged · Storefront/);
+  fixed.delivery!.lifecycle!.stage = "merged";
+  assert.match(overview(feature(), tasks.list()), /1 of 2 merged · Orders/);
+  assert.deepEqual(
+    evidence(feature(), tasks.list()).map((x) => x.merged),
+    [false, true],
+  );
+  assert.ok(
+    evidence(feature(), tasks.list()).every((x) => !x.url),
+    "Private URLs stay out of tracker proposals",
+  );
+  producer.delivery!.lifecycle!.stage = "merged";
+  assert.match(overview(feature(), tasks.list()), /0 of 2 released/);
+  producer.delivery!.lifecycle!.head = "f".repeat(40);
+  assert.equal(candidates(feature(), tasks.list())[1].merged, false);
+  writeFileSync(path.join(writer.folder, "schema.json"), '{"date":"required"}');
+  await assert.rejects(tasks.features.verify(fixed, true), /changed on disk/);
+  await tasks.handle({ type: "refresh", id: writer.id });
+  assert.equal(verified(feature(), tasks.list()), false);
+  assert.equal(progress(feature(), tasks.list())[1].stale, true);
+  assert.equal(git(client, "status", "--short"), "");
+  assert.equal(
+    readFileSync(path.join(root, "main.js"), "utf8"),
+    "Keep my edits",
+  );
+});
+
+test("a cross-repository dependency holds queued work on drift without mixing Git trees or blocking independent tasks", async (t) => {
+  const f = await featureFixture(t);
+  const { git, feature, saved, request, tasks, implement, prepare } = f;
+  const api = feature().root,
+    client = path.join(path.dirname(api), "client");
+  git(api, "clone", "--local", api, client);
+  const projects = await Promise.all(
+    [api, client].map(async (root, i) => {
+      const id = randomUUID(),
+        name = i ? "Client" : "API";
+      saved.push({
+        id,
+        name,
+        root,
+        identity: await repositoryIdentity(root),
+        origin: await originStamp(root),
+        branch: "main",
+        version: 1,
+        targets: [],
+        links: [],
+        trials: [],
+        updated: 0,
+      });
+      return { id, name, version: 1, base: feature().base, reason: "" };
+    }),
+  );
+  const plan: Breakdown = {
+    ...exportPlan,
+    projects,
+    steps: exportPlan.steps.map((s, i) => ({
+      ...s,
+      project: projects[i % 2].id,
+      needs:
+        i === 3
+          ? []
+          : i === 2
+            ? [{ key: "desktop", reason: "Check compatibility" }]
+            : s.needs,
+    })),
+  };
+  await tasks.handle({ type: "editFeature", ...request, plan });
+  request.version++;
+  const writer = await implement(await prepare("writer"), "schema.js", {
+    path: "schema.js",
+    create: "module.exports = 3;\n",
+  });
+  const desktop = await implement(
+    await prepare("desktop", writer),
+    "client.js",
+    { path: "client.js", create: "client\n" },
+  );
+  const cli = await prepare("cli", writer, desktop);
+  assert.equal(cli.feature?.start, writer.revision!.tree);
+  assert.deepEqual(cli.feature?.external, [desktop.id]);
+  const check = {
+    files: ["adapter.js"],
+    body: "Adapt to the client",
+    checks: [],
+  };
+  f.responses.push({ message: "Plan", plan: check });
+  await tasks.handle({
+    type: "discuss",
+    id: cli.id,
+    version: 0,
+    plan: cli.plan,
+    instruction: "Draft",
+  });
+  await f.settle();
+  const independent = await prepare("compare");
+  await tasks.handle({ type: "limit", limit: 1 });
+  independent.phase = "implementing";
+  await tasks.handle({ type: "approve", id: cli.id, version: 1, plan: check });
+  assert.equal(cli.phase, "queued");
+  writeFileSync(path.join(desktop.folder, "client.js"), "changed\n");
+  independent.phase = "draft";
+  await tasks.handle({ type: "limit", limit: 2 });
+  await f.settle();
+  assert.equal(cli.queue?.hold, "stale");
+  assert.equal(existsSync(cli.folder), false);
+  await tasks.handle({ type: "refresh", id: desktop.id });
+  const rows = progress(feature(), tasks.list());
+  assert.equal(rows.find((r) => r.task === cli)?.stale, true);
+  assert.equal(rows.find((r) => r.task === independent)?.stale, false);
+  assert.equal(rows.find((r) => r.task === writer)?.ok, true);
 });

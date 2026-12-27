@@ -1,3 +1,11 @@
+import { Coordination, ReferencePicker } from "./coordination";
+import {
+  setupName,
+  candidates,
+  overview,
+  requirements,
+  type Reference,
+} from "./repositories";
 import { SharePanel, useSharing } from "./share-view";
 import type { Summary } from "./share-model";
 import type { Item } from "../workspace/model";
@@ -59,7 +67,8 @@ type Props = {
   homeVisible: boolean;
   owner: Omit<Owner, "model">;
 };
-const repo = (f: Feature) => f.root.split(/[\\/]/).at(-1)!;
+const repo = (f: Feature) =>
+  f.projects?.map((p) => p.name).join(" + ") ?? f.root.split(/[\\/]/).at(-1)!;
 function delivery(t: Task) {
   const d = t.delivery;
   return [
@@ -79,6 +88,7 @@ function summary(f: Feature, tasks: Task[]) {
     n = nextRow(rows),
     done = rows.filter((r) => r.ok).length;
   if (done !== rows.length) return n.s.title + " · " + n.status;
+  if (f.projects) return overview(f, tasks);
   if (f.mode === "one") {
     const t = combinedFor(f, tasks);
     return t ? delivery(t) : "Ready to test together";
@@ -235,10 +245,16 @@ export function useFeatures(props: Props) {
     const rows = progress(f, tasks),
       next = nextRow(rows);
     const tracker = sharing.state.get(f.id);
-    const target = f.mode === "one" ? combinedFor(f, tasks) : next.branch;
+    const deliveries = candidates(f, tasks);
+    const target = f.projects
+      ? deliveries.find((r) => !r.merged)?.task
+      : f.mode === "one"
+        ? combinedFor(f, tasks)
+        : next.branch;
     const focus = rows.every((r) => r.ok) ? target : next.task;
-    const done =
-      f.mode === "one"
+    const done = f.projects
+      ? deliveries.every((r) => r.merged)
+      : f.mode === "one"
         ? target &&
           matchesPull(target) &&
           target.delivery?.lifecycle?.stage === "merged"
@@ -255,6 +271,10 @@ export function useFeatures(props: Props) {
       title: f.title,
       project: repo(f),
       projectId: JSON.stringify(["local", f.account, f.root]),
+      relatedProjects: f.bindings?.map((b) => ({
+        id: JSON.stringify(["local", f.account, b.root]),
+        name: b.setup.name,
+      })),
       reason: tracker?.attention
         ? tracker.offline
           ? "Feature · Tracker unavailable"
@@ -276,6 +296,7 @@ export function useFeatures(props: Props) {
         f.updated,
         ...rows.map((r) => r.task?.updated ?? 0),
         target?.updated ?? 0,
+        ...deliveries.map((r) => r.task?.updated ?? 0),
       ),
       started: running ? focus.started : undefined,
       keywords: ["feature", f.outcome, ...rows.map((r) => r.s.title)].join(" "),
@@ -337,7 +358,8 @@ export function useFeatures(props: Props) {
       />
     ) : feature ? (
       <Workspace
-        key={feature.id + feature.version}
+        key={feature.id}
+        reload={set}
         {...props}
         f={feature}
         close={close}
@@ -362,6 +384,7 @@ export function useFeatures(props: Props) {
                 steps: feature.steps,
                 checks: feature.checks,
                 mode: feature.mode,
+                projects: feature.projects,
               },
             },
           )
@@ -394,7 +417,11 @@ export function useFeatures(props: Props) {
     ) : null,
   };
 }
+function rowsReady(f: Feature, tasks: Task[]) {
+  return progress(f, tasks).every((r) => r.ok);
+}
 function Workspace({
+  reload,
   followUp,
   f,
   tasks,
@@ -409,6 +436,7 @@ function Workspace({
   book,
   capacity,
 }: Props & {
+  reload: (features: Feature[]) => void;
   f: Feature;
   close: () => void;
   edit: (plan?: Breakdown) => void;
@@ -417,6 +445,11 @@ function Workspace({
   update: (s: Summary) => void;
   hasDraft: boolean;
 }) {
+  const [coord, coordinate] = useState(
+      () => !!f.projects && rowsReady(f, tasks) && !review,
+    ),
+    [project, build] = useState(""),
+    [refs, change] = useState<Reference[]>([]);
   const [sharing, share] = useState(false);
   useEffect(() => {
     if (review) share(true);
@@ -441,11 +474,22 @@ function Workspace({
   }>();
   const row = rows.find((r) => r.s.key === key) ?? next,
     { s, task, blocked, ok, stale } = row;
-  const prereqs = parents(f, s).map((p) => taskFor(f, p, tasks)!);
+  const ancestors = parents(f, s);
+  const prereqs = ancestors
+    .filter((p) => p.project === s.project)
+    .map((p) => taskFor(f, p, tasks)!);
+  const external = ancestors
+    .filter((p) => p.project !== s.project)
+    .map((p) => taskFor(f, p, tasks)!);
+  const current = refs.filter((r) =>
+    external.some((t) => t?.id === r.id && t.revision?.tree === r.tree),
+  );
+  const repositories = candidates(f, tasks);
   const count = rows.filter((r) => r.ok).length,
     combined = combinedFor(f, tasks);
   const all = count === rows.length;
   function select(key: string) {
+    change([]);
     pick(key);
     warn("");
     book.put(saved, key);
@@ -470,7 +514,8 @@ function Workspace({
     const r = await act({
       type: "prepareStep",
       ...request,
-      inputs: selection?.picks ?? prereqs.map(input),
+      inputs: ancestors.map((p) => input(taskFor(f, p, tasks)!)),
+      references: current,
       resolutions: selection?.resolutions ?? [],
     });
     go(r.id!);
@@ -505,7 +550,11 @@ function Workspace({
   const canBranch = parents(f, s).every(
     (p) => rows.find((r) => r.s === p)?.merged,
   );
-  const deliveries = f.mode === "one" ? [combined] : rows.map((r) => r.branch);
+  const deliveries = f.projects
+    ? repositories.map((r) => r.task)
+    : f.mode === "one"
+      ? [combined]
+      : rows.map((r) => r.branch);
   const pulls = deliveries.filter((t): t is Task => !!t?.delivery?.pull);
   async function refresh() {
     const failures: string[] = [];
@@ -521,35 +570,41 @@ function Workspace({
         failures.push(t.issue.title + " · " + message(e));
       }
     }
-    if (failures.length) warn(failures.join(" · "));
+    if (failures.length) throw Error(failures.join(" · "));
   }
-  const groups = [
-    {
-      label: "Needs attention",
-      test: (r: typeof row) =>
-        !r.blocked.length &&
-        !r.ok &&
-        (r.stale ||
-          (!!r.task && ["paused", "review", "draft"].includes(r.task.phase)) ||
-          !!r.task?.queue?.hold),
-    },
-    {
-      label: "Ready to plan",
-      test: (r: typeof row) => !r.task && !r.blocked.length,
-    },
-    {
-      label: "In progress",
-      test: (r: typeof row) =>
-        !!r.task &&
-        !r.blocked.length &&
-        !r.ok &&
-        !r.stale &&
-        !["paused", "review", "draft"].includes(r.task.phase) &&
-        !r.task.queue?.hold,
-    },
-    { label: "Waiting", test: (r: typeof row) => !!r.blocked.length },
-    { label: "Accepted", test: (r: typeof row) => r.ok },
-  ];
+  const groups = f.projects
+    ? f.projects.map((p) => ({
+        label: p.name + " · " + p.base.name + " · " + p.base.sha.slice(0, 8),
+        test: (r: typeof row) => r.s.project === p.id,
+      }))
+    : [
+        {
+          label: "Needs attention",
+          test: (r: typeof row) =>
+            !r.blocked.length &&
+            !r.ok &&
+            (r.stale ||
+              (!!r.task &&
+                ["paused", "review", "draft"].includes(r.task.phase)) ||
+              !!r.task?.queue?.hold),
+        },
+        {
+          label: "Ready to plan",
+          test: (r: typeof row) => !r.task && !r.blocked.length,
+        },
+        {
+          label: "In progress",
+          test: (r: typeof row) =>
+            !!r.task &&
+            !r.blocked.length &&
+            !r.ok &&
+            !r.stale &&
+            !["paused", "review", "draft"].includes(r.task.phase) &&
+            !r.task.queue?.hold,
+        },
+        { label: "Waiting", test: (r: typeof row) => !!r.blocked.length },
+        { label: "Accepted", test: (r: typeof row) => r.ok },
+      ];
   return (
     <Modal title="Feature workspace" close={busy ? undefined : close}>
       {sharing && (
@@ -588,8 +643,14 @@ function Workspace({
             </button>
           </div>
           <small>
-            {repo(f)} · {f.base.name} · {f.base.sha.slice(0, 9)} · {count} of{" "}
-            {rows.length} accepted
+            {f.projects
+              ? f.projects.length + " repositories"
+              : repo(f) +
+                " · " +
+                f.base.name +
+                " · " +
+                f.base.sha.slice(0, 9)}{" "}
+            · {count} of {rows.length} accepted
           </small>
           <p>{f.outcome}</p>
           <div className="ft-track">
@@ -643,6 +704,15 @@ function Workspace({
             })}
           </aside>
           <section key={s.key}>
+            {s.project && (
+              <small>
+                {f.projects!.find((p) => p.id === s.project)!.name} ·{" "}
+                {f
+                  .bindings!.find((b) => b.setup.id === s.project)!
+                  .setup.targets.map(setupName)
+                  .join(", ") || "Manual setup"}
+              </small>
+            )}
             <h2>{s.title}</h2>
             <p>{s.goal}</p>
             <h3>Acceptance criteria</h3>
@@ -658,6 +728,10 @@ function Workspace({
                 >
                   {r.ok ? <CircleCheck /> : <LockKeyhole />}
                   <span>
+                    {r.s.project && r.s.project !== s.project
+                      ? f.projects?.find((p) => p.id === r.s.project)?.name +
+                        " · "
+                      : ""}
                     {r.s.title}
                     <small>{n.reason}</small>
                   </span>
@@ -682,6 +756,17 @@ function Workspace({
                 inputs once they’re accepted.
               </p>
             )}
+            {external.length > 0 && !blocked.length && (!task || stale) && (
+              <ReferencePicker
+                key={s.key}
+                f={f}
+                tasks={external}
+                act={act}
+                step={s.key}
+                refs={current}
+                change={change}
+              />
+            )}
             <div className="ft-actions">
               {task && (
                 <button
@@ -705,11 +790,13 @@ function Workspace({
                       : void run(() => prepare())
                   }
                 >
-                  {stale
-                    ? "Rebuild task"
-                    : prereqs.length > 1
-                      ? "Compare inputs"
-                      : "Plan task"}
+                  {current.length
+                    ? "Use selected files & plan"
+                    : stale
+                      ? "Rebuild task"
+                      : prereqs.length > 1
+                        ? "Compare inputs"
+                        : "Plan task"}
                   <ArrowRight />
                 </button>
               )}
@@ -786,7 +873,11 @@ function Workspace({
             <Layers />
             <span>
               <strong>
-                {f.mode === "one" ? "One combined PR" : "Separate task PRs"}
+                {f.projects
+                  ? "One draft PR per repository"
+                  : f.mode === "one"
+                    ? "One combined PR"
+                    : "Separate task PRs"}
               </strong>
               <small>{summary(f, tasks)}</small>
             </span>
@@ -799,7 +890,16 @@ function Workspace({
             {combined && (
               <button onClick={() => go(combined.id)}>Combined review</button>
             )}
-            {all ? (
+            {f.projects && (
+              <button
+                className={all ? "i-primary" : ""}
+                onClick={() => coordinate(true)}
+              >
+                <FlaskConical />
+                Integration & delivery
+              </button>
+            )}
+            {all && !f.projects ? (
               <button className="i-primary" onClick={() => combine("full")}>
                 <FlaskConical />
                 Test feature
@@ -876,6 +976,39 @@ function Workspace({
             )}
           </div>
         </Modal>
+      )}
+      {coord && (
+        <Coordination
+          f={f}
+          act={act}
+          tasks={tasks}
+          open={go}
+          build={build}
+          book={book}
+          refresh={refresh}
+          update={reload}
+          close={() => coordinate(false)}
+        />
+      )}
+      {project && (
+        <Combine
+          fixed={rows
+            .filter((r) => r.s.project === project)
+            .map((r) => r.task!.id)}
+          feature={{
+            ...f,
+            title:
+              f.title + " · " + f.projects!.find((p) => p.id === project)!.name,
+            checks: requirements(f, project),
+          }}
+          tasks={tasks}
+          seed={undefined}
+          act={act}
+          close={() => build("")}
+          open={go}
+          capacity={capacity}
+          book={book}
+        />
       )}
       {group && (
         <Combine

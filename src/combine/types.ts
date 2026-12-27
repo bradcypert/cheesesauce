@@ -23,6 +23,7 @@ export type FileInfo = {
   kind: "Independent" | "Identical" | "Clean overlap" | "Conflict" | "Resolved";
 };
 export type Combined = {
+  coordinated?: boolean;
   feature?: string;
   sources: (Picked & { title: string; round: number })[];
   files: FileInfo[];

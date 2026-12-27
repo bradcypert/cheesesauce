@@ -217,6 +217,7 @@ Use a disposable locked project and a simulated agent. Start with a missing depe
 | 18 · Set up a project once | Inspect a repository, edit and save local settings, then reuse the checkout, dependency setup and checks across tasks in several languages. |
 | 19 · Choose an agent per task | Choose Codex or Claude Code to implement a task. Optionally ask the other to review the diff, then send selected findings back to the original agent for revision. |
 | 20 · Get a fresh checkout ready to test | Approve one batch of missing public dependencies across all six supported package managers, then run checks on two independent tasks offline. |
+| 21 · Deliver a feature across repositories | Plan one outcome across saved projects, verify that the changes work together and track each repository’s PR through delivery. |
 
 **Remote control boundaries** — Keep the desktop responsible for execution and credentials. Require authenticated, revocable device pairing and encrypted transport. Reject stale approvals against changed revisions. Keep raw shell access and the Codex server off the network.
 
@@ -918,3 +919,56 @@ Use disposable repositories and simulated registries on Linux, macOS and Windows
 2. Prepare a mixed project with one approval across directories and managers. Interrupt one transfer. Verify the next batch contains only outstanding files. Reject a corrupt package and an unexpected destination.
 3. Disconnect the registry and run two tasks with different simulated agents in parallel. Both must pass independent checks without a download prompt or changes to the source checkout.
 4. Change the lockfile to require a new package. Confirm the task pauses before contacting the registry, offers one batch containing only missing files and resumes the blocked check after approval without replaying edits.
+
+## Milestone 21 · Deliver a feature across repositories
+
+**Implementation status.** The feature editor and Home support multiple saved projects within one workspace account. Each repository has a pinned branch, setup snapshot, candidate review and delivery history. Shared checks run one offline command per repository and pass explicitly named text fixtures between isolated copies. The developer can change the proposed merge order independently of the task dependencies. See [Deliver across repositories](README.md#deliver-across-repositories).
+
+**Confirmed direction.** Plan, test and deliver one feature across several repositories. Give the developer one place to answer “What can I work on now?”, “Which versions did we test together?” and “What still needs to ship?”
+
+**Development and verification.** Let dependent tasks use locally accepted revisions before any PR merges. Run a shared integration check against those exact revisions and show which versions passed together.
+
+**Delivery.** Prepare one draft PR per changed repository together. The developer can open all drafts before any merge. Guide them through the recommended merge order, explaining which PR can go next and what still blocks the others.
+
+### The first five minutes
+
+Start **Plan a feature** from a repository discussion or selected backlog issues. The request is to show estimated delivery dates in the storefront. The orders API owns the response format. The web client owns the display and the fallback when an estimate is missing.
+
+Choose **Add project** and select the other saved checkout. Review each project’s target branch, exact starting commit and setup readiness. Preview the selected context before asking the agent to divide the work. The agent can suggest a missing project by name. Only the developer can grant access to a checkout.
+
+The proposed plan puts each task under one repository. The developer can move a task, split a change that touches both repositories, edit why one task depends on another and choose a check that proves the outcome. Saving the plan starts no commands, creates no branches and publishes nothing.
+
+### Feature workspace
+
+Keep the outcome and next decision at the top. Group tasks by repository and show what each blocked task needs, with a link to its prerequisite. Let the developer open the relevant diff, check or PR without losing the feature view. Home should surface the action that unblocks the feature and link directly to it.
+
+| Repository | Current evidence | Next action |
+| --- | --- | --- |
+| Orders API | Response change accepted locally at revision 2 | Inspect the new response fixture |
+| Storefront | Date display passes local checks, shared check fails for a missing estimate | Open the failed assertion and request a client fix |
+
+Keep **Accepted locally**, **Verified together**, **Merged** and **Released** distinct. A passing check in each repository alone cannot establish that the repositories work together. An unavailable host leaves that repository’s status unknown and preserves its last verified result.
+
+### Implementation sequence
+
+1. **Plan across saved projects.** Prove the workflow with two repositories under the same workspace account. Support a list of projects and retain the existing 2–12 task limit across the feature. Give each project a stable identifier within the feature, verified checkout identity, named target branch, pinned commit and setup snapshot. Each task references exactly one project. Validate the full dependency graph before saving. Existing single-repository features keep their current behavior, links and delivery choices.
+2. **Prepare dependent work.** Reuse local acceptance, task planning, agent selection and the queue. Combine accepted code only within the same repository. Across repositories, record the exact prerequisite revision and let the developer select an input such as the API response schema. Preview the recipient and selected files before sharing them with a task’s agent. A prerequisite never gives that agent permission to edit another repository. Independent tasks can run in parallel.
+3. **Test the feature.** Assemble one candidate per repository from its accepted changes. Show a separate diff and check results for each. Add a shared check with a named working directory, explicit inputs and expected outcome. The first proof runs the API’s fixture generator and passes its approved output to the storefront’s contract test. Use isolated disposable copies and Milestone 20’s offline setup. Show the commands and files crossing the boundary before execution. Keep generated inputs out of both outgoing diffs.
+4. **Coordinate delivery.** Prepare one branch and draft PR per changed repository. Give the developer one overview showing targets, outgoing diffs, required checks and proposed merge order. Reuse separate approval for every commit, push and draft PR. Track CI, feedback, merges and release evidence per repository. Only suggest closing a linked issue when all of its mapped work has verified merges.
+
+### What can change independently?
+
+- **Work order and merge order.** The client may need an accepted API schema to start work, yet a backward-compatible client can safely ship first. Let the developer review the proposed merge order. If the order is impossible, show the cycle and identify the compatibility change needed to break it.
+- **Source and test evidence.** Record the exact repository trees, prerequisite inputs, setup fingerprints, exchanged files and commands for each shared result. A changed API revision marks dependent work and affected shared results stale. Preserve unaffected checks, comments and previous results. Show what changed before rebuilding or rerunning.
+- **Local and published state.** Recheck each outgoing tree against the tested candidate. Reconcile changed PR heads, updated bases and squash merges before relying on earlier evidence. Recover partial delivery after restart by checking each remote action independently. Never repeat an uncertain write or roll back a successful push automatically.
+- **Privacy and execution.** Keep project data, tracker content and credentials scoped to their original owners. Preview any cross-repository links or text before publication, especially from private to public repositories. Keep shared checks offline. Defer live service orchestration, package publication, automatic merges and deployments.
+
+### Exit demo
+
+Use disposable Git repositories, simulated agents and simulated GitHub and Linear responses on Linux, macOS and Windows.
+
+1. Plan the delivery-date feature against two different branch names and commits. Restart and reopen it from Home. Confirm that saving the feature left both source checkouts and indexes untouched.
+2. Accept the API change locally and start the storefront task using its schema before either PR exists. Run both repositories’ own checks successfully. Make the shared check fail because the API can omit the estimate. Send the failure to the storefront task, review its fix and verify that the shared check passes against the same API revision.
+3. Revise the API while dependent work is queued. Confirm the affected work pauses, earlier evidence stays visible and an unrelated task remains ready. Reject an undeclared file transfer and verify that private content stays out of the public PR preview.
+4. Reverify the revised candidates and preview both draft PRs together. Interrupt delivery after the first PR opens. Recover its verified URL and open the second draft before either merges, without duplicating the first.
+5. Recommend merging the backward-compatible storefront first and explain why. After its merge is confirmed, show the API as next and the feature as partially delivered. Confirm both merges and verify that a missing release remains visible separately.

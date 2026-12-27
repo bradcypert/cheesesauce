@@ -60,6 +60,61 @@ export async function testExplore(app, win, requests) {
   await button(/config.js · L1/).click();
   await win.getByText(/limit = 23/).waitFor();
   await button("Close panel").click();
+  // Both checkouts are disposable and live inside the smoke profile.
+  const cli = path.join(root, "report-cli");
+  execFileSync("git", ["clone", "--quiet", "--local", dir, cli]);
+  execFileSync("git", ["branch", "-m", "develop"], { cwd: cli });
+  for (const [checkout, name] of [
+    [dir, "Counter"],
+    [cli, "Report CLI"],
+  ]) {
+    await app.evaluate(({ dialog }, dir) => {
+      dialog.showOpenDialog = async () => ({
+        canceled: false,
+        filePaths: [dir],
+      });
+    }, checkout);
+    await button("Projects").click();
+    await button("Set up project").click();
+    await win.getByLabel("Project name").fill(name);
+    await button("Add check").click();
+    await win.getByLabel("Check 1", { exact: true }).fill("node --version");
+    await button("Save locally").click();
+  }
+  await button("Turn into work").click();
+  await button("Plan a feature").click();
+  await win.getByLabel("Feature title").fill("Coordinated export");
+  await button("Add project").click();
+  await win
+    .getByRole("combobox", { name: "Add project" })
+    .selectOption({ label: "Report CLI · develop" });
+  await button("Earlier").click();
+  await win
+    .getByLabel("Merge reason for Report CLI")
+    .fill("Accept both report formats first.");
+  await button("Keep my tasks").click();
+  await win
+    .locator(".ft-split aside button")
+    .filter({ hasText: "CLI export" })
+    .click();
+  await win
+    .getByLabel("Task repository")
+    .selectOption({ label: "Report CLI · develop" });
+  await button("Save feature").click();
+  await button("Integration & delivery").click();
+  const delivery = win.getByRole("dialog", { name: "Integration & delivery" });
+  await delivery.getByText("1. Report CLI", { exact: true }).waitFor();
+  assert.equal(await button("Run shared check").isDisabled(), true);
+  await win.screenshot({
+    path: "release/feature-integration.png",
+    scale: "css",
+  });
+  await delivery.getByRole("button", { name: "Close panel" }).click();
+  await win.screenshot({ path: "release/feature-projects.png", scale: "css" });
+  await button("Close panel").click();
+  await app.evaluate(({ dialog }, dir) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [dir] });
+  }, dir);
   await button("Turn into work").click();
   await button("Plan a feature").click();
   await win.getByLabel("Feature title").waitFor({ timeout: 15000 });

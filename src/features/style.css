@@ -218,3 +218,55 @@
 .ft-split aside button svg {
   flex-shrink: 0;
 }
+.ft-projects {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  padding: 16px 24px;
+}
+.ft-projects fieldset {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  margin: 0;
+}
+.ft-repository {
+  padding: 14px 0;
+  border-top: 1px solid var(--edge);
+}
+.ft-repository .i-line {
+  flex-wrap: wrap;
+}
+.ft-repository .i-line > svg {
+  color: var(--lilac);
+}
+.ft-repository summary {
+  margin: 7px 0 0;
+}
+.ft-projects .ft-diff,
+.ft-need .ft-diff {
+  background: var(--rail);
+  padding: 12px;
+  max-height: 240px;
+  overflow: auto;
+}
+.ft-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  column-gap: 16px;
+  align-items: end;
+}
+.ft-fields label,
+.ft-fields label:first-child {
+  margin: 8px 0 0;
+}
+.ft-projects .ft-fields select,
+.ft-fields input {
+  margin-bottom: 0;
+}
+.ft-projects > p {
+  max-width: 78ch;
+}
+.ft .ft-repository small {
+  overflow-wrap: anywhere;
+}

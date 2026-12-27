@@ -100,7 +100,15 @@ export const outline = (p: Breakdown, keys: string[]) =>
     keys.map((key) => {
       const s = p.steps.find((x) => x.key === key);
       return (
-        s && [s.key, s.title, s.goal, s.criteria, s.needs, s.existing ?? null]
+        s && [
+          s.key,
+          s.title,
+          s.goal,
+          s.criteria,
+          s.needs,
+          s.existing ?? null,
+          ...(s.project ? [s.project] : []),
+        ]
       );
     }),
   ]);
@@ -179,6 +187,8 @@ export function validateProposal(
       "Return a breakdown and a coverage decision for each selected issue.",
     );
   const plan = validateBreakdown(p.plan);
+  if (agent && plan.projects)
+    throw Error("Only you can attach saved projects.");
   if (agent && plan.steps.some((s) => s.existing))
     throw Error("Only you can attach existing tasks.");
   return {

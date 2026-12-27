@@ -22,10 +22,10 @@ type Request = Exclude<
   { type: "resolutionDraft" | "cancelResolution" }
 >;
 const title = (t: Task) => t.fix?.title ?? t.issue.title;
-export function sources(list: Task[], picks: Picked[]) {
+export function sources(list: Task[], picks: Picked[], feature?: string) {
   if (
     !Array.isArray(picks) ||
-    picks.length < 2 ||
+    picks.length < (feature ? 1 : 2) ||
     picks.length > 12 ||
     new Set(picks.map((p) => p.id)).size !== picks.length
   )
@@ -45,6 +45,7 @@ export function sources(list: Task[], picks: Picked[]) {
     if (
       t.feature?.inputs.some(
         (p) =>
+          !t.feature?.external?.includes(p.id) &&
           !picks
             .slice(0, index)
             .some((other) => other.id === p.id && other.tree === p.tree),
@@ -78,7 +79,7 @@ export async function verifyCombined(
 ) {
   if (!t.combined) return;
   const picks = t.combined.sources;
-  const tasks = sources(list(), picks);
+  const tasks = sources(list(), picks, t.combined.feature);
   if (
     tasks[0].root !== t.root ||
     tasks[0].base.sha !== t.base.sha ||
@@ -94,7 +95,7 @@ export async function verifyCombined(
       (await git(t.folder, ["rev-parse", "HEAD"])).trim() !== t.base.sha)
   )
     throw Error("The combined files changed before checks started.");
-  sources(list(), picks);
+  sources(list(), picks, t.combined.feature);
 }
 async function suggest(
   agent: AgentProvider,
@@ -184,7 +185,7 @@ export class Combinations {
     }
     this.pending.add(controller);
     try {
-      const tasks = sources(this.list(), a.picks),
+      const tasks = sources(this.list(), a.picks, a.feature),
         first = tasks[0];
       if (!Array.isArray(a.resolutions) || a.resolutions.length > 660)
         throw Error("Invalid resolutions.");
@@ -217,7 +218,7 @@ export class Combinations {
         }
       }
       controller.signal.throwIfAborted();
-      sources(this.list(), a.picks);
+      sources(this.list(), a.picks, a.feature);
       const binding = digest([
         result.stamp,
         source.id,
@@ -260,7 +261,7 @@ export class Combinations {
           a.instruction,
           controller.signal,
         );
-        sources(this.list(), a.picks);
+        sources(this.list(), a.picks, a.feature);
         return { tasks: this.list(), suggestion };
       }
       if (result.files.some((f) => f.conflict))
@@ -283,6 +284,7 @@ export class Combinations {
       const id = randomUUID(),
         now = new Date().toISOString();
       const combined = {
+        ...(a.feature && first.feature?.project ? { coordinated: true } : {}),
         feature: a.feature,
         sources: tasks.map((t, i) => ({
           id: t.id,

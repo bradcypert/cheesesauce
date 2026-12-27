@@ -1,3 +1,4 @@
+import { ProjectEditor } from "./project-editor";
 import { useState } from "react";
 import { Plus, Trash2, GitFork, Check } from "lucide-react";
 import type { Task } from "../tasks/types";
@@ -22,6 +23,7 @@ export function Editor({
 }) {
   const [error, warn] = useState(""),
     [busy, wait] = useState(false);
+  const [managing, manage] = useState(false);
   const p = d.plan;
   const s = p.steps.find((x) => x.key === d.key) ?? p.steps[0];
   const set = (change: Partial<Breakdown>, key = s?.key) =>
@@ -53,6 +55,7 @@ export function Editor({
             criteria: t ? "Review the linked task." : "",
             needs: [],
             existing: t?.id,
+            project: s?.project ?? p.projects?.[0]?.id,
           },
         ],
       },
@@ -64,6 +67,16 @@ export function Editor({
       title={d.revision ? "Edit feature" : "Plan a feature"}
       close={busy ? undefined : close}
     >
+      {managing && (
+        <ProjectEditor
+          draft={d}
+          close={() => manage(false)}
+          apply={(patch) => {
+            set(patch);
+            manage(false);
+          }}
+        />
+      )}
       <div className="ft">
         <section className="ft-summary">
           <input
@@ -92,6 +105,19 @@ export function Editor({
         </section>
         <div className="ft-split">
           <aside>
+            {d.root && d.base.sha ? (
+              <button
+                disabled={p.steps.some((x) => !!x.existing)}
+                onClick={() => manage(true)}
+              >
+                <GitFork />
+                {p.projects
+                  ? p.projects.length + " repositories · Merge order"
+                  : "Add project"}
+              </button>
+            ) : planning ? (
+              <small>Choose a checkout before adding projects.</small>
+            ) : null}
             <strong>{p.steps.length} tasks</strong>
             {p.steps.map((x) => (
               <button
@@ -103,6 +129,7 @@ export function Editor({
                 <span>
                   {x.title || "Untitled task"}
                   <small>
+                    {p.projects?.find((r) => r.id === x.project)?.name}{" "}
                     {x.existing
                       ? "Linked task"
                       : x.needs.length
@@ -123,7 +150,7 @@ export function Editor({
               <Plus />
               Add task
             </button>
-            {candidates.length > 0 && (
+            {!p.projects && candidates.length > 0 && (
               <select
                 aria-label="Link existing task"
                 value=""
@@ -147,6 +174,22 @@ export function Editor({
             {s && (
               <>
                 <label>
+                  {p.projects && (
+                    <>
+                      Repository
+                      <select
+                        aria-label="Task repository"
+                        value={s.project}
+                        onChange={(e) => change({ project: e.target.value })}
+                      >
+                        {p.projects.map((r) => (
+                          <option key={r.id} value={r.id}>
+                            {r.name} · {r.base.name}
+                          </option>
+                        ))}
+                      </select>
+                    </>
+                  )}
                   Task title
                   <input
                     maxLength={256}
@@ -244,7 +287,8 @@ export function Editor({
         <footer>
           <details>
             <summary>
-              Feature checks ({p.checks.filter(Boolean).length})
+              {p.projects ? d.name + " checks" : "Feature checks"} (
+              {p.checks.filter(Boolean).length})
             </summary>
             <label>
               One command per line · Review before running
@@ -255,16 +299,20 @@ export function Editor({
             </label>
           </details>
           <div className="i-line">
-            <select
-              aria-label="Feature delivery"
-              value={p.mode}
-              onChange={(e) =>
-                set({ mode: e.target.value as Breakdown["mode"] })
-              }
-            >
-              <option value="one">One combined PR</option>
-              <option value="separate">Separate task PRs</option>
-            </select>
+            {p.projects ? (
+              <strong>One draft PR per repository</strong>
+            ) : (
+              <select
+                aria-label="Feature delivery"
+                value={p.mode}
+                onChange={(e) =>
+                  set({ mode: e.target.value as Breakdown["mode"] })
+                }
+              >
+                <option value="one">One combined PR</option>
+                <option value="separate">Separate task PRs</option>
+              </select>
+            )}
             <small>
               {d.revision
                 ? "Changed tasks and their dependents will need fresh plans."

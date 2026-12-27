@@ -175,7 +175,12 @@ export function mapped(body: string, r: Entry) {
 export function evidence(f: Feature, tasks: Task[]) {
   const group = f.mode === "one" ? combinedFor(f, tasks) : undefined;
   return progress(f, tasks).map(({ s, task, ok, stale, branch, status }) => {
-    const t = f.mode === "one" ? group : branch;
+    const t =
+      f.mode === "one"
+        ? s.project
+          ? combinedFor(f, tasks, s.project)
+          : group
+        : branch;
     const d = t?.delivery,
       l = d?.lifecycle;
     const verified = ok && !stale && !!t && matchesPull(t) && !!d?.pull;
@@ -188,7 +193,12 @@ export function evidence(f: Feature, tasks: Task[]) {
       status,
       started: !!task && task.phase !== "draft" && !stale,
       merged: verified && l?.stage === "merged",
-      url: verified && l?.stage !== "closed" ? d?.pull?.url : undefined,
+      url:
+        verified &&
+        l?.stage !== "closed" &&
+        (!f.projects || d?.destination?.visibility.toLowerCase() === "public")
+          ? d?.pull?.url
+          : undefined,
     };
   });
 }

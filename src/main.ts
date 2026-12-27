@@ -421,6 +421,7 @@ async function start() {
               request.instruction,
               true,
             );
+            value.root = prior?.root;
             value.compatible = tasks
               .list()
               .filter(
@@ -448,7 +449,7 @@ async function start() {
             await verifyRepository(prior);
             if (sessions.context(owner) !== prior)
               throw Error("Reopen the original discussion.");
-            value.feature = tasks.features.create(owner, prior, request);
+            value.feature = await tasks.features.create(owner, prior, request);
             break;
           case "propose":
             await sessions.propose(

@@ -519,7 +519,7 @@ export class Backlog {
           )
             throw Error("Confirm the checkout for this backlog.");
           await this.verify(o, scope);
-          this.features.fromBacklog(
+          await this.features.fromBacklog(
             o,
             d.id,
             repo.root,

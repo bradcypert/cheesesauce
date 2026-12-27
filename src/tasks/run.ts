@@ -72,23 +72,25 @@ export function beginRun(
       started: Date.now(),
     });
 }
+export function redactDiagnostics(text: string) {
+  return text
+    .replace(/\x1b\[[0-9;]*m/g, "")
+    .replace(
+      /-----BEGIN [^\n]*PRIVATE KEY-----[\s\S]*?(?:-----END [^\n]*PRIVATE KEY-----|$)/gi,
+      "[redacted]",
+    )
+    .replace(
+      /\b(?:gh[pousr]_|github_pat_|sk-|lin_api_)[\w-]{12,}|(?:bearer\s+|(?:authorization|api[_-]?key|password|token|secret)\s*["']?\s*[:=]\s*)[^\r\n]+|https?:\/\/[^/\s]+@/gi,
+      "[redacted]",
+    );
+}
 function failures(items: Check[]) {
   return items
     .filter((c) => c.status === "failed")
     .map((c) => ({
       command: c.command,
       code: c.code,
-      output: c.output
-        .replace(/\x1b\[[0-9;]*m/g, "")
-        .replace(
-          /-----BEGIN [^\n]*PRIVATE KEY-----[\s\S]*?(?:-----END [^\n]*PRIVATE KEY-----|$)/gi,
-          "[redacted]",
-        )
-        .replace(
-          /\b(?:gh[pousr]_|github_pat_|sk-|lin_api_)[\w-]{12,}|(?:bearer\s+|(?:authorization|api[_-]?key|password|token|secret)\s*["']?\s*[:=]\s*)[^\r\n]+|https?:\/\/[^/\s]+@/gi,
-          "[redacted]",
-        )
-        .slice(-3000),
+      output: redactDiagnostics(c.output).slice(-3000),
     }));
 }
 export function steer(run: Run, instruction?: string) {

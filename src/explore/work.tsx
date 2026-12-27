@@ -63,13 +63,14 @@ export function WorkPanel({
     warn("");
     try {
       const indices = [...selected].sort((a, b) => a - b);
-      const { plan, compatible } = await window.desktop.explore(owner, {
+      const { plan, compatible, root } = await window.desktop.explore(owner, {
         type: "planFeature",
         messages: indices,
         instruction,
       });
       planFeature({
         compatible,
+        root,
         id: crypto.randomUUID(),
         owner,
         version: context!.version,

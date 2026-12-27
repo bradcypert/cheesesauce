@@ -797,6 +797,7 @@ function Planner({
             version: "",
             message: 0,
             key: editKey,
+            root: repo?.root,
             base: b ?? { name: "", sha: "" },
             name: repo?.root ?? "Local draft · Choose a checkout before saving",
             compatible,

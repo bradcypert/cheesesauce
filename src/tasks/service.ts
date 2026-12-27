@@ -1,3 +1,4 @@
+import { distribute } from "../features/planning";
 import { taskDependencies } from "../dependencies/task";
 import { verifyProject } from "../projects/runner";
 import { mergeChecks, projectChecks } from "../projects/model";
@@ -136,6 +137,9 @@ export class Tasks {
         this.tasks.unshift(t);
         this.notify();
       },
+      projects,
+      runner,
+      this.tools.dependencies,
     );
     this.groups = new Combinations(
       () => this.list(),
@@ -773,12 +777,26 @@ export class Tasks {
     open?: (folder: string) => Promise<string>,
   ): Promise<Result> {
     if (
+      a.type === "integration" ||
+      a.type === "stopIntegration" ||
+      a.type === "featureReference" ||
       a.type === "features" ||
       a.type === "editFeature" ||
       a.type === "prepareStep" ||
       a.type === "prepareBranch"
     )
       return this.features.handle(a);
+    if (a.type === "distribute") {
+      const provider = this.agents.find(
+        (p) =>
+          p.info().id === a.owner.provider &&
+          p.info().active === a.owner.account &&
+          p.info().models.some((m) => m.id === a.owner.model),
+      );
+      if (!provider) throw Error("Reconnect the planning agent.");
+      const distribution = await distribute(provider, a.owner, a.plan);
+      return { tasks: this.list(), distribution };
+    }
     if (a.type === "cancelResolution") {
       this.groups.cancel(a.stamp);
       return { tasks: this.list() };
@@ -788,10 +806,26 @@ export class Tasks {
       a.type === "createGroup" ||
       a.type === "resolveGroup"
     ) {
-      // Full feature membership includes every accepted ancestor. The
-      // combination service verifies the on-disk snapshots once per source.
-      if (a.feature) this.features.group(a.feature, a.picks);
-      else
+      // Only combine Git trees within a repository. External prerequisite
+      // revisions are tracked separately from the files being merged.
+      if (a.feature) {
+        const f = this.features.group(a.feature, a.picks);
+        if (f.projects) {
+          const first = this.list().find((t) => t.id === a.picks[0].id)!;
+          if (
+            a.type === "createGroup" &&
+            first.root === f.root &&
+            f.checks.some((c) => !a.checks.includes(c))
+          )
+            throw Error(
+              "Include the starting repository’s required feature checks or edit the feature.",
+            );
+          for (const pick of a.picks) {
+            const t = this.list().find((t) => t.id === pick.id)!;
+            if (t.feature?.external?.length) await this.features.verify(t);
+          }
+        }
+      } else
         for (const p of a.picks) {
           const t = this.list().find((x) => x.id === p.id);
           if (t?.feature) await this.features.verify(t);
@@ -1373,7 +1407,7 @@ export class Tasks {
         });
       } else {
         if (!t.version) {
-          t.project = await this.projects?.resolve(
+          t.project ??= await this.projects?.resolve(
             t,
             t.feature?.start ?? t.base.sha,
           );

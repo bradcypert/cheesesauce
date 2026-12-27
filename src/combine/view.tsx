@@ -312,7 +312,7 @@ export function Combine({
   const first = rows[0],
     candidates = fixed ? rows : tasks.filter((t) => !t.combined && t.revision);
   const eligible =
-    rows.length >= 2 &&
+    rows.length >= (feature?.projects ? 1 : 2) &&
     rows.length === ids.length &&
     rows.every((t) => !unavailable(t, first));
   const mixed = rows.some(

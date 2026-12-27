@@ -61,6 +61,7 @@ export type Request =
   | { type: "propose"; messages: number[]; instruction: string }
   | { type: "keep"; item: Work; scope?: Scope };
 export type Result = {
+  root?: string;
   compatible?: string[];
   plan?: import("../features/model").Breakdown;
   feature?: string;

@@ -1,3 +1,16 @@
+import { checkText } from "../delivery/git";
+import { testTogether, verifyCandidates } from "./integration";
+import {
+  verified,
+  requirements,
+  type Reference,
+  type Binding,
+} from "./repositories";
+import type { Projects } from "../projects/service";
+import type { CheckRunner } from "../tasks/checks";
+import type { Dependencies } from "../dependencies/service";
+import { blob, manifest } from "../tasks/git";
+import { repositoryIdentity } from "../explore/repository";
 import { randomUUID } from "node:crypto";
 import { preview, writeTree, replayContribution } from "../combine/merge";
 import { verifySources } from "../combine/service";
@@ -37,6 +50,7 @@ const started = (t?: Task) =>
 const same = (a: unknown, b: unknown) =>
   JSON.stringify(a) === JSON.stringify(b);
 export class Features {
+  private checks = new Map<string, AbortController>();
   private records: Feature[];
   private locked = new Set<string>();
   constructor(
@@ -45,6 +59,9 @@ export class Features {
     private active: (f: Feature) => boolean,
     private factory: Factory,
     private add: (t: Task) => void,
+    private projects?: Projects,
+    private runner?: CheckRunner,
+    private dependencies?: Dependencies,
   ) {
     this.records = store.features?.() ?? [];
   }
@@ -59,7 +76,54 @@ export class Features {
     if (!f) throw Error("Reopen the feature with its original account.");
     return f;
   }
-  fromBacklog(
+  private async bind(f: Feature): Promise<Feature> {
+    if (!f.projects) return { ...f, bindings: undefined };
+    const projects = this.projects;
+    if (!projects) throw Error("Connect saved projects first.");
+    const bindings: Binding[] = [];
+    for (const project of f.projects) {
+      const repo = await projects.checkout(f, project.id, project.version);
+      const base = project.base;
+      if (
+        !repo.branches.some((b) => same(b, base)) ||
+        bindings.some(
+          (b) =>
+            b.root === repo.root ||
+            (repo.remote &&
+              b.setup.remote?.toLowerCase() === repo.remote.toLowerCase()),
+        )
+      )
+        throw Error(
+          "Choose distinct repositories and refresh the selected branches.",
+        );
+      const identity = await repositoryIdentity(repo.root);
+      const setup = await projects.resolve({
+        ...f,
+        root: repo.root,
+        checkoutIdentity: identity,
+        base,
+      });
+      if (
+        !setup ||
+        setup.id !== project.id ||
+        setup.version !== project.version ||
+        setup.name !== project.name
+      )
+        throw Error("Review the current saved project and setup.");
+      bindings.push({ root: repo.root, identity, setup });
+    }
+    if (
+      !bindings.some(
+        (b, i) =>
+          b.root === f.root &&
+          b.identity === f.source.identity &&
+          same(f.projects![i].base, f.base),
+      )
+    )
+      throw Error("Include the original saved checkout and starting branch.");
+    return { ...f, bindings };
+  }
+  async fromBacklog(
     owner: Owner,
     id: string,
     root: string,
@@ -70,21 +134,21 @@ export class Features {
   ) {
     if (this.records.some((f) => f.id === id))
       throw Error("This feature has already been saved.");
-    return this.save(
-      {
-        ...validateBreakdown(plan),
-        id,
-        version: 1,
-        updated: Date.now(),
-        root,
-        base,
-        source: { backlog: true, identity, edits: 0, message: 0 },
-        provider: owner.provider,
-        account: owner.account,
-        model: owner.model,
-      },
-      sharing,
-    );
+    const feature = await this.bind({
+      ...validateBreakdown(plan),
+      id,
+      version: 1,
+      updated: Date.now(),
+      root,
+      base,
+      source: { backlog: true, identity, edits: 0, message: 0 },
+      provider: owner.provider,
+      account: owner.account,
+      model: owner.model,
+    });
+    if (this.records.some((f) => f.id === id))
+      throw Error("This feature has already been saved.");
+    return this.save(feature, sharing);
   }
   private save(f: Feature, sharing?: import("./share-model").RecordData) {
     if (!this.store.saveFeature || !this.active(f))
@@ -113,7 +177,7 @@ export class Features {
     this.records = [f, ...this.records.filter((x) => x.id !== f.id)];
     return f.id;
   }
-  create(o: Owner, c: RepositoryContext, a: Create) {
+  async create(o: Owner, c: RepositoryContext, a: Create) {
     if (
       !o.session ||
       !Number.isSafeInteger(a.message) ||
@@ -127,7 +191,7 @@ export class Features {
         throw Error("Generate a new feature.");
       return existing.id;
     }
-    return this.save({
+    const feature = await this.bind({
       ...validateBreakdown(a.plan),
       id: a.id,
       version: 1,
@@ -144,6 +208,9 @@ export class Features {
         identity: c.identity,
       },
     });
+    if (this.records.some((f) => f.id === feature.id))
+      throw Error("This feature has already been saved.");
+    return this.save(feature);
   }
   private current(f: Feature, s: Step) {
     const row = progress(f, this.list()).find((r) => r.s === s)!;
@@ -153,8 +220,15 @@ export class Features {
   }
   group(id: string, picks: Picked[]) {
     const f = this.get(id);
-    const rows = progress(f, this.list());
+    const all = progress(f, this.list());
+    if (!Array.isArray(picks) || !picks.length)
+      throw Error("Choose repository contributions.");
+    const project = all.find((r) => r.task?.id === picks[0]?.id)?.s.project;
+    const rows = all.filter((r) => r.s.project === project);
+    if (f.projects && !project)
+      throw Error("Select current contributions from one repository.");
     if (
+      !rows.length ||
       rows.length !== picks.length ||
       rows.some(
         (r, i) =>
@@ -182,10 +256,26 @@ export class Features {
       );
     if (g?.feature) {
       const f = this.group(g.feature, g.sources);
+      if (f.projects) {
+        if (this.checks.has(f.id)) throw Error("Wait for the shared check.");
+        const project = f.bindings!.find((b) => b.root === t.root)?.setup.id;
+        if (!project || combinedFor(f, this.list(), project) !== t)
+          throw Error("Open the current candidate from the feature.");
+        if (delivery) {
+          if (!verified(f, this.list()))
+            throw Error(
+              "Pass the shared integration check on these revisions before publishing.",
+            );
+          const result = f.history![0];
+          await verifyCandidates(f, this.list, result.inputs, result.plan);
+          if (this.get(f.id) !== f || this.checks.has(f.id))
+            throw Error("Review the latest integration check.");
+        }
+      }
       if (
         delivery &&
         (t.changed ||
-          f.checks.some(
+          (f.projects ? requirements(f, t.project!.id) : f.checks).some(
             (cmd) =>
               !t.checks.some((c) => c.command === cmd && c.status === "passed"),
           ) ||
@@ -200,7 +290,10 @@ export class Features {
         delivery &&
         this.list().some(
           (other) =>
-            other !== t && other.combined?.feature === f.id && started(other),
+            other !== t &&
+            other.root === t.root &&
+            other.combined?.feature === f.id &&
+            started(other),
         )
       )
         throw Error("Delivery already started on another combined result.");
@@ -225,7 +318,7 @@ export class Features {
     }
     const picks = [...m.inputs, ...(m.deliveryOf ? [m.deliveryOf] : [])];
     const tasks = picks.map((p) => this.list().find((x) => x.id === p.id)!);
-    if (tasks.length) await verifySources(tasks, picks);
+    await verifyInputs(tasks, picks);
     if (
       m.start &&
       (
@@ -249,11 +342,15 @@ export class Features {
       throw Error("Run the checks on this delivery branch before publishing.");
   }
   async handle(
-    a: Exclude<FeatureAction, { type: "featureDiff" }>,
+    a: Exclude<FeatureAction, { type: "featureDiff" | "distribute" }>,
   ): Promise<Result> {
     const result = () => ({ tasks: this.list(), features: this.all() });
     if (a.type === "features") return result();
     const f = this.get(a.feature);
+    if (a.type === "stopIntegration") {
+      this.checks.get(f.id)?.abort();
+      return result();
+    }
     if (f.version !== a.version || this.locked.has(f.id))
       throw Error("The feature changed or is busy. Reopen it.");
     if (a.type === "editFeature") {
@@ -270,22 +367,95 @@ export class Features {
         throw Error(
           "Delivery has started. Keep the original breakdown and branches.",
         );
-      this.save({ ...f, ...plan, updated: Date.now(), version: f.version + 1 });
+      const next = await this.bind({
+        ...f,
+        ...plan,
+        updated: Date.now(),
+        version: f.version + 1,
+      });
+      if (
+        this.get(f.id) !== f ||
+        this.locked.has(f.id) ||
+        this.list().some((t) => t.combined?.feature === f.id && started(t))
+      )
+        throw Error("The feature changed. Reopen it.");
+      this.save(next);
       return result();
     }
     this.locked.add(f.id);
     try {
+      if (a.type === "integration") {
+        if (!this.runner || !f.projects)
+          throw Error("Open a multi-repository feature.");
+        const controller = new AbortController();
+        this.checks.set(f.id, controller);
+        try {
+          const receipt = await testTogether(
+            f,
+            this.list,
+            a.plan,
+            a.inputs,
+            this.runner,
+            this.dependencies,
+            controller.signal,
+          );
+          if (this.get(f.id) !== f) throw Error("Feature changed.");
+          this.save({
+            ...f,
+            history: [receipt, ...(f.history ?? [])].slice(0, 10),
+            version: f.version + 1,
+            updated: Date.now(),
+          });
+          return result();
+        } finally {
+          this.checks.delete(f.id);
+        }
+      }
       const s = f.steps.find((s) => s.key === a.key);
       if (!s) throw Error("Task unavailable.");
+      const binding = f.bindings?.find((b) => b.setup.id === s.project);
+      const project = f.projects?.find((p) => p.id === s.project);
+      const scope =
+        binding && project
+          ? {
+              ...f,
+              root: binding.root,
+              base: project.base,
+              source: { ...f.source, identity: binding.identity },
+            }
+          : f;
       await verifyRepository({
-        root: f.root,
-        identity: f.source.identity,
-        info: f,
+        root: scope.root,
+        identity: scope.source.identity,
+        info: scope,
       });
       const row = this.current(f, s);
       const sources = parents(f, s).map((p) => taskFor(f, p, this.list())!);
       const picks = sources.map(input);
-      if (sources.length) await verifySources(sources, picks);
+      await verifyInputs(sources, picks);
+      const local = sources.filter((t) => t.root === scope.root);
+      const external = sources.filter((t) => t.root !== scope.root);
+      async function reference(p: Picked, path: string): Promise<Reference> {
+        const t = external.find(
+          (x) => x.id === p.id && x.revision?.tree === p.tree,
+        );
+        if (!t || typeof path !== "string")
+          throw Error("Select a current external prerequisite.");
+        const oid = (await manifest(t, p.tree)).get(path);
+        if (!oid)
+          throw Error("Choose an ordinary tracked file on this revision.");
+        const text = await blob(t, oid);
+        checkText(text);
+        if (text.length > 32000)
+          throw Error("Choose a smaller reference file.");
+        return { ...input(t), path, text };
+      }
+      if (a.type === "featureReference") {
+        const ref = await reference(a.input, a.path);
+        if (this.get(f.id) !== f || !same(sources.map(input), picks))
+          throw Error("Reopen the feature.");
+        return { ...result(), reference: ref };
+      }
       if (a.type === "prepareBranch")
         return await this.branch(f, s, a, sources, picks);
       if (row.task && !row.stale) return { ...result(), id: row.task.id };
@@ -297,17 +467,31 @@ export class Features {
       )
         throw Error("Review the current prerequisites.");
       let start: string | undefined;
-      if (sources.length) {
-        const merged = await preview(sources, {
-          picks,
+      const refs = a.references ?? [];
+      if (!Array.isArray(refs) || refs.length > 8)
+        throw Error("Select up to eight reference files.");
+      const references = await Promise.all(
+        refs.map((r) => reference(r, r.path)),
+      );
+      if (
+        !same(references, refs) ||
+        references.reduce((n, r) => n + r.text.length, 0) > 64000
+      )
+        throw Error("Review the reference files again or select less text.");
+      if (local.length) {
+        const merged = await preview(local, {
+          picks: local.map(input),
           resolutions: a.resolutions,
         });
         if (merged.files.some((file) => file.conflict))
           throw Error("Resolve the prerequisite conflicts first.");
-        start = await writeTree(sources[0], merged.output);
+        start = await writeTree(local[0], merged.output);
       }
       const id = randomUUID();
-      const t = await this.factory(f, s, id);
+      const t = await this.factory(scope, s, id);
+      if (t.account !== f.account || t.provider !== f.provider)
+        throw Error("Reopen this feature with its original account.");
+      if (binding) t.project = structuredClone(binding.setup);
       if (start)
         await git(t.root, [
           "update-ref",
@@ -323,6 +507,13 @@ export class Features {
         key: s.key,
         spec: spec(s, f),
         inputs: picks,
+        ...(binding
+          ? {
+              project: s.project,
+              external: external.map((t) => t.id),
+              references,
+            }
+          : {}),
         start,
         resolutions: a.resolutions,
         generation: (row.task?.feature?.generation ?? 0) + 1,
@@ -457,5 +648,15 @@ export class Features {
       throw Error("Review the updated inputs.");
     this.add(t);
     return { tasks: this.list(), id: t.id };
+  }
+}
+
+async function verifyInputs(tasks: Task[], picks: Picked[]) {
+  for (const root of new Set(tasks.map((t) => t.root))) {
+    const group = tasks.filter((t) => t.root === root);
+    await verifySources(
+      group,
+      group.map((t) => picks[tasks.indexOf(t)]),
+    );
   }
 }

@@ -661,6 +661,22 @@ export function TaskView({
                 <Rich text={t.issue.body || "No description."} />
               )}
             </details>
+            {!!t.feature?.references?.length && (
+              <details className="t-source">
+                <summary>
+                  {t.feature.references.length} external reference files shared
+                  with {agentLabel(assigned(t))}
+                </summary>
+                {t.feature.references.map((ref, i) => (
+                  <div key={i}>
+                    <strong>
+                      {ref.path} · {ref.tree.slice(0, 9)}
+                    </strong>
+                    <pre className="ft-diff">{ref.text}</pre>
+                  </div>
+                ))}
+              </details>
+            )}
             {!approved &&
               t.messages.map((m, i) => (
                 <div className="t-message" key={i}>

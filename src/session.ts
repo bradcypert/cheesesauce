@@ -182,9 +182,11 @@ export class Sessions {
           throw Error("Ask for a breakdown with two or more tasks.");
         return validateBreakdown({
           ...result,
+          projects: undefined,
           mode: "one",
           steps: result.steps.map((step: unknown) => ({
             ...(step as object),
+            project: undefined,
             existing: undefined,
           })),
         });

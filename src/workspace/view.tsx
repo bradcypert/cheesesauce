@@ -230,10 +230,21 @@ export function Home({
     [q, search] = useState(() => book.get("query", "")),
     [team, teams] = useState(() => book.get("teams", false));
   const scroll = useRef<HTMLDivElement>(null);
-  const projects = new Map(items.map((i) => [i.projectId, i.project]));
+  const projects = new Map(
+    items.flatMap(
+      (i) =>
+        i.relatedProjects?.map((p) => [p.id, p.name] as const) ?? [
+          [i.projectId, i.project] as const,
+        ],
+    ),
+  );
   const visible = find(
     items.filter(
-      (i) => (!project || project === i.projectId) && (team || !i.source?.team),
+      (i) =>
+        (!project ||
+          project === i.projectId ||
+          i.relatedProjects?.some((p) => p.id === project)) &&
+        (team || !i.source?.team),
     ),
     q,
   );

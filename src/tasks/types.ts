@@ -246,6 +246,8 @@ export type TaskAction =
   | { type: "stop"; id: string; operation: string }
   | { type: "refresh" | "open"; id: string };
 export type Result = {
+  reference?: import("../features/repositories").Reference;
+  distribution?: import("../features/model").Breakdown;
   dependencies?: import("../dependencies/model").Readiness;
   reviewPreview?: { input: string; stamp: string };
   project?: import("../projects/model").Snapshot;

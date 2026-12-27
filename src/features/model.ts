@@ -1,8 +1,16 @@
+import {
+  type Binding,
+  type FeatureProject,
+  type Integration,
+  type Receipt,
+  type Reference,
+} from "./repositories";
 import type { Task, Branch } from "../tasks/types";
 import { taskStatus, matchesPull } from "../delivery/status";
 import type { Picked, Resolution } from "../combine/types";
 
 export type Step = {
+  project?: string;
   key: string;
   title: string;
   goal: string;
@@ -11,6 +19,7 @@ export type Step = {
   existing?: string;
 };
 export type Breakdown = {
+  projects?: FeatureProject[];
   title: string;
   outcome: string;
   checks: string[];
@@ -18,6 +27,8 @@ export type Breakdown = {
   mode: "one" | "separate";
 };
 export type Feature = Breakdown & {
+  bindings?: Binding[];
+  history?: Receipt[];
   id: string;
   version: number;
   updated: number;
@@ -29,6 +40,9 @@ export type Feature = Breakdown & {
   model: string;
 };
 export type Membership = {
+  project?: string;
+  external?: string[];
+  references?: Reference[];
   generation: number;
   id: string;
   key: string;
@@ -40,6 +54,27 @@ export type Membership = {
 };
 export type FeatureAction =
   | { type: "features" }
+  | {
+      type: "distribute";
+      owner: import("../explore/types").Owner;
+      plan: Breakdown;
+    }
+  | {
+      type: "featureReference";
+      feature: string;
+      version: number;
+      key: string;
+      input: Picked;
+      path: string;
+    }
+  | {
+      type: "integration";
+      feature: string;
+      version: number;
+      plan: Integration;
+      inputs: string;
+    }
+  | { type: "stopIntegration"; feature: string }
   | { type: "editFeature"; feature: string; version: number; plan: Breakdown }
   | {
       type: "prepareStep";
@@ -48,6 +83,7 @@ export type FeatureAction =
       key: string;
       resolutions: Resolution[];
       inputs: Picked[];
+      references?: Reference[];
     }
   | {
       type: "prepareBranch";
@@ -75,6 +111,58 @@ function key(x: unknown) {
   if (!/^[a-zA-Z0-9_-]+$/.test(v)) throw Error("Use a short unique task key.");
   return v;
 }
+export function validateProjects(plan: Breakdown) {
+  if (plan.projects === undefined) {
+    if (plan.steps.some((s) => s.project !== undefined))
+      throw Error("Restore the selected projects.");
+    return;
+  }
+  if (
+    !Array.isArray(plan.projects) ||
+    plan.projects.length < 2 ||
+    plan.projects.length > 12 ||
+    plan.mode !== "one"
+  )
+    throw Error("Choose 2 to 12 projects with one draft PR per repository.");
+  const ids = new Set<string>();
+  const projects = plan.projects.map((p) => {
+    if (
+      !p ||
+      typeof p.id !== "string" ||
+      !/^[-\w]{1,64}$/.test(p.id) ||
+      ids.has(p.id) ||
+      !Number.isSafeInteger(p.version) ||
+      typeof p.name !== "string" ||
+      !p.name.trim() ||
+      p.name.length > 256 ||
+      typeof p.base?.name !== "string" ||
+      !p.base.name ||
+      ["HEAD", "Commit"].includes(p.base.name) ||
+      typeof p.base.sha !== "string" ||
+      !/^([a-f0-9]{40}|[a-f0-9]{64})$/.test(p.base.sha) ||
+      typeof p.reason !== "string" ||
+      p.reason.length > 500
+    )
+      throw Error(
+        "Choose distinct saved repositories with named target branches.",
+      );
+    ids.add(p.id);
+    if (!plan.steps.some((s) => s.project === p.id))
+      throw Error("Assign at least one task to " + p.name + ".");
+    return {
+      id: p.id,
+      name: p.name,
+      version: p.version,
+      base: { name: p.base.name, sha: p.base.sha },
+      reason: p.reason.trim(),
+    };
+  });
+  if (plan.steps.some((s) => !s.project || !ids.has(s.project) || s.existing))
+    throw Error(
+      "Assign every task to one selected repository. Remove standalone task links first.",
+    );
+  return projects;
+}
 export function validateBreakdown(p: Breakdown): Breakdown {
   if (!Array.isArray(p?.steps) || p.steps.length < 2 || p.steps.length > 12)
     throw Error("Choose 2 to 12 tasks for this feature.");
@@ -95,6 +183,7 @@ export function validateBreakdown(p: Breakdown): Breakdown {
       throw Error("Remove duplicate dependencies.");
     return {
       key: key(s.key),
+      project: s.project === undefined ? undefined : key(s.project),
       title: field(s.title, 256),
       goal: field(s.goal),
       criteria: field(s.criteria),
@@ -108,6 +197,7 @@ export function validateBreakdown(p: Breakdown): Breakdown {
   if (new Set(links).size !== links.length)
     throw Error("Link each existing task only once.");
   const plan = {
+    projects: validateProjects({ ...p, steps }),
     title: field(p.title, 256),
     outcome: field(p.outcome),
     mode: p.mode,
@@ -155,6 +245,13 @@ export function spec(s: Step, f: Feature) {
     s.criteria,
     s.needs.map((n) => [n.key, n.reason]),
     s.existing,
+    ...(s.project
+      ? [
+          f.projects?.find((p) => p.id === s.project)?.base,
+          s.project,
+          f.projects?.find((p) => p.id === s.project)?.version,
+        ]
+      : []),
   ]);
 }
 export const accepted = (t?: Task) =>
@@ -222,8 +319,8 @@ export function progress(f: Feature, tasks: Task[]) {
     return { s, task, blocked, stale, ok, status, branch, merged };
   });
 }
-export function combinedFor(f: Feature, tasks: Task[]) {
-  const rows = progress(f, tasks);
+export function combinedFor(f: Feature, tasks: Task[], project?: string) {
+  const rows = progress(f, tasks).filter((r) => r.s.project === project);
   return tasks
     .filter(
       (t) =>
