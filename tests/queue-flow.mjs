@@ -189,9 +189,17 @@ export function queueFixture() {
       scale: "css",
     });
     await press("Create & run checks");
+    // The previous review can also show 1/1 passed from the saved project.
+    // Keep the check tied to the new review while its worktree is prepared.
     await win
       .locator(".r-title")
-      .getByText("1/1 passed")
+      .filter({
+        has: win.getByRole("heading", {
+          name: "Filter and pin tasks",
+          exact: true,
+        }),
+      })
+      .getByText("1/1 passed", { exact: true })
       .waitFor({ timeout: 40000 });
     await win.getByText(/3 source tasks/).click();
     await win.getByLabel("Filter combined files").selectOption("Resolutions");
