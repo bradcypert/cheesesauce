@@ -426,8 +426,8 @@ wheels = [{ url = "${url}", hash = "sha256:${hash}" }]
         trials: [trial],
         updated: Date.now(),
       };
-      await Promise.all(
-        [0, 1].map(async () => {
+      const outcomes = await Promise.allSettled(
+        [1, 2].map(async (attempt) => {
           const snapshot = await resolveProject(project, tree);
           const task = {
             root,
@@ -444,11 +444,18 @@ wheels = [{ url = "${url}", hash = "sha256:${hash}" }]
             task.plan.checks[0],
             signal,
             (c) => (log += c),
-          );
+          ).catch((cause) => {
+            throw new Error(`Parallel check ${attempt} failed\n${log}`, {
+              cause,
+            });
+          });
           assert.equal(result.status, "passed", log);
           assert.equal((await git(root, ["status", "--porcelain"])).trim(), "");
         }),
       );
+      // Keep the temporary checkout alive until both workers have exited.
+      for (const result of outcomes)
+        if (result.status === "rejected") throw result.reason;
       assert.equal(requests.length, 0);
       assert.equal(
         readdirSync(temp).some((x) => x.startsWith("project-")),

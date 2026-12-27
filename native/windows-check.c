@@ -77,14 +77,35 @@ static DWORD grant(Grant *item, WCHAR *path, PSID sid, BOOL metadata) {
 // The ephemeral Windows Server runner denies AppContainers even the NUL
 // device. Go and Cargo need it for child stdio. Scope the exception to the
 // fresh test SID and revoke it when the process tree exits. Never shipped.
-static DWORD grantNull(Grant *item, PSID sid) {
-    item->file = CreateFileW(L"\\\\.\\NUL", READ_CONTROL | WRITE_DAC,
+// NUL is shared by all parallel jobs. Serialize just the ACL edits and
+// remove only this profile's entry from the current ACL on exit. Restoring
+// a snapshot would drop newer grants or resurrect already revoked ones.
+static DWORD updateNull(PSID sid, ACCESS_MODE mode) {
+    HANDLE mutex = CreateMutexW(NULL, FALSE, L"Local\\CheesesauceTestNullAcl");
+    if (!mutex) return GetLastError();
+    DWORD wait = WaitForSingleObject(mutex, 30000);
+    if (wait != WAIT_OBJECT_0 && wait != WAIT_ABANDONED) {
+        DWORD err = wait == WAIT_TIMEOUT ? ERROR_TIMEOUT : GetLastError();
+        CloseHandle(mutex);
+        return err;
+    }
+    Grant item = {0};
+    item.file = CreateFileW(L"\\\\.\\NUL", READ_CONTROL | WRITE_DAC,
         FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
-    if (item->file == INVALID_HANDLE_VALUE) return GetLastError();
-    EXPLICIT_ACCESS_W rule = {0};
-    rule.grfAccessMode = GRANT_ACCESS;
-    rule.grfAccessPermissions = FILE_GENERIC_READ | FILE_GENERIC_WRITE;
-    return apply(item, sid, SE_KERNEL_OBJECT, rule);
+    DWORD err;
+    if (item.file == INVALID_HANDLE_VALUE) err = GetLastError();
+    else {
+        EXPLICIT_ACCESS_W rule = {0};
+        rule.grfAccessMode = mode;
+        if (mode == GRANT_ACCESS)
+            rule.grfAccessPermissions = FILE_GENERIC_READ | FILE_GENERIC_WRITE;
+        err = apply(&item, sid, SE_KERNEL_OBJECT, rule);
+        if (item.descriptor) LocalFree(item.descriptor);
+        CloseHandle(item.file);
+    }
+    ReleaseMutex(mutex);
+    CloseHandle(mutex);
+    return err;
 }
 #endif
 
@@ -103,7 +124,7 @@ int wmain(int argc, wchar_t **argv) {
           *scratch = argv[4], *shell = argv[5], *command = argv[6];
     Grant work = {0}, temp = {0}, git = {0};
 #ifdef TEST_SERVER_NULL
-    Grant devNull = {0};
+    BOOL nullGranted = FALSE;
 #endif
     SECURITY_CAPABILITIES caps = {0}; // In particular, no internet or LAN.
     STARTUPINFOEXW si = {0};
@@ -119,7 +140,8 @@ int wmain(int argc, wchar_t **argv) {
     REQUIRE(GetFileAttributesW(shell) != INVALID_FILE_ATTRIBUTES);
     CHECK(CreateAppContainerProfile(name, name, L"Cheesesauce project check", NULL, 0, &caps.AppContainerSid));
 #ifdef TEST_SERVER_NULL
-    CHECK(grantNull(&devNull, caps.AppContainerSid));
+    CHECK(updateNull(caps.AppContainerSid, GRANT_ACCESS));
+    nullGranted = TRUE;
 #endif
     CHECK(grant(&git, metadata, caps.AppContainerSid, TRUE));
     CHECK(grant(&work, cwd, caps.AppContainerSid, FALSE));
@@ -154,7 +176,7 @@ cleanup:
     if (initialized) DeleteProcThreadAttributeList(si.lpAttributeList);
     if (si.lpAttributeList) HeapFree(GetProcessHeap(), 0, si.lpAttributeList);
 #ifdef TEST_SERVER_NULL
-    DWORD nullError = restore(&devNull);
+    DWORD nullError = nullGranted ? updateNull(caps.AppContainerSid, REVOKE_ACCESS) : 0;
     if (nullError) {
         fprintf(stderr, "AppContainer: NUL cleanup failed (%lu)\n", nullError);
         result = FAILED_SETUP;
