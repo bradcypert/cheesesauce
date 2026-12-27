@@ -14,7 +14,7 @@ import {
   reconcile,
   verifyLocal,
 } from "./git";
-import { Rejected } from "../issues/tracker";
+import { RateLimited, Rejected } from "../issues/tracker";
 
 function same(a: unknown, b: unknown) {
   return JSON.stringify(a) === JSON.stringify(b);
@@ -25,6 +25,40 @@ export class Deliveries {
     { preview: Preview; serial: number; tree: string }
   >();
   constructor(private host: CodeHost) {}
+  private backoff = 0;
+  async observe(target: Target, root: string) {
+    if (Date.now() < this.backoff)
+      throw Error("GitHub rate limit reached. Try again later.");
+    try {
+      const remote = await this.host.inspect(target);
+      const sha = remote.baseHead;
+      if (
+        !/^[a-f0-9]{40}$/.test(sha) ||
+        remote.destination.base !== target.base ||
+        remote.destination.repository.toLowerCase() !==
+          target.repository.toLowerCase()
+      )
+        throw Error("Check the repository and named target.");
+      if (sha !== target.start) {
+        try {
+          await git(root, ["cat-file", "-e", sha + "^{commit}"]);
+        } catch {
+          if (!this.host.fetchHead)
+            throw Error(
+              "The target branch moved. Fetch the published commit and refresh.",
+            );
+          await this.host.fetchHead(
+            { ...target, branch: target.base, head: sha },
+            root,
+          );
+        }
+      }
+      return remote;
+    } catch (e) {
+      if (e instanceof RateLimited) this.backoff = Date.now() + 5 * 60_000;
+      throw e;
+    }
+  }
   async prepareFix(
     root: string,
     data: PullData,
@@ -87,6 +121,52 @@ export class Deliveries {
       await this.host.author(t.fix.key, t.base.sha, remote.baseHead),
     );
   }
+  // Recover confirmed writes before checking for another target advance.
+  // The destination, branch and PR must still identify this publication.
+  async reconcileFeature(t: Task, save: () => void) {
+    if (!t.combined?.feature) return;
+    const d = t.delivery;
+    if (!d) return;
+    await reconcile(t, save);
+    const head = d.commits.at(-1)?.sha;
+    if (!head || !d.destination || (!d.pendingDraft && !d.pendingPush)) return;
+    const remote = await this.host.inspect(await this.target(t, head));
+    if (
+      !same(remote.destination, d.destination) ||
+      (d.pull && !same(remote.existing, d.pull))
+    )
+      throw Error("The publication destination changed. Check the PR.");
+    if (d.pendingPush && remote.remoteHead === head && head === d.pendingPush) {
+      d.pushed = head;
+      delete d.pendingPush;
+      t.events.push("Verified remote branch at " + head.slice(0, 12));
+      save();
+      if (d.pull) await this.refreshPublished(t, remote);
+      save();
+    } else if (d.pendingPush && remote.remoteHead === d.pushed) {
+      delete d.pendingPush;
+      save();
+    }
+    if (
+      d.pendingDraft &&
+      remote.existing &&
+      remote.remoteHead === head &&
+      d.pushed === head
+    ) {
+      d.pull = remote.existing;
+      d.pendingDraft = false;
+      save();
+    }
+  }
+  private async refreshPublished(t: Task, remote: Remote) {
+    const d = t.delivery!;
+    d.ci = await this.track(t, remote);
+    if (!t.combined?.feature || !d.pull || !d.destination) return;
+    const current = await this.host
+      .lifecycle(d.destination, d.pull, d.branch ?? t.branch)
+      .catch(() => undefined);
+    if (current?.head === d.pushed) d.lifecycle = current;
+  }
   private async track(t: Task, verified?: Remote): Promise<CI> {
     const d = t.delivery!,
       head = d.pushed!;
@@ -124,6 +204,7 @@ export class Deliveries {
         );
       return {
         ...result,
+        review: summary.review,
         failed: summary.failed,
         running: summary.running,
         passed,
@@ -158,7 +239,12 @@ export class Deliveries {
       }),
       branch: d?.branch ?? t.branch,
       base: d?.branch ? d.destination!.base : t.base.name,
-      ...(t.fix ? { existingPull: d!.pull!.number, expected: d!.pushed } : {}),
+      ...(t.fix || (t.combined?.feature && d?.pull)
+        ? { existingPull: d!.pull!.number }
+        : {}),
+      ...(t.fix || (t.combined?.feature && d?.pushed)
+        ? { expected: d!.pushed }
+        : {}),
       start: t.base.sha,
       head,
     };
@@ -167,11 +253,7 @@ export class Deliveries {
     const target = await this.target(t, head);
     const remote = await this.host.inspect(target);
     const d = t.delivery!;
-    if (
-      t.combined?.coordinated &&
-      !remote.existing &&
-      remote.baseHead !== t.base.sha
-    )
+    if (t.combined?.feature && remote.baseHead !== t.base.sha)
       throw Error(
         "The target branch moved since integration testing. Review the new base before publishing this candidate.",
       );
@@ -258,15 +340,22 @@ export class Deliveries {
     const step = nextStep(a.tree, d);
     if (a.type === "prepareDelivery") {
       const preview: Preview = { token: randomUUID(), step, head };
-      if (step === "commit")
+      if (step === "commit") {
+        if (d.mergeParent) {
+          const { remote } = await this.inspect(t, head);
+          if (head !== d.pushed || d.mergeParent !== remote.baseHead)
+            throw Error("Merge parents changed. Review the update again.");
+          Object.assign(preview, remote);
+        }
         Object.assign(preview, await commitPreview(t, head));
-      else {
+      } else {
         const { target, remote } = await this.inspect(t, head);
         Object.assign(preview, remote);
         if (remote.remoteHead === head && step === "push") {
           d.pushed = head;
           d.destination = remote.destination;
-          if (t.fix) d.ci = await this.track(t, remote);
+          if (t.fix || (t.combined?.feature && d.pull))
+            d.ci = await this.track(t, remote);
           t.events.push("Verified remote branch at " + head.slice(0, 12));
           save();
         }
@@ -322,7 +411,20 @@ export class Deliveries {
     }
     if (step === "commit") {
       const current = await commitPreview(t, head);
-      if (current.author !== p.author || current.patch !== p.patch)
+      if (d.mergeParent) {
+        const { remote } = await this.inspect(t, head);
+        if (
+          head !== d.pushed ||
+          remote.baseHead !== d.mergeParent ||
+          !same(remote.destination, p.destination)
+        )
+          throw Error("Merge parents changed. Review the update again.");
+      }
+      if (
+        current.mergeParent !== p.mergeParent ||
+        current.author !== p.author ||
+        current.patch !== p.patch
+      )
         throw Error("The author or patch changed. Review again.");
       await commit(
         t,
@@ -345,6 +447,7 @@ export class Deliveries {
     if (step === "push") {
       await verifyLocal(t);
       d.destination = remote.destination;
+      if (t.combined?.feature) d.pendingPush = head;
       save();
       await this.host.push(target, t.folder);
       const after = await this.host.inspect(target);
@@ -355,10 +458,11 @@ export class Deliveries {
       )
         throw Error("Push not confirmed. Refresh to check the branch.");
       d.pushed = head;
-      if (t.fix) {
+      delete d.pendingPush;
+      if (t.fix || (t.combined?.feature && d.pull)) {
         d.ci = { head, checked: Date.now(), state: "waiting" };
         save();
-        d.ci = await this.track(t, after);
+        await this.refreshPublished(t, after);
       }
       t.events.push("Pushed " + head.slice(0, 12) + " to " + target.repository);
     } else if (step === "draft") {

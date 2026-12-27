@@ -218,6 +218,7 @@ Use a disposable locked project and a simulated agent. Start with a missing depe
 | 19 · Choose an agent per task | Choose Codex or Claude Code to implement a task. Optionally ask the other to review the diff, then send selected findings back to the original agent for revision. |
 | 20 · Get a fresh checkout ready to test | Approve one batch of missing public dependencies across all six supported package managers, then run checks on two independent tasks offline. |
 | 21 · Deliver a feature across repositories | Plan one outcome across saved projects, verify that the changes work together and track each repository’s PR through delivery. |
+| 22 · Update a feature when its target branches move | See which work is affected, resolve conflicts, rerun the necessary checks and continue delivery without losing earlier reviews. |
 
 **Remote control boundaries** — Keep the desktop responsible for execution and credentials. Require authenticated, revocable device pairing and encrypted transport. Reject stale approvals against changed revisions. Keep raw shell access and the Codex server off the network.
 
@@ -972,3 +973,50 @@ Use disposable Git repositories, simulated agents and simulated GitHub and Linea
 3. Revise the API while dependent work is queued. Confirm the affected work pauses, earlier evidence stays visible and an unrelated task remains ready. Reject an undeclared file transfer and verify that private content stays out of the public PR preview.
 4. Reverify the revised candidates and preview both draft PRs together. Interrupt delivery after the first PR opens. Recover its verified URL and open the second draft before either merges, without duplicating the first.
 5. Recommend merging the backward-compatible storefront first and explain why. After its merge is confirmed, show the API as next and the feature as partially delivered. Confirm both merges and verify that a missing release remains visible separately.
+
+## Milestone 22 · Update a feature when its target branches move
+
+**Confirmed direction.** When a target branch changes during a feature, help the developer understand what changed, resolve conflicts and retest the affected work. Keep the original reviews, test results and delivery history available throughout.
+
+**Automatic preview, approved updates.** On opening or refreshing an active feature, during normal Home refresh and at delivery preflight, compare targets using the existing account and project access. When a target advances, automatically prepare a read-only impact preview. Deduplicate repeated observations and respect provider backoff. Let the developer select which affected repositories to update. Show any remaining blockers. Previewing never runs project code, contacts an agent, moves branches or grants approval for later actions.
+
+**Keep the open PR.** After review and approval, merge the new target into the existing PR branch. Show both parents and the exact tested tree before creating the merge commit. Request a separate push approval to update the same PR. Preserve its number, discussion and review history. Refresh GitHub’s approval and CI status for the new head.
+
+### The first five minutes
+
+The orders API and storefront from Milestone 21 passed their shared check yesterday. Today a teammate changed how the API represents a missing delivery date. Home shows **Orders API · Target changed** with a direct link to **Review update**. Open the same view from the feature workspace or a blocked delivery preview.
+
+Start with the consequence for the feature. Show the old and current target commits, incoming changes that touch the feature, and the work that can continue. Make the full upstream diff available separately. The example below assumes the client consumes an API fixture during testing and its selected planning references are unchanged.
+
+| Work | Effect | Next action |
+| --- | --- | --- |
+| Orders API | Both sides edited the date formatter | Resolve one conflict and review the refreshed API diff |
+| Storefront | Its code and local check inputs are unchanged | Keep its local review and passing suite |
+| Shared check | Yesterday’s result covered the old API | Generate a fresh fixture and rerun the client contract test |
+| Unrelated feature | No changed inputs | Continue normally |
+
+Offer three comparisons in the same review surface. **Incoming** shows what landed on the target. **My changes** shows the refreshed patch against that target. **Since my review** highlights what changed in the developer’s contribution, including conflict decisions and changes already supplied upstream. Preserve the original context of every comment. Flag ambiguous locations for review.
+
+### Implementation sequence
+
+1. **Find affected work.** Start with one combined delivery branch per changed repository, including single-repository features using one combined PR. Compare the pinned commit with the current named target. Label local and GitHub observations separately, including when each was verified. Distinguish an advancing target from a changed PR head, a deleted branch, rewritten history and an unavailable host. Only an ordinary advance qualifies for the standard update flow.
+2. **Prepare a fresh revision.** Reuse the existing three-way comparison and conflict editor. Start from the last reviewed candidate, including edits made during combined review. In an isolated copy, apply its contribution to the new target. Keep unrelated incoming files intact and identify changes already present. Show the common base, incoming version and reviewed version together. Let the developer choose a side, edit directly or review a selected-file agent suggestion. Require explicit approval of the final resolution. Unsupported file types or permission changes get a visible blocker.
+3. **Retest affected work.** List the exact checks to rerun and explain each decision. Require fresh local checks for every changed candidate tree, even on a clean merge. Recheck setup when lockfiles, commands, toolchains or offline inputs change. Preserve independent results whose inputs still match. Rerun the full shared check when any participating candidate or setup changes. Milestone 21 retains fixture hashes, so regenerate fixtures in isolation. Show the tested revisions alongside the outcome.
+4. **Continue delivery.** For unpublished work, resume the normal delivery flow from the refreshed candidate. For an open PR, verify the current published head as the first parent and the new target tip as the second. Show any unpublished edits separately before including them. Recheck the target and branch head immediately before each write. Allow only a fast-forward push from the verified PR head. Preserve unrelated PRs, merge order, tracker links and confirmed merges. Never infer a merge from an empty patch.
+
+### Recovery and boundaries
+
+- Keep a target update separate from the original task plans. Record the feature version, project, old and proposed bases, reviewed source trees, candidate tree, observed PR head and resolution choices. Preserve the last reviewed version until the developer accepts its replacement. Cancelling leaves source checkouts, indexes and existing branches alone.
+- Recheck locally accepted prerequisites and explicitly shared files. If a selected schema changes, show the difference and hold affected queued work for review. Keep independent tasks runnable. Let active work finish against its recorded inputs and flag it for comparison before reuse. Never silently send updated files to an agent.
+- If a target advances again, expire the affected approval and show the additional changes. Keep resolution drafts for comparison. Restore an interrupted preview after restart without replaying commands or writes. Reconcile uncertain pushes against the host before any retry.
+- Keep the first release focused on feature delivery. Defer arbitrary branch management, history rewrites, fork updates, automatic PR merges and deployments. Existing separate-task PR workflows remain available.
+
+### Exit demo
+
+Use disposable Git repositories, a simulated agent and a simulated GitHub host on Linux, macOS and Windows.
+
+1. Advance the API target with two draft PRs open. Verify that Home shows one automatic preview and that dismissing it leaves the feature, indexes, branches and remote state unchanged. Repeat with unpublished work and a clean update.
+2. Create a conflict in the formatter. Ask for a suggestion, edit it, restart the desktop and approve the resolution. Verify that earlier review comments survive and that the outgoing diff excludes unrelated upstream changes.
+3. Pass the updated API suite, reuse the unchanged storefront suite and fail the shared check on a missing date. Fix the failure, review the changed contribution and rerun the affected checks. In a separate case, change a shared schema and verify that only dependent queued tasks pause.
+4. Confirm the merge commit has exactly the two reviewed parents and the tested tree. Interrupt the separately approved push after the host accepts it. On restart recover the same PR and new head, with one merge commit, one push and no replacement PR. Track fresh CI while preserving the storefront PR.
+5. Advance the target again during review, change the PR head independently and simulate lost access in separate runs. Confirm each blocks stale approval, explains the next action and preserves the last verified evidence.

@@ -270,3 +270,89 @@
 .ft .ft-repository small {
   overflow-wrap: anywhere;
 }
+
+.tu .cg-list button {
+  height: auto;
+  padding: 12px 10px;
+  text-align: left;
+  white-space: normal;
+}
+.tu button[aria-pressed="true"] {
+  background: #353145;
+  box-shadow: inset 3px 0 var(--lilac);
+}
+.tu-reason {
+  font-size: 13px;
+  margin: 10px;
+}
+.tu-commits,
+.tu-tabs {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  margin: 12px 0;
+}
+.tu-commits svg {
+  width: 16px;
+  color: var(--muted);
+}
+.tu-commits code:last-child {
+  color: var(--amber);
+}
+.tu-tabs,
+.tu-verify,
+.tu-conflict {
+  margin-top: 20px;
+  border-top: 1px solid var(--edge);
+  padding-top: 14px;
+}
+.tu .tu-file {
+  background: var(--rail);
+  margin: 10px 0;
+  border-radius: 6px;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.tu-file summary,
+.tu-file small {
+  padding: 9px 12px;
+}
+.tu-file summary span {
+  color: var(--muted);
+}
+.tu-file pre {
+  margin: 0;
+  max-height: 360px;
+  overflow: auto;
+  padding: 8px 0;
+}
+.tu-file pre span {
+  display: block;
+  padding: 0 12px;
+}
+.tu-file .add {
+  background: #85d5bc16;
+  color: #aff1d2;
+}
+.tu-file .del {
+  background: #e5758517;
+  color: #ffb5bf;
+}
+.tu-file .meta {
+  color: var(--lilac);
+}
+.tu-verify code {
+  display: block;
+  overflow-wrap: anywhere;
+  margin: 8px 0;
+}
+@media (max-width: 700px) {
+  .tu .cg-split {
+    grid-template-columns: 1fr;
+    grid-template-rows: minmax(100px, 25%) 1fr;
+  }
+  .tu .cg-sides {
+    grid-template-columns: 1fr;
+  }
+}

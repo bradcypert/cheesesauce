@@ -1283,6 +1283,10 @@ function App() {
           }}
           key={"home:" + JSON.stringify(owner)}
           {...ws.props}
+          refresh={() => {
+            features.refreshTargets();
+            void ws.props.refresh();
+          }}
           items={features.home(ws.items)}
           open={openItem}
           toggle={() => toggle(!panel)}
@@ -1395,6 +1399,7 @@ function App() {
           book={book}
           report={report}
           onReportOpened={() => setReport(false)}
+          reviewTarget={features.reviewTarget(task)}
           featureDelivery={features.destination(task)}
           key={reviewKey(task)}
           task={task}

@@ -117,6 +117,8 @@ export function ReferencePicker({
   );
 }
 export function Coordination({
+  targets,
+  outstanding,
   f,
   act,
   tasks,
@@ -133,6 +135,8 @@ export function Coordination({
   update: (features: Feature[]) => void;
   book: Memory;
   refresh: () => Promise<void>;
+  targets?: React.ReactNode;
+  outstanding: boolean;
 } & Props) {
   const rows = candidates(f, tasks),
     steps = progress(f, tasks);
@@ -189,7 +193,7 @@ export function Coordination({
       !!t.delivery?.commits.length &&
       !rows.some((r) => r.task === t),
   );
-  const target = steps.find((r) => r.task?.id === repair)?.task;
+  const target = tasks.find((t) => t.id === repair);
   return (
     <Modal title="Integration & delivery" close={busy ? undefined : close}>
       <div className="ft">
@@ -200,6 +204,7 @@ export function Coordination({
         <section className="i-scroll i-pad ft-projects">
           <div className="i-line">
             <h3>Proposed merge order</h3>
+            {targets}
             <div className="spacer" />
             {rows.some((r) => r.task?.delivery?.pull) && (
               <button
@@ -237,7 +242,7 @@ export function Coordination({
                   </strong>
                   <small>
                     {binding.setup.remote ?? "Local"} → {p.base.name} ·{" "}
-                    {p.base.sha.slice(0, 9)}
+                    {(t?.base ?? p.base).sha.slice(0, 9)}
                   </small>
                   <div className="spacer" />
                   {t ? (
@@ -270,6 +275,7 @@ export function Coordination({
                       : "No local checks"}
                     {t.changed ? " · Checks outdated" : ""}
                     {d?.ci ? " · CI " + d.ci.state : ""}
+                    {d?.ci?.review ? " · " + d.ci.review : ""}
                     {d?.ci?.unanswered
                       ? " · " + d.ci.unanswered + " unanswered"
                       : ""}
@@ -304,7 +310,19 @@ export function Coordination({
               </div>
             );
           })}
-          <h3>{passed ? "Verified together" : "Shared integration check"}</h3>
+          <h3>
+            {passed
+              ? outstanding
+                ? "Verified on previous targets"
+                : "Verified together"
+              : "Shared integration check"}
+          </h3>
+          {outstanding && (
+            <p>
+              Review target updates before delivery. The shared check uses the
+              current local candidates.
+            </p>
+          )}
           {passed && JSON.stringify(plan) !== JSON.stringify(last?.plan) && (
             <small>
               Showing the last approved result. Run the edited check to replace
@@ -352,6 +370,13 @@ export function Coordination({
                   }}
                 >
                   <option value="">Choose the task responsible…</option>
+                  {rows
+                    .filter((r) => r.task && !r.merged)
+                    .map(({ task: t, project }) => (
+                      <option key={t!.id} value={t!.id}>
+                        {project.name} · Combined review
+                      </option>
+                    ))}
                   {steps.map((r) => (
                     <option key={r.s.key} value={r.task!.id}>
                       {r.task!.project?.name} · {r.s.title}

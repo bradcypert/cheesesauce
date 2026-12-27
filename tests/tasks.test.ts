@@ -3036,10 +3036,14 @@ test("multi-repository feature pins checkouts, passes approved context, catches 
     drafts = new Map<string, Pull>();
   let writes = 0,
     moved = false;
+  let apiTarget: string | undefined;
   const host: CodeHost = {
     async inspect(t) {
       return {
-        baseHead: moved ? "d".repeat(40) : t.start,
+        baseHead: moved
+          ? "d".repeat(40)
+          : ((t.repository === "example/Orders" ? apiTarget : undefined) ??
+            t.start),
         remoteHead: pushed.get(t.repository),
         existing: drafts.get(t.repository),
         destination: {
@@ -3412,27 +3416,78 @@ test("multi-repository feature pins checkouts, passes approved context, catches 
   await publish(restart, restored[0].task!);
   assert.equal(writes, 4);
   assert.equal(drafts.size, 2);
+  // Move just the API in the restored session. Its new candidate keeps both
+  // PRs and requires another isolated fixture run, without rerunning the client.
+  const oldClient = structuredClone(restored[0].task!);
+  const apiTask = restored[1].task!;
+  const before = restart.features.get(request.feature);
+  const dir = path.join(path.dirname(root), "published-api");
+  git(root, "worktree", "add", "--detach", dir, api.base.sha);
+  writeFileSync(path.join(dir, "policy.txt"), "new policy\n");
+  git(dir, "add", "policy.txt");
+  git(dir, "commit", "-m", "New policy");
+  apiTarget = git(dir, "rev-parse", "HEAD");
+  const update = { feature: request.feature, id: apiTask.id, resolutions: [] };
+  const impact = (
+    await restart.handle({ type: "observeTargets", feature: request.feature })
+  ).impacts!;
+  assert.equal(impact[0].target, web.base.sha);
+  assert.equal(impact[1].target, apiTarget);
+  const comparison = (
+    await restart.handle({ type: "compareTarget", ...update })
+  ).comparison!;
+  await restart.handle({
+    type: "applyTarget",
+    ...update,
+    stamp: comparison.stamp,
+  });
+  for (let i = 0; i < 3000 && restart.busy; i++) await wait(20);
+  assert.equal(
+    apiTask.checks[0]?.status,
+    "passed",
+    apiTask.error ?? apiTask.run?.reason,
+  );
+  assert.deepEqual(restored[0].task, oldClient);
+  assert.equal(verified(before, restart.list()), false);
+  assert.equal(apiTask.delivery?.pull?.number, 1);
+  assert.equal(restored[0].task!.delivery?.pull?.number, 2);
+  await assert.rejects(
+    restart.features.verify(apiTask, true),
+    /shared integration/,
+  );
+  const inputs = integrationInputs(before, restart.list())!;
+  const shared = await restart.handle({
+    type: "integration",
+    feature: before.id,
+    version: before.version,
+    inputs,
+    plan: integration,
+  });
+  assert.equal(shared.features![0].history![0].revisions[1].sha, apiTarget);
+  assert.ok(verified(shared.features![0], restart.list()));
+  assert.equal(writes, 4);
+  apiTarget = undefined;
   fixed.delivery = restored[0].task!.delivery;
-  assert.match(overview(feature(), tasks.list()), /0 of 2 merged · Storefront/);
+  assert.match(overview(before, tasks.list()), /0 of 2 merged · Storefront/);
   fixed.delivery!.lifecycle!.stage = "merged";
-  assert.match(overview(feature(), tasks.list()), /1 of 2 merged · Orders/);
+  assert.match(overview(before, tasks.list()), /1 of 2 merged · Orders/);
   assert.deepEqual(
-    evidence(feature(), tasks.list()).map((x) => x.merged),
+    evidence(before, tasks.list()).map((x) => x.merged),
     [false, true],
   );
   assert.ok(
-    evidence(feature(), tasks.list()).every((x) => !x.url),
+    evidence(before, tasks.list()).every((x) => !x.url),
     "Private URLs stay out of tracker proposals",
   );
   producer.delivery!.lifecycle!.stage = "merged";
-  assert.match(overview(feature(), tasks.list()), /0 of 2 released/);
+  assert.match(overview(before, tasks.list()), /0 of 2 released/);
   producer.delivery!.lifecycle!.head = "f".repeat(40);
-  assert.equal(candidates(feature(), tasks.list())[1].merged, false);
+  assert.equal(candidates(before, tasks.list())[1].merged, false);
   writeFileSync(path.join(writer.folder, "schema.json"), '{"date":"required"}');
   await assert.rejects(tasks.features.verify(fixed, true), /changed on disk/);
   await tasks.handle({ type: "refresh", id: writer.id });
-  assert.equal(verified(feature(), tasks.list()), false);
-  assert.equal(progress(feature(), tasks.list())[1].stale, true);
+  assert.equal(verified(before, tasks.list()), false);
+  assert.equal(progress(before, tasks.list())[1].stale, true);
   assert.equal(git(client, "status", "--short"), "");
   assert.equal(
     readFileSync(path.join(root, "main.js"), "utf8"),
@@ -3524,4 +3579,498 @@ test("a cross-repository dependency holds queued work on drift without mixing Gi
   assert.equal(rows.find((r) => r.task === cli)?.stale, true);
   assert.equal(rows.find((r) => r.task === independent)?.stale, false);
   assert.equal(rows.find((r) => r.task === writer)?.ok, true);
+});
+
+async function updateFixture(
+  t: import("node:test").TestContext,
+  host?: CodeHost,
+) {
+  const f = await featureFixture(
+    t,
+    {
+      ...exportPlan,
+      steps: exportPlan.steps.slice(0, 2),
+      checks: ["node --version"],
+    },
+    [],
+    host,
+  );
+  const { tasks, git, root, prepare, implement, request } = f;
+  git(root, "config", "user.name", "Test");
+  git(root, "config", "user.email", "test@example.invalid");
+  if (host)
+    git(
+      root,
+      "remote",
+      "add",
+      "origin",
+      "https://github.com/example/orders.git",
+    );
+  const writer = await implement(await prepare("writer"), "main.js", {
+    path: "main.js",
+    find: "= 1",
+    replace: "= 2",
+  });
+  const client = await implement(
+    await prepare("desktop", writer),
+    "client.js",
+    { path: "client.js", create: "module.exports = 4;\n" },
+  );
+  const selection = { feature: request.feature, ...groupOf(writer, client) };
+  const { group } = await tasks.handle({ type: "previewGroup", ...selection });
+  const { id } = await tasks.handle({
+    type: "createGroup",
+    ...selection,
+    stamp: group!.stamp,
+    title: "Pair",
+    checks: ["node --version"],
+    offline: false,
+  });
+  await f.settle();
+  const task = tasks.list().find((x) => x.id === id)!;
+  assert.equal(
+    task.checks[0].status,
+    "passed",
+    task.error ?? task.checks[0].output,
+  );
+  const advance = (files: Record<string, string>, publish = true) => {
+    const other = path.join(path.dirname(root), randomUUID());
+    git(root, "worktree", "add", "--detach", other, "main");
+    for (const [name, text] of Object.entries(files))
+      writeFileSync(path.join(other, name), text);
+    git(other, "add", ".");
+    git(other, "commit", "-m", "New target");
+    const sha = git(other, "rev-parse", "HEAD");
+    if (publish) git(root, "update-ref", "refs/heads/main", sha);
+    return sha;
+  };
+  const update = { id: task.id, feature: request.feature, resolutions: [] };
+  return { ...f, task, advance, update };
+}
+
+test("target previews are read only, preserve combined edits and comments, expire stale resolutions and retest only after approval", async (t) => {
+  const {
+    tasks,
+    task,
+    advance,
+    update,
+    root,
+    git,
+    prompts,
+    responses,
+    settle,
+    service,
+  } = await updateFixture(t);
+  const old = task.folder;
+  writeFileSync(path.join(old, "extra.txt"), "only in combined review\n");
+  await tasks.handle({ type: "refresh", id: task.id });
+  await tasks.handle({
+    type: "comment",
+    ...at(task),
+    point: { file: 0, row: 1 },
+    text: "Keep this comment",
+  });
+  const before = structuredClone(task);
+  const tip = advance({
+    "main.js": "module.exports = 3;\n",
+    "unrelated.txt": "upstream\n",
+    "client.js": "module.exports = 4;\n",
+  });
+  const refs = git(root, "show-ref"),
+    index = git(root, "write-tree"),
+    count = prompts.length;
+  const observe = { type: "observeTargets" as const, feature: update.feature };
+  const r = (await tasks.handle(observe)).impacts![0];
+  assert.equal(r.target, tip, r.problem);
+  assert.equal(r.conflicts, 1);
+  assert.deepEqual(r.supplied, ["client.js"]);
+  assert.deepEqual((await tasks.handle(observe)).impacts, [r]);
+  const compare = { type: "compareTarget" as const, ...update };
+  const c = (await tasks.handle(compare)).comparison!;
+  const key = c.files[0].conflict!.key;
+  assert.equal(git(root, "show-ref"), refs);
+  assert.equal(git(root, "write-tree"), index);
+  assert.equal(prompts.length, count);
+  assert.deepEqual(task, before);
+  const cancelled = tasks.handle({
+    ...update,
+    type: "resolveTarget",
+    key,
+    stamp: c.stamp,
+    instruction: "Cancel before sending",
+  });
+  await tasks.handle({ type: "cancelResolution", stamp: c.stamp });
+  await assert.rejects(cancelled, /abort/i);
+  assert.equal(prompts.length, count);
+  responses.push({
+    result: "module.exports = 5;\n",
+    explanation: "Both values",
+  });
+  const suggestion = await tasks.handle({
+    ...update,
+    type: "resolveTarget",
+    key,
+    stamp: c.stamp,
+    instruction: "Sum them",
+  });
+  assert.equal(suggestion.suggestion?.result, "module.exports = 5;\n");
+  assert.doesNotMatch(prompts.at(-1)!, /unrelated|only in combined/);
+  assert.deepEqual(task, before);
+  const resolutions = [{ key, result: "module.exports = 6;\n" }];
+  const resolved = (await tasks.handle({ ...compare, resolutions }))
+    .comparison!;
+  assert.match(resolved.patch!, /only in combined/);
+  assert.doesNotMatch(resolved.patch!, /unrelated|client.js/);
+  assert.match(resolved.incoming, /unrelated/);
+  assert.doesNotMatch(resolved.delta!, /unrelated/);
+  const newer = advance({ "another.txt": "further change\n" });
+  await assert.rejects(
+    tasks.handle({
+      type: "applyTarget",
+      ...update,
+      resolutions,
+      stamp: resolved.stamp,
+    }),
+    /expired|changed/,
+  );
+  assert.deepEqual(task, before);
+  const again = (await tasks.handle(compare)).comparison!;
+  const decisions = [{ ...resolutions[0], key: again.files[0].conflict!.key }];
+  const latest = (await tasks.handle({ ...compare, resolutions: decisions }))
+    .comparison!;
+  await tasks.handle({
+    type: "applyTarget",
+    ...update,
+    resolutions: decisions,
+    stamp: latest.stamp,
+  });
+  await settle();
+  assert.equal(task.base.sha, newer);
+  assert.equal(task.revision!.tree, latest.tree);
+  assert.equal(
+    task.review?.history.at(-1)?.revision.tree,
+    before.revision!.tree,
+  );
+  assert.equal(task.review?.threads[0].text, "Keep this comment");
+  assert.equal(task.review?.accepted, undefined);
+  assert.equal(task.checks[0].status, "passed", task.error ?? task.run?.reason);
+  assert.equal(task.changed, false);
+  assert.equal(task.combined?.updates?.length, 1);
+  assert.equal(
+    readFileSync(path.join(old, "extra.txt"), "utf8"),
+    "only in combined review\n",
+  );
+  assert.equal(
+    readFileSync(path.join(root, "main.js"), "utf8"),
+    "Keep my edits",
+  );
+  assert.equal(git(root, "write-tree"), index);
+  const restart = service();
+  assert.equal((await restart.handle(observe)).impacts![0].base.sha, newer);
+  await restart.handle({ type: "accept", ...at(task) });
+  git(root, "update-ref", "refs/heads/main", before.base.sha);
+  assert.match(
+    (await restart.handle({ ...observe, force: true })).impacts![0].problem!,
+    /rewritten/,
+  );
+});
+
+test("an approved update merges the verified target into the same PR and reconciles an interrupted push once", async (t) => {
+  let target = "",
+    head: string | undefined,
+    pr: Pull | undefined,
+    offline = false,
+    pushes = 0,
+    drafts = 0;
+  const host: CodeHost = {
+    async inspect(x) {
+      if (offline) throw Error("Host unavailable");
+      return {
+        baseHead: target || x.start,
+        remoteHead: head,
+        existing: pr,
+        destination: {
+          host: "GitHub",
+          repository: x.repository,
+          repositoryId: "9",
+          base: x.base,
+          account: "test",
+          visibility: "private",
+        },
+      };
+    },
+    async push(x) {
+      assert.equal(x.expected, head);
+      if (pr) assert.equal(x.existingPull, pr.number);
+      head = x.head;
+      if (++pushes === 2) throw Error("Connection interrupted");
+    },
+    async draft() {
+      drafts++;
+      return (pr = {
+        number: 33,
+        url: "https://github.com/example/orders/pull/33",
+      });
+    },
+    async feedback(x) {
+      return {
+        head: x.head,
+        passed: 0,
+        running: 1,
+        items: [],
+        fetched: Date.now(),
+      };
+    },
+    async lifecycle() {
+      return { head: head!, checked: Date.now(), stage: "draft" };
+    },
+    async open() {
+      assert.fail();
+    },
+    async openRelease() {
+      assert.fail();
+    },
+  };
+  const { task, tasks, advance, git, update, service, settle } =
+    await updateFixture(t, host);
+  async function approval() {
+    const preview = (
+      await tasks.handle({ type: "prepareDelivery", ...at(task) })
+    ).preview!;
+    const confirm = () =>
+      tasks.handle({
+        type: "confirmDelivery",
+        ...at(task),
+        token: preview.token,
+        title: "The feature",
+        body: "",
+        selection: [],
+      });
+    return { preview, confirm };
+  }
+  await tasks.handle({ type: "accept", ...at(task) });
+  for (const step of ["commit", "push", "draft"]) {
+    const { preview, confirm } = await approval();
+    assert.equal(preview.step, step);
+    await confirm();
+  }
+  const published = head!,
+    branch = task.branch;
+  target = advance({ "news.md": "change\n" }, false);
+  await assert.rejects(approval(), /target branch moved/);
+  const compare = { type: "compareTarget" as const, ...update };
+  const c = (await tasks.handle(compare)).comparison!;
+  assert.equal(c.impact.remote, target);
+  assert.notEqual(c.impact.local, target);
+  head = "e".repeat(40);
+  await assert.rejects(
+    tasks.handle({ type: "applyTarget", ...update, stamp: c.stamp }),
+    /PR head/,
+  );
+  head = published;
+  await tasks.handle({ type: "applyTarget", ...update, stamp: c.stamp });
+  await settle();
+  assert.equal(task.delivery?.branch, branch);
+  assert.equal(task.review?.accepted, undefined);
+  await tasks.handle({ type: "accept", ...at(task) });
+  const merge = await approval();
+  assert.equal(merge.preview.mergeParent, target);
+  assert.equal(merge.preview.head, published);
+  offline = true;
+  await assert.rejects(merge.confirm(), /unavailable/);
+  assert.equal(git(task.folder, "rev-parse", "HEAD"), published);
+  offline = false;
+  await (await approval()).confirm();
+  const sha = git(task.folder, "rev-parse", "HEAD");
+  assert.equal(
+    git(task.folder, "show", "-s", "--format=%P", sha),
+    published + " " + target,
+  );
+  assert.equal(git(task.folder, "rev-parse", "HEAD^{tree}"), c.tree);
+  assert.equal(pushes, 1);
+  await assert.rejects((await approval()).confirm(), /interrupted/);
+  const restart = service();
+  const recovered = await restart.handle({
+    type: "prepareDelivery",
+    ...at(task),
+  });
+  assert.equal(recovered.preview?.step, "feedback");
+  const d = restart.list().find((x) => x.id === task.id)!.delivery!;
+  assert.equal(d.pushed, sha);
+  assert.equal(d.pull?.number, 33);
+  assert.equal(d.commits.length, 2);
+  assert.equal(d.ci?.head, sha);
+  assert.equal(pushes, 2);
+  assert.equal(drafts, 1);
+});
+
+test("a moved target holds only queued consumers of a changed reference and requires an explicit decision", async (t) => {
+  const f = await featureFixture(t);
+  const { git, feature, request, tasks, implement, prepare, saved } = f;
+  const api = feature().root,
+    client = path.join(path.dirname(api), "consumer");
+  git(api, "clone", "--local", api, client);
+  const projects = await Promise.all(
+    [api, client].map(async (root, i) => {
+      const id = randomUUID(),
+        name = i ? "Client" : "API";
+      saved.push({
+        id,
+        name,
+        root,
+        identity: await repositoryIdentity(root),
+        origin: await originStamp(root),
+        branch: "main",
+        version: 1,
+        targets: [],
+        links: [],
+        trials: [],
+        updated: 0,
+      });
+      return { id, name, version: 1, base: feature().base, reason: "" };
+    }),
+  );
+  await tasks.handle({
+    type: "editFeature",
+    ...request,
+    plan: {
+      ...exportPlan,
+      projects,
+      steps: exportPlan.steps.slice(0, 3).map((s, i) => ({
+        ...s,
+        project: projects[i ? 1 : 0].id,
+        needs: i === 2 ? [] : s.needs,
+      })),
+    },
+  });
+  request.version++;
+  const writer = await implement(await prepare("writer"), "schema.js", {
+    path: "schema.js",
+    create: "module.exports = 3;\n",
+  });
+  const ref = {
+    ...input(writer),
+    path: "schema.js",
+    text: "module.exports = 3;\n",
+  };
+  const result = await tasks.handle({
+    type: "prepareStep",
+    ...request,
+    key: "desktop",
+    inputs: [input(writer)],
+    resolutions: [],
+    references: [ref],
+  });
+  const consumer = tasks.list().find((x) => x.id === result.id)!;
+  const independent = await prepare("cli");
+  const plan = { body: "Client", checks: [], files: ["client.js"] };
+  f.responses.push({ message: "Draft", plan });
+  await tasks.handle({
+    type: "discuss",
+    id: consumer.id,
+    version: 0,
+    plan: consumer.plan,
+    instruction: "Draft",
+  });
+  await f.settle();
+  await tasks.handle({ type: "limit", limit: 1 });
+  independent.phase = "implementing";
+  await tasks.handle({ type: "approve", id: consumer.id, version: 1, plan });
+  assert.equal(consumer.phase, "queued");
+  writeFileSync(path.join(api, "schema.js"), "module.exports = 4;\n");
+  git(api, "add", "schema.js");
+  git(
+    api,
+    "-c",
+    "user.name=Test",
+    "-c",
+    "user.email=test@example.invalid",
+    "commit",
+    "-m",
+    "Schema changed",
+  );
+  independent.phase = "draft";
+  await tasks.handle({ type: "limit", limit: 2 });
+  await f.settle();
+  assert.equal(consumer.queue?.hold, "stale");
+  assert.match(consumer.queue!.reason!, /changed prerequisite/);
+  assert.equal(existsSync(consumer.folder), false);
+  const change = (
+    await tasks.handle({ type: "observeTargets", feature: request.feature })
+  ).impacts![0].references[0];
+  assert.equal(change.next, "module.exports = 4;\n");
+  assert.equal(change.task, consumer.id);
+  await tasks.features.verify(independent);
+  await tasks.handle({
+    type: "queue",
+    id: consumer.id,
+    operation: "remove",
+    entry: consumer.queue!.id,
+  });
+  await tasks.handle({
+    type: "retainReference",
+    feature: request.feature,
+    id: consumer.id,
+    stamp: change.stamp,
+  });
+  assert.deepEqual(consumer.feature?.references, [ref]);
+  assert.equal(
+    (await tasks.handle({ type: "observeTargets", feature: request.feature }))
+      .impacts![0].references[0].retained,
+    true,
+  );
+});
+
+test("target discovery distinguishes an empty contribution, missing target, and incompatible permissions without changing review state", async (t) => {
+  const { tasks, task, advance, update, git, root, prompts } =
+    await updateFixture(t);
+  const before = structuredClone(task),
+    count = prompts.length;
+  const request = {
+    type: "observeTargets" as const,
+    feature: update.feature,
+    force: true,
+  };
+  advance({
+    "main.js": "module.exports = 2;\n",
+    "client.js": "module.exports = 4;\n",
+  });
+  const empty = (await tasks.handle(request)).impacts![0];
+  assert.match(empty.problem!, /already on the target/);
+  assert.equal(empty.supplied?.length, 2);
+  assert.ok(
+    (
+      await tasks.handle({
+        type: "incomingTarget",
+        feature: update.feature,
+        target: empty.target!,
+      })
+    ).diff?.includes("client.js"),
+  );
+  await assert.rejects(
+    tasks.handle({ ...update, type: "compareTarget" }),
+    /No contribution/,
+  );
+  git(root, "update-index", "--chmod=+x", "main.js");
+  const changed = git(
+    root,
+    "commit-tree",
+    git(root, "write-tree"),
+    "-p",
+    task.base.sha,
+    "-m",
+    "mode change",
+  );
+  git(root, "update-ref", "refs/heads/main", changed);
+  assert.match(
+    (await tasks.handle(request)).impacts![0].problem!,
+    /permissions/,
+  );
+  git(root, "branch", "-m", "other");
+  assert.match(
+    (await tasks.handle(request)).impacts![0].problem!,
+    /deleted or renamed/,
+  );
+  assert.deepEqual(task, before);
+  assert.equal(prompts.length, count);
 });

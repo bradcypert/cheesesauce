@@ -50,6 +50,7 @@ export type CI = {
   checked: number;
   state: "waiting" | "running" | "failed" | "passed" | "unknown" | "moved";
   failed?: string[];
+  review?: string;
   running?: number;
   passed?: number;
   unanswered?: number;
@@ -63,6 +64,8 @@ export type Delivery = {
   pushed?: string;
   pull?: Pull;
   pendingCommit?: Commit;
+  pendingPush?: string;
+  mergeParent?: string;
   pendingDraft?: boolean;
   selected?: Signal[];
   replies?: { item: Signal; text: string; revision: number }[];
@@ -73,6 +76,7 @@ export type Preview = {
   step: Step;
   head: string;
   author?: string;
+  mergeParent?: string;
   patch?: string;
   destination?: Destination;
   baseHead?: string;
@@ -96,7 +100,7 @@ export type DeliveryAction = { id: string; tree: string; serial: number } & (
 );
 export function nextStep(tree: string, d?: Delivery): Step {
   const last = d?.commits.at(-1);
-  if (!last || last.tree !== tree) return "commit";
+  if (d?.mergeParent || !last || last.tree !== tree) return "commit";
   if (last.sha !== d?.pushed) return "push";
   return d.pull ? "feedback" : "draft";
 }

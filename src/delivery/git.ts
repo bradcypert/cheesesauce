@@ -21,7 +21,9 @@ export async function verifyLocal(t: Task) {
     throw Error("Files changed. Refresh the diff and accept the new revision.");
   if (
     branch.trim() !== "refs/heads/" + t.branch ||
-    t.branch !== "cheesesauce/" + t.id.slice(0, 12)
+    t.branch !==
+      "cheesesauce/" +
+        (t.combined?.updates?.at(-1)?.workspace ?? t.id).slice(0, 12)
   )
     throw Error("The task branch changed. Check the worktree.");
   const head = current.trim(),
@@ -76,7 +78,8 @@ export async function commitPreview(t: Task, head: string) {
     git(t.folder, ["rev-parse", head + "^{tree}"]),
     git(t.folder, ["var", "GIT_AUTHOR_IDENT"]),
   ]);
-  if (!patch) throw Error("No new changes to commit.");
+  if (!patch && !t.delivery?.mergeParent)
+    throw Error("No new changes to commit.");
   if (![base.trim(), tree].includes(index.trim()))
     throw Error(
       "The task has separately staged changes. Preserve or unstage them before committing.",
@@ -97,7 +100,11 @@ export async function commitPreview(t: Task, head: string) {
       .filter((l) => l.startsWith("+"))
       .join("\n"),
   );
-  return { patch, author: ident.trim().replace(/ \d+ [+-]\d+$/, "") };
+  return {
+    patch,
+    mergeParent: t.delivery?.mergeParent,
+    author: ident.trim().replace(/ \d+ [+-]\d+$/, ""),
+  };
 }
 export async function commit(
   t: Task,
@@ -108,7 +115,15 @@ export async function commit(
   const d = t.delivery!,
     tree = t.revision!.tree;
   const sha = (
-    await git(t.folder, ["commit-tree", tree, "-p", head, "-m", message])
+    await git(t.folder, [
+      "commit-tree",
+      tree,
+      "-p",
+      head,
+      ...(d.mergeParent ? ["-p", d.mergeParent] : []),
+      "-m",
+      message,
+    ])
   ).trim();
   d.pendingCommit = { sha, tree, message };
   save();
@@ -128,6 +143,7 @@ async function finishCommit(t: Task, item: Commit, save: () => void) {
       "Commit recorded, but the task index changed. Inspect the staged changes before continuing.",
     );
   d.commits.push(item);
+  delete d.mergeParent;
   d.pendingCommit = undefined;
   t.events.push("Committed " + item.sha.slice(0, 12) + " on " + t.branch);
   save();

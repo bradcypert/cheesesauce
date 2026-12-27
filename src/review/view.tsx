@@ -51,6 +51,7 @@ type Props = {
   act: Act;
   toggle: () => void;
   featureDelivery?: () => void;
+  reviewTarget?: () => void;
   fromHome?: boolean;
   fromActivity?: boolean;
   back: () => void;
@@ -87,6 +88,7 @@ function ReviewDisclosure({ input }: { input: string }) {
 }
 
 export function Review({
+  reviewTarget,
   featureDelivery,
   book,
   report,
@@ -796,7 +798,12 @@ export function Review({
         )}
       </div>
       {modal === "delivery" ? (
-        <DeliveryPanel task={t} act={act} close={() => show(undefined)} />
+        <DeliveryPanel
+          reviewTarget={reviewTarget}
+          task={t}
+          act={act}
+          close={() => show(undefined)}
+        />
       ) : (
         modal && (
           <Modal

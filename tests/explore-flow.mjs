@@ -110,6 +110,21 @@ export async function testExplore(app, win, requests) {
     scale: "css",
   });
   await delivery.getByRole("button", { name: "Close panel" }).click();
+  await writeFile(path.join(cli, "format.txt"), "Optional delivery date\n");
+  git("-C", cli, "add", "format.txt");
+  git("-C", cli, "commit", "-m", "New CLI format");
+  const agentRequests = requests.length;
+  await button("Targets").click();
+  await button("Check targets").click();
+  const updates = win.getByRole("dialog", { name: "Review target updates" });
+  await updates
+    .getByRole("button", { name: /Report CLI Target changed/ })
+    .click();
+  await updates.getByText(/1 incoming file/).waitFor();
+  await updates.getByText(/Optional delivery date/).waitFor();
+  await win.screenshot({ path: "release/feature-updates.png", scale: "css" });
+  await button("Back to feature").click();
+  assert.equal(requests.length, agentRequests);
   await win.screenshot({ path: "release/feature-projects.png", scale: "css" });
   await button("Close panel").click();
   await app.evaluate(({ dialog }, dir) => {

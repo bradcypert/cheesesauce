@@ -240,3 +240,34 @@ test("GitHub verifies the exact authored PR and its source without treating the 
   current.head.sha = base;
   await assert.rejects(host.inspect(source), /updating/);
 });
+
+test("target-only GitHub observations skip PR discovery, explain missing branches and respect rate limits", async () => {
+  const { NotFound, RateLimited } = await import("../src/issues/tracker");
+  const { Deliveries } = await import("../src/delivery/service");
+  let reads = 0;
+  const sha = "a".repeat(40);
+  const host = new GitHubHost(
+    async () => assert.fail(),
+    async (path, method) => {
+      assert.ok(!method || method === "GET");
+      if (path === "user") return { id: 1, login: "dev" };
+      if (path === "repos/org/repo")
+        return { id: 42, full_name: "org/repo", visibility: "private" };
+      assert.equal(path, "repos/org/repo/branches/release%2Fnext");
+      if (++reads === 1) return { commit: { sha } };
+      if (reads === 2) throw new NotFound();
+      throw new RateLimited("rate limit");
+    },
+  );
+  const service = new Deliveries(host);
+  const observe = () =>
+    service.observe(
+      { ...target, start: sha, head: sha, base: "release/next", branch: "" },
+      "unused",
+    );
+  assert.equal((await observe()).baseHead, sha);
+  await assert.rejects(observe(), /missing on GitHub/);
+  await assert.rejects(observe(), /rate limit/);
+  await assert.rejects(observe(), /rate limit/);
+  assert.equal(reads, 3);
+});

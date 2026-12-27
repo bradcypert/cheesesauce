@@ -70,6 +70,7 @@ function FileSide({
 }
 
 export function Resolve({
+  target,
   manual = false,
   conflict: c,
   selection,
@@ -79,6 +80,7 @@ export function Resolve({
   busy,
   act,
 }: {
+  target?: string;
   manual?: boolean;
   conflict: Conflict;
   selection: Selection;
@@ -94,6 +96,7 @@ export function Resolve({
     [asking, ask] = useState(false),
     [suggestion, suggest] = useState<Suggestion>();
   const pending = useRef(false);
+  const [earlier, showEarlier] = useState<string | null>();
   function cancel() {
     if (pending.current) {
       pending.current = false;
@@ -109,6 +112,18 @@ export function Resolve({
   };
   useEffect(() => {
     let live = true;
+    if (target && c.draftIndex) {
+      void window.desktop.tasks
+        .act({ ...draft, key: c.draftIndex })
+        .then(async (result) => {
+          const key = result.draft;
+          if (!live || !key || key === c.key || !/^[a-f0-9]{64}$/.test(key))
+            return;
+          const previous = await window.desktop.tasks.act({ ...draft, key });
+          if (live) showEarlier(previous.draft);
+        })
+        .catch(() => {});
+    }
     window.desktop.tasks
       .act(draft)
       .then((r) => {
@@ -129,6 +144,10 @@ export function Resolve({
   }, [c.key]);
   function change(next: string | null) {
     edit(next);
+    if (target && c.draftIndex)
+      void window.desktop.tasks
+        .act({ ...draft, key: c.draftIndex, value: c.key })
+        .catch((e) => warn(message(e)));
     void window.desktop.tasks
       .act({ ...draft, value: next })
       .then((r) => {
@@ -142,13 +161,25 @@ export function Resolve({
     warn("");
     suggest(undefined);
     try {
-      const r = await act({
-        type: "resolveGroup",
-        ...selection,
-        key: c.key,
-        stamp,
-        instruction,
-      });
+      const r = await act(
+        target
+          ? {
+              type: "resolveTarget",
+              feature: target,
+              id: rows[0].id,
+              resolutions: selection.resolutions,
+              stamp,
+              key: c.key,
+              instruction,
+            }
+          : {
+              type: "resolveGroup",
+              ...selection,
+              key: c.key,
+              stamp,
+              instruction,
+            },
+      );
       if (pending.current) suggest(r.suggestion);
     } catch (e) {
       if (pending.current) warn(message(e));
@@ -159,11 +190,17 @@ export function Resolve({
   }
   const sides = [
     {
-      label: c.prior.map((i) => title(rows[i])).join(" + "),
+      label: target
+        ? "Incoming target"
+        : c.prior.map((i) => title(rows[i])).join(" + "),
       text: c.left,
-      which: "current",
+      which: target ? "target" : "current",
     },
-    { label: title(rows[c.incoming]), text: c.right, which: "incoming" },
+    {
+      label: target ? "My reviewed changes" : title(rows[c.incoming]),
+      text: c.right,
+      which: target ? "reviewed" : "incoming",
+    },
   ];
   return (
     <>
@@ -187,8 +224,8 @@ export function Resolve({
       </div>
       {c.preferred && (
         <small>
-          Both choices preserve clean edits from the other task. The draft
-          starts with the current side for conflicts.
+          Both choices preserve clean edits from the other side. The draft
+          starts with the left side for conflicts.
         </small>
       )}
       {!manual && (
@@ -239,6 +276,18 @@ export function Resolve({
         </div>
       )}
       {error && <Note clear={() => warn("")}>{error}</Note>}
+      {earlier !== undefined && (
+        <details className="cg-base">
+          <summary>Earlier draft · Target changed</summary>
+          <pre>{body(earlier)}</pre>
+          <button
+            disabled={busy || value === undefined}
+            onClick={() => change(earlier)}
+          >
+            Copy into current draft
+          </button>
+        </details>
+      )}
       <div className="cg-resolution">
         <strong>Resolution</strong>
         <small>{error ? "Check draft before closing" : "Local draft"}</small>

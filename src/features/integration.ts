@@ -135,7 +135,7 @@ export async function testTogether(
     name: project.name,
     tree: task!.revision!.tree,
     branch: project.base.name,
-    sha: project.base.sha,
+    sha: task!.base.sha,
   }));
   const receipt: Receipt = {
     at: Date.now(),

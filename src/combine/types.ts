@@ -9,6 +9,7 @@ export type Selection = {
   resolutions: Resolution[];
 };
 export type Conflict = {
+  draftIndex?: string;
   key: string;
   left: string | null;
   right: string | null;
@@ -23,6 +24,7 @@ export type FileInfo = {
   kind: "Independent" | "Identical" | "Clean overlap" | "Conflict" | "Resolved";
 };
 export type Combined = {
+  updates?: import("../features/updates").UpdateRecord[];
   coordinated?: boolean;
   feature?: string;
   sources: (Picked & { title: string; round: number })[];

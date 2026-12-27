@@ -54,6 +54,7 @@ export function DeliveryButton({
   );
 }
 export function DeliveryPanel({
+  reviewTarget,
   task: t,
   act,
   close,
@@ -61,6 +62,7 @@ export function DeliveryPanel({
   task: Task;
   act: TaskBridge["act"];
   close: () => void;
+  reviewTarget?: () => void;
 }) {
   const [preview, set] = useState<Preview>();
   const [busy, wait] = useState(true),
@@ -155,17 +157,49 @@ export function DeliveryPanel({
               : "Checking the latest state…"}
           </p>
         )}
-        {error && <Note>{error}</Note>}
+        {error && (
+          <Note>
+            {error}
+            {reviewTarget && (
+              <button
+                onClick={() => {
+                  close();
+                  reviewTarget();
+                }}
+              >
+                Review update
+              </button>
+            )}
+          </Note>
+        )}
         {preview && (
           <>
             {step === "commit" && (
               <>
-                <h3>Local commit</h3>
+                <h3>
+                  {preview.mergeParent
+                    ? "Merge into " +
+                      (d?.pull ? "PR #" + d.pull.number : d?.branch)
+                    : "Local commit"}
+                </h3>
                 <p>{preview.author}</p>
                 <code>{t.folder}</code>
                 <p>
-                  Parent {preview.head.slice(0, 12)} · Reviewed tree{" "}
-                  {ref.tree.slice(0, 12)}
+                  {preview.mergeParent ? (
+                    <>
+                      <small>First parent · Published branch</small>
+                      <code>{preview.head}</code>
+                      <small>Second parent · {t.base.name}</small>
+                      <code>{preview.mergeParent}</code>
+                      <small>Tested tree</small>
+                      <code>{ref.tree}</code>
+                    </>
+                  ) : (
+                    <>
+                      Parent {preview.head.slice(0, 12)} · Reviewed tree{" "}
+                      {ref.tree.slice(0, 12)}
+                    </>
+                  )}
                 </p>
                 <details className="d-patch">
                   <summary>Inspect patch for this commit</summary>
@@ -411,7 +445,9 @@ export function DeliveryPanel({
           >
             {step === "feedback" && !confirm
               ? "Review selected (" + selection.length + ")"
-              : actions[step]}
+              : preview.mergeParent
+                ? "Approve merge commit"
+                : actions[step]}
           </button>
         )}
       </div>

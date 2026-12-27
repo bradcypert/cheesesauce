@@ -283,7 +283,7 @@ export async function importWorkspace(t: Task) {
     );
   return copyTree(t, original.tree);
 }
-export async function copyTree(t: Task, tree: string) {
+export async function copyTree(t: Task, tree: string, head = t.base.sha) {
   // Only populate a fresh worktree. No writes to the source tree or its index.
   await git(t.root, [
     "worktree",
@@ -292,11 +292,11 @@ export async function copyTree(t: Task, tree: string) {
     "-b",
     t.branch,
     t.folder,
-    t.base.sha,
+    head,
   ]);
   await git(t.folder, ["read-tree", tree]);
   await git(t.folder, ["checkout-index", "--all"]);
-  await git(t.folder, ["read-tree", t.feature?.start ?? t.base.sha]);
+  await git(t.folder, ["read-tree", t.feature?.start ?? head]);
   const copy = await snapshot(t);
   if (copy.tree !== tree)
     throw Error("The isolated copy differs from the original. Review stopped.");

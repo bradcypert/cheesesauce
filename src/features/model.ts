@@ -43,6 +43,7 @@ export type Membership = {
   project?: string;
   external?: string[];
   references?: Reference[];
+  retained?: string[];
   generation: number;
   id: string;
   key: string;

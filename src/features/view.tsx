@@ -1,3 +1,5 @@
+import { TargetReview, useTargets } from "./update-view";
+import { attention, type Impact } from "./updates";
 import { Coordination, ReferencePicker } from "./coordination";
 import {
   setupName,
@@ -118,8 +120,11 @@ export function useFeatures(props: Props) {
   const features = records.filter(
     (f) => f.account === owner.account && f.provider === owner.provider,
   );
+  const targets = useTargets(features, tasks, props.homeVisible, view);
+  const [inspectTargets, inspect] = useState(false);
   const sharing = useSharing(features, props.homeVisible, view, tasks);
-  function visit(id: string, review = false) {
+  function visit(id: string, review = false, targets = false) {
+    inspect(targets);
     reviewOnOpen(review);
     show(id);
     book.put("features:view", id);
@@ -245,6 +250,7 @@ export function useFeatures(props: Props) {
     const rows = progress(f, tasks),
       next = nextRow(rows);
     const tracker = sharing.state.get(f.id);
+    const change = targets.state.get(f.id)?.find(attention);
     const deliveries = candidates(f, tasks);
     const target = f.projects
       ? deliveries.find((r) => !r.merged)?.task
@@ -275,21 +281,34 @@ export function useFeatures(props: Props) {
         id: JSON.stringify(["local", f.account, b.root]),
         name: b.setup.name,
       })),
-      reason: tracker?.attention
-        ? tracker.offline
-          ? "Feature · Tracker unavailable"
-          : "Feature · Review tracker changes"
-        : "Feature · " + summary(f, tasks),
-      action: tracker?.attention ? "Review changes" : "Open feature",
-      group: tracker?.attention
-        ? "Needs you"
-        : done
-          ? "Recent"
-          : running
-            ? "Running"
-            : queued
-              ? "Queued"
-              : "Needs you",
+      reason: change
+        ? change.name +
+          " · " +
+          (change.problem
+            ? "Check target"
+            : change.target === change.base.sha
+              ? "Reference changed"
+              : "Target changed")
+        : tracker?.attention
+          ? tracker.offline
+            ? "Feature · Tracker unavailable"
+            : "Feature · Review tracker changes"
+          : "Feature · " + summary(f, tasks),
+      action: change
+        ? "Review update"
+        : tracker?.attention
+          ? "Review changes"
+          : "Open feature",
+      group:
+        change || tracker?.attention
+          ? "Needs you"
+          : done
+            ? "Recent"
+            : running
+              ? "Running"
+              : queued
+                ? "Queued"
+                : "Needs you",
       priority: focus?.queue?.order ?? 2,
       icon: running ? "run" : "plan",
       updated: Math.max(
@@ -324,9 +343,15 @@ export function useFeatures(props: Props) {
   function openFeature(id: string) {
     const f = features.find((f) => f.id === id);
     if (f) book.put("feature:step:" + id, nextRow(progress(f, tasks)).s.key);
-    visit(id, sharing.state.get(id)?.attention);
+    const changed = targets.state.get(id)?.some(attention);
+    visit(id, !changed && sharing.state.get(id)?.attention, changed);
   }
   return {
+    refreshTargets: targets.refresh,
+    reviewTarget: (t: Task) =>
+      t.combined?.feature
+        ? () => visit(t.combined!.feature!, false, true)
+        : undefined,
     begin,
     back,
     destination,
@@ -360,6 +385,10 @@ export function useFeatures(props: Props) {
       <Workspace
         key={feature.id}
         reload={set}
+        impacts={targets.state.get(feature.id) ?? []}
+        refreshTargets={targets.refresh}
+        inspectTargets={inspectTargets}
+        inspect={inspect}
         {...props}
         f={feature}
         close={close}
@@ -421,6 +450,10 @@ function rowsReady(f: Feature, tasks: Task[]) {
   return progress(f, tasks).every((r) => r.ok);
 }
 function Workspace({
+  impacts,
+  refreshTargets,
+  inspectTargets,
+  inspect,
   reload,
   followUp,
   f,
@@ -436,6 +469,10 @@ function Workspace({
   book,
   capacity,
 }: Props & {
+  impacts: Impact[];
+  refreshTargets: () => void;
+  inspectTargets: boolean;
+  inspect: (show: boolean) => void;
   reload: (features: Feature[]) => void;
   f: Feature;
   close: () => void;
@@ -557,6 +594,7 @@ function Workspace({
       : rows.map((r) => r.branch);
   const pulls = deliveries.filter((t): t is Task => !!t?.delivery?.pull);
   async function refresh() {
+    refreshTargets();
     const failures: string[] = [];
     for (const t of pulls) {
       try {
@@ -626,6 +664,15 @@ function Workspace({
           <div className="i-line">
             <h2>{f.title}</h2>
             <div className="spacer" />
+            {f.mode === "one" && (
+              <button
+                disabled={!impacts.length}
+                className={impacts.some(attention) ? "i-primary" : ""}
+                onClick={() => inspect(true)}
+              >
+                {impacts.some(attention) ? "Review update" : "Targets"}
+              </button>
+            )}
             <button className="ft-share" onClick={() => share(true)}>
               {tracker?.attention
                 ? "Review changes"
@@ -979,15 +1026,37 @@ function Workspace({
       )}
       {coord && (
         <Coordination
+          outstanding={impacts.some(attention)}
           f={f}
           act={act}
           tasks={tasks}
           open={go}
           build={build}
           book={book}
+          targets={
+            impacts.length ? (
+              <button
+                className={impacts.some(attention) ? "i-primary" : ""}
+                onClick={() => inspect(true)}
+              >
+                {impacts.some(attention) ? "Review update" : "Targets"}
+              </button>
+            ) : undefined
+          }
           refresh={refresh}
           update={reload}
           close={() => coordinate(false)}
+        />
+      )}
+      {inspectTargets && !!impacts.length && (
+        <TargetReview
+          f={f}
+          rows={impacts}
+          tasks={tasks}
+          act={act}
+          open={go}
+          close={() => inspect(false)}
+          refresh={refreshTargets}
         />
       )}
       {project && (

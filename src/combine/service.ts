@@ -82,7 +82,7 @@ export async function verifyCombined(
   const tasks = sources(list(), picks, t.combined.feature);
   if (
     tasks[0].root !== t.root ||
-    tasks[0].base.sha !== t.base.sha ||
+    tasks[0].base.sha !== (t.combined.updates?.[0]?.old.sha ?? t.base.sha) ||
     t.provider !== tasks[0].provider ||
     t.account !== tasks[0].account ||
     (await verifySources(tasks, picks)) !== t.checkoutIdentity
@@ -97,7 +97,7 @@ export async function verifyCombined(
     throw Error("The combined files changed before checks started.");
   sources(list(), picks, t.combined.feature);
 }
-async function suggest(
+export async function suggest(
   agent: AgentProvider,
   t: Task,
   file: string,

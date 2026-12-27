@@ -9,6 +9,7 @@ import type { CodeHost, Target } from "./host";
 import type { Pull, Signal, Destination, Lifecycle } from "./types";
 import { GitHubAuthor } from "../reading/github-author";
 import type { PullKey } from "../reading/types";
+import { NotFound } from "../issues/tracker";
 import { pushCommit, fetchHead } from "./git";
 
 type RawPull = {
@@ -163,23 +164,33 @@ export class GitHubHost implements CodeHost {
     )
       throw Error("Check the GitHub account and repository destination.");
     const [base, refs, prs] = await Promise.all([
-      this.api(path + "/branches/" + encodeURIComponent(t.base)) as Promise<{
+      this.api(path + "/branches/" + encodeURIComponent(t.base)).catch((e) => {
+        if (e instanceof NotFound)
+          throw Error(
+            "Target branch missing on GitHub. Check whether it was deleted or access changed.",
+          );
+        throw e;
+      }) as Promise<{
         commit: { sha: string };
       }>,
-      this.pages<{ ref: string; object: { sha: string } }>(
-        path +
-          "/git/matching-refs/heads/" +
-          t.branch.split("/").map(encodeURIComponent).join("/"),
-      ),
-      t.existingPull
-        ? this.api(path + "/pulls/" + t.existingPull).then((p) => [
-            p as RawPull,
-          ])
-        : this.pages<RawPull>(
+      !t.branch
+        ? []
+        : this.pages<{ ref: string; object: { sha: string } }>(
             path +
-              "/pulls?state=all&head=" +
-              encodeURIComponent(t.repository.split("/")[0] + ":" + t.branch),
+              "/git/matching-refs/heads/" +
+              t.branch.split("/").map(encodeURIComponent).join("/"),
           ),
+      !t.branch
+        ? []
+        : t.existingPull
+          ? this.api(path + "/pulls/" + t.existingPull).then((p) => [
+              p as RawPull,
+            ])
+          : this.pages<RawPull>(
+              path +
+                "/pulls?state=all&head=" +
+                encodeURIComponent(t.repository.split("/")[0] + ":" + t.branch),
+            ),
     ]);
     const baseHead = base.commit.sha;
     if (

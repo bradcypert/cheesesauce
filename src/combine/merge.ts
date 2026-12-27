@@ -259,7 +259,7 @@ export async function replayContribution(
   target: string,
   resolutions: Selection["resolutions"],
 ) {
-  const start = source.feature!.start!;
+  const start = source.feature?.start ?? source.base.sha;
   const original = await preview([source], {
     picks: [{ id: source.id, tree: source.revision!.tree }],
     resolutions: [],
@@ -267,6 +267,7 @@ export async function replayContribution(
   const output: Output[] = [],
     files: Preview["files"] = [];
   const dir = await mkdtemp(path.join(tmpdir(), "cheesesauce-replay-"));
+  const supplied: string[] = [];
   const keys = new Set<string>();
   async function version(tree: string, file: Output) {
     const row = await git(source.root, [
@@ -298,7 +299,10 @@ export async function replayContribution(
         version(target, file),
       ]);
       const right = file.body;
-      if (left === right) continue;
+      if (left === right) {
+        supplied.push(file.path);
+        continue;
+      }
       let value: string | null | undefined;
       if (base === left) value = right;
       else {
@@ -326,6 +330,7 @@ export async function replayContribution(
               kind: "Conflict",
               conflict: {
                 key,
+                draftIndex: digest(["target draft", source.id, file.path]),
                 base,
                 left,
                 right,
@@ -347,7 +352,7 @@ export async function replayContribution(
     }
     if (keys.size !== resolutions.length)
       throw Error("A resolution expired. Compare the target again.");
-    return { files, output };
+    return { files, output, supplied };
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

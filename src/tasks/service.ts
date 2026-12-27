@@ -1,3 +1,4 @@
+import { TargetUpdates } from "../features/target-service";
 import { distribute } from "../features/planning";
 import { taskDependencies } from "../dependencies/task";
 import { verifyProject } from "../projects/runner";
@@ -73,6 +74,7 @@ export class Tasks {
   private tasks: Task[];
   private queue: CodingQueue;
   private groups: Combinations;
+  private updates: TargetUpdates;
   private publishing = new Set<string>();
   get limit() {
     return this.queue.limit;
@@ -141,6 +143,15 @@ export class Tasks {
       runner,
       this.tools.dependencies,
     );
+    this.updates = new TargetUpdates(
+      this.features,
+      () => this.list(),
+      deliveries,
+      projects,
+      this.tools,
+      (t) => this.agent(t),
+      (t) => this.store.save(t),
+    );
     this.groups = new Combinations(
       () => this.list(),
       root,
@@ -180,6 +191,7 @@ export class Tasks {
         await this.agent(t).verify?.(AbortSignal.timeout(20000));
         await verifyProject(t);
         await this.features.verify(t);
+        await this.updates.verifyReferences(t);
         if (t.combined) await verifyCombined(t, () => this.list(), true);
         if (t.fix) await this.verifyFix(t);
         if (t.sourceSession && !t.fix)
@@ -264,6 +276,7 @@ export class Tasks {
   close() {
     try {
       this.groups.close();
+      this.updates.close();
       this.queue.close();
     } finally {
       for (const ctrl of this.downloading.values()) ctrl.abort();
@@ -797,7 +810,47 @@ export class Tasks {
       const distribution = await distribute(provider, a.owner, a.plan);
       return { tasks: this.list(), distribution };
     }
+    if (a.type === "observeTargets" || a.type === "incomingTarget")
+      return this.updates.handle(a);
+    if (
+      a.type === "compareTarget" ||
+      a.type === "resolveTarget" ||
+      a.type === "applyTarget" ||
+      a.type === "retainReference"
+    ) {
+      const task = this.list().find((t) => t.id === a.id);
+      if (!task || this.checking.has(a.id) || this.runs.has(a.id))
+        throw Error("Wait for the current task operation.");
+      this.checking.add(a.id);
+      try {
+        const result = await this.updates.handle(a);
+        if (a.type === "applyTarget" || a.type === "retainReference")
+          this.notify();
+        if (a.type === "applyTarget" && task.plan.checks.length) {
+          try {
+            this.begin(task, true, {
+              mode: "rerun",
+              policy: options(task, {
+                repairs: 0,
+                setup:
+                  task.recipe && task.combined?.updates?.at(-1)?.offline
+                    ? "offline"
+                    : undefined,
+              }),
+            });
+          } catch (e) {
+            task.error =
+              "Update prepared. Rerun checks when ready. " + describe(e);
+            this.persist(task);
+          }
+        }
+        return result;
+      } finally {
+        this.checking.delete(a.id);
+      }
+    }
     if (a.type === "cancelResolution") {
+      this.updates.cancel(a.stamp);
       this.groups.cancel(a.stamp);
       return { tasks: this.list() };
     }
@@ -973,6 +1026,7 @@ export class Tasks {
         "approve",
       ].includes(a.type)
     ) {
+      await this.updates.verifyReferences(t);
       await this.features.verify(
         t,
         a.type === "prepareDelivery" || a.type === "confirmDelivery",
@@ -1209,6 +1263,10 @@ export class Tasks {
       if (destination) this.publishing.add(destination);
       this.checking.add(t.id);
       try {
+        if (a.type === "prepareDelivery")
+          await this.deliveries.reconcileFeature(t, () => this.persist(t));
+        if (a.type === "prepareDelivery" || a.type === "confirmDelivery")
+          await this.updates.preflight(t);
         const preview = await this.deliveries.act(
           t,
           a,

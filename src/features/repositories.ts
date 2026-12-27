@@ -95,7 +95,7 @@ export function integrationInputs(f: Feature, tasks: Task[]) {
   return JSON.stringify(
     rows.map(({ project, task: t }) => [
       project.id,
-      project.base,
+      t!.base,
       t!.id,
       t!.revision!.tree,
       t!.combined!.sources,
