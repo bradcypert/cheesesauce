@@ -2936,10 +2936,10 @@ test("a revised project lockfile pauses after editing, resumes only the blocked 
       id: "saved",
       version: 1,
       name: "Demo",
-      root,
+      root: task.root,
       branch: "main",
-      origin: await originStamp(root),
-      identity: await repositoryIdentity(root),
+      origin: await originStamp(task.root),
+      identity: await repositoryIdentity(task.root),
       targets: [
         {
           dir: "tests",
