@@ -727,12 +727,12 @@ function Editor({
               )}
               <Button
                 disabled={!!busy}
-
+                busy={busy === "save"}
                 onClick={() =>
                   run({ type: "save", ticket: v.ticket, settings: s })
                 }
               >
-                Save locally
+                {busy === "save" ? "Saving…" : "Save locally"}
               </Button>
             </footer>
           </>

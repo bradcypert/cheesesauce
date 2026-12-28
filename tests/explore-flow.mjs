@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { saveProject } from "./project-flow.mjs";
 
 export async function testExplore(app, win, requests) {
   const root = await app.evaluate(({ app }) => app.getPath("userData"));
@@ -90,7 +91,7 @@ export async function testExplore(app, win, requests) {
     await win.getByLabel("Project name").fill(name);
     await button("Add check").click();
     await win.getByLabel("Check 1", { exact: true }).fill("node --version");
-    await button("Save locally").click();
+    await saveProject(win);
   }
   const selectProject = async (label) => {
     await button("Switch project").click();

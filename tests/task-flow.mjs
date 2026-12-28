@@ -1,3 +1,4 @@
+import { saveProject } from "./project-flow.mjs";
 import { compareRegion, namedControls } from "./visual.mjs";
 import { createHash } from "node:crypto";
 import { gzipSync } from "node:zlib";
@@ -693,7 +694,7 @@ export async function testTask(app, win) {
     .getByText("Verified", { exact: true })
     .waitFor({ timeout: 60000 });
   await win.screenshot({ path: "release/projects.png", scale: "css" });
-  await click("Save locally");
+  await saveProject(win);
   await click("New local task");
   await win.getByLabel("Task title").fill("Reuse project settings");
   await win
