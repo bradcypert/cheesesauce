@@ -26,14 +26,14 @@
 .activity-toggle span.on {
   color: var(--ink);
 }
-.activity-toggle .on:nth-of-type(1) b {
-  color: var(--amber);
+.activity-toggle .on[data-group="Needs you"] b {
+  color: var(--accent);
 }
-.activity-toggle .on:nth-of-type(2) b {
-  color: #79d9bb;
+.activity-toggle .on[data-group="Running"] b {
+  color: var(--agent);
 }
-.activity-toggle .on:nth-of-type(3) b {
-  color: var(--lilac);
+.activity-toggle .on[data-group="Queued"] b {
+  color: var(--muted);
 }
 .shell.has-activity aside .brand {
   height: 61px;
@@ -44,7 +44,7 @@
   border-radius: 0;
   background: var(--rail);
   justify-content: center;
-  gap: 16px;
+  gap: var(--space-4);
 }
 .activity-toggle.compact span {
   display: flex;
@@ -52,7 +52,7 @@
   align-items: center;
 }
 .activity-toggle.compact b {
-  font-size: 12px;
+  font-size: var(--caption);
 }
 .activity-toggle.compact + .shell {
   height: calc(100vh - 34px);
@@ -70,7 +70,7 @@
   background: var(--rail);
   border: 1px solid var(--line);
   color: var(--ink);
-  border-radius: 7px;
+  border-radius: var(--radius-control);
   padding: 6px 10px;
   font: 13px DM;
 }
@@ -79,7 +79,7 @@
 .activity-meta,
 .activity-rows p {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--caption);
   line-height: 1.6;
 }
 .activity-rows {
@@ -91,7 +91,7 @@
 .activity-rows h3 {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   color: var(--ink);
   font-size: 15px;
   margin: 19px 5px 5px;
@@ -102,15 +102,15 @@
 }
 .activity-rows p {
   margin: 30px 5px;
-  font-size: 14px;
+  font-size: var(--body);
 }
 .activity-row {
   border-bottom: 1px solid var(--line);
   padding: 5px 0;
 }
-.issues .activity-link {
+.ds-surface .activity-link {
   display: grid;
-  gap: 4px;
+  gap: var(--space-1);
   white-space: normal;
   text-align: left;
   width: 100%;
@@ -137,24 +137,24 @@
   font-size: 15px;
 }
 .activity-reason {
-  font-size: 13px;
-  color: #c7c8d4;
+  font-size: var(--control);
+  color: var(--text);
 }
 .activity-destination {
-  color: var(--amber);
-  font-size: 12px;
+  color: var(--accent);
+  font-size: var(--caption);
   margin-top: 3px;
 }
 .activity-actions {
   display: flex;
-  gap: 4px;
+  gap: var(--space-1);
   flex-wrap: wrap;
   padding: 4px 8px 8px;
 }
-.issues .activity-actions button {
-  color: var(--lilac);
-  font-size: 12px;
-  background: #bbabea0c;
+.ds-surface .activity-actions button {
+  color: var(--agent);
+  font-size: var(--caption);
+  background: var(--agent-wash);
 }
 .activity-actions svg,
 .activity-destination svg {
@@ -163,19 +163,26 @@
 
 .activity-filters {
   display: flex;
-  gap: 4px;
+  gap: var(--space-1);
   flex-wrap: wrap;
   padding-top: 12px;
 }
-.issues .activity-filters button {
+.ds-surface .activity-filters button {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--control);
   padding: 6px 9px;
 }
 .activity-filters b {
   font: 12px Jet;
 }
-.issues .activity-filters button[aria-pressed="true"] {
-  color: var(--amber);
-  background: #ffca5510;
+.ds-surface .activity-filters button[aria-pressed="true"] {
+  color: var(--accent);
+  background: var(--selection);
+}
+
+.activity-filters button.activity-combine {
+  color: var(--accent);
+}
+.activity-rows h3 > svg {
+  color: var(--tone);
 }

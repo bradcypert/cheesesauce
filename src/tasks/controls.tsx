@@ -1,15 +1,16 @@
+import { AgentText, AgentComposer } from "../design/Agent";
+import { Button, Note } from "../design/Controls";
 import { DependencyPanel } from "../dependencies/view";
 import { ProjectSummary } from "../projects/view";
 import { useState } from "react";
 import {
-  ArrowUp,
   CircleCheck,
   CirclePause,
   RotateCcw,
   Sparkles,
   Terminal,
 } from "lucide-react";
-import { Note, message } from "../issues/components";
+import { message } from "../issues/components";
 import {
   assigned,
   agentLabel,
@@ -194,7 +195,7 @@ export function RunControls({ task: t, act }: { task: Task; act: Act }) {
           </div>
         </>
       )}
-      {error && <Note>{error}</Note>}
+      {error && <Note tone="danger">{error}</Note>}
       {r.attempts[0]?.kind !== "checks" && (
         <>
           {queued.length > 0 && (
@@ -202,25 +203,18 @@ export function RunControls({ task: t, act }: { task: Task; act: Act }) {
               Queued for the next agent step · {queued.at(-1)}
             </p>
           )}
-          <form
+          <AgentComposer
             className="t-form"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (note.trim() && !busy) void send("steer");
-            }}
-          >
-            <textarea
-              value={note}
-              maxLength={4000}
-              onChange={(e) => write(e.target.value)}
-              aria-label="Steer agent"
-              placeholder="Guide the next agent step…"
-              rows={2}
-            />
-            <button disabled={busy || !note.trim()} aria-label="Send guidance">
-              <ArrowUp />
-            </button>
-          </form>
+            label="Steer agent"
+            placeholder="Guide the next agent step…"
+            sendLabel="Send guidance"
+            multiline
+            maxLength={4000}
+            value={note}
+            change={write}
+            disabled={busy}
+            send={() => void send("steer")}
+          />
         </>
       )}
     </div>
@@ -371,7 +365,7 @@ export function CheckActions({ task: t, act }: { task: Task; act: Act }) {
                   {f}
                 </code>
               ))}
-              <textarea
+              <AgentText
                 aria-label="Repair guidance"
                 maxLength={4000}
                 placeholder="Optional guidance for this repair"
@@ -395,15 +389,15 @@ export function CheckActions({ task: t, act }: { task: Task; act: Act }) {
               {c}
             </code>
           ))}
-          {error && <Note>{error}</Note>}
+          {error && <Note tone="danger">{error}</Note>}
           <div className="i-line">
             <button disabled={busy} onClick={() => choose(undefined)}>
               Cancel
             </button>
-            <button disabled={busy} className="i-primary" onClick={confirm}>
+            <Button disabled={busy} onClick={confirm}>
               <CircleCheck />
               {choice === "fix" ? "Repair & rerun" : "Run checks"}
-            </button>
+            </Button>
           </div>
         </>
       )}

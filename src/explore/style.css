@@ -7,13 +7,13 @@
 .x-evidence summary {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
 }
 .x-bar {
   flex-wrap: wrap;
   margin: -6px -4px 9px;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--control);
 }
 .x-bar.attached {
   border-bottom: 1px solid #393a45;
@@ -33,14 +33,14 @@
 .x-repo strong,
 .x-body h2 svg,
 .x-body h3 small {
-  color: var(--amber);
+  color: var(--accent);
 }
 .x-turn {
   margin-left: auto;
-  color: var(--lilac);
+  color: var(--agent);
 }
 .x-footer {
-  border-top: 1px solid var(--edge);
+  border-top: 1px solid var(--line);
   padding: 14px 18px;
   flex-shrink: 0;
 }
@@ -49,7 +49,7 @@
   overflow-wrap: anywhere;
 }
 .x-body h3 {
-  font-size: 14px;
+  font-size: var(--body);
   margin: 22px 0 8px;
 }
 .x-body h3 small {
@@ -66,21 +66,21 @@
 .x-body select {
   border: 1px solid #424453;
   background: #17181f;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   padding: 9px 10px;
   flex: 1;
   width: 100%;
-  font-size: 14px;
+  font-size: var(--body);
 }
 .x-body input[type="checkbox"] {
   flex-shrink: 0;
-  accent-color: var(--amber);
+  accent-color: var(--accent);
   width: 16px;
   height: 16px;
   margin: 0;
 }
 .x-change {
-  border-top: 1px solid var(--edge);
+  border-top: 1px solid var(--line);
   padding: 8px 0;
 }
 .x-change label {
@@ -101,11 +101,11 @@
   color: #ffadae;
 }
 .x-new {
-  color: var(--green);
+  color: var(--success);
 }
 .x-evidence {
   padding-top: 6px;
-  font-size: 12px;
+  font-size: var(--caption);
   color: var(--muted);
 }
 .x-links {
@@ -113,9 +113,9 @@
 }
 .x-links button,
 .x-task {
-  color: var(--lilac);
+  color: var(--agent);
   background: #302c42;
-  font-size: 12px;
+  font-size: var(--caption);
   padding: 6px 9px;
   white-space: normal;
   overflow-wrap: anywhere;
@@ -123,7 +123,7 @@
 }
 .x-links button em {
   font-style: normal;
-  color: var(--amber);
+  color: var(--accent);
 }
 .x-evidence details {
   margin: 10px 0;
@@ -139,7 +139,7 @@
   color: var(--ink);
 }
 .x-warning {
-  color: var(--amber);
+  color: var(--accent);
 }
 .x-body .x-lines {
   padding: 12px 0;
@@ -165,15 +165,15 @@
 }
 .x-lines .cited {
   background: #ffcf671a;
-  box-shadow: inset 3px 0 var(--amber);
+  box-shadow: inset 3px 0 var(--accent);
 }
 .x-lines .cited b {
-  color: var(--amber);
+  color: var(--accent);
 }
 .x-body .x-msg {
   align-items: baseline;
   padding: 13px 4px;
-  border-bottom: 1px solid var(--edge);
+  border-bottom: 1px solid var(--line);
   line-height: 1.5;
   cursor: pointer;
 }
@@ -192,8 +192,8 @@
 }
 .x-item {
   background: var(--slab);
-  border: 1px solid #41424e;
-  border-radius: 12px;
+  border: 1px solid var(--outline);
+  border-radius: var(--radius-panel);
   margin: 12px 0;
   padding: 13px;
   overflow-wrap: anywhere;
@@ -209,7 +209,7 @@
 }
 .x-item fieldset > label {
   display: block;
-  font-size: 12px;
+  font-size: var(--caption);
   color: var(--muted);
   margin: 12px 0;
 }
@@ -219,10 +219,10 @@
   min-height: 0;
 }
 .x-item small {
-  color: var(--lilac);
+  color: var(--agent);
 }
 .x-item > .i-line svg {
-  color: var(--green);
+  color: var(--success);
 }
 .x-item > .i-line button {
   margin-left: auto;

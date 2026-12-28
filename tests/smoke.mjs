@@ -1,3 +1,4 @@
+import { designFlow } from "./design-flow.mjs";
 import { mockGitHub } from "./issue-flow.mjs";
 import { testInference } from "./fixture.mjs";
 import { _electron } from "playwright-core";
@@ -78,6 +79,7 @@ try {
   win.setDefaultTimeout(7000);
   await win.getByText("What are we working on?").waitFor({ timeout: 10000 });
   await win.screenshot({ path: "release/start.png", scale: "css" });
+  await designFlow(win, app);
   await win.getByText("Explain code").click();
   assert.match(
     await win.getByRole("textbox", { name: "Message" }).inputValue(),

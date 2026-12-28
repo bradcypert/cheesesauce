@@ -10,7 +10,7 @@
 }
 .d-panel p {
   margin: 8px 0 14px;
-  font-size: 13px;
+  font-size: var(--control);
   color: #c1c2d2;
 }
 .d-panel code,
@@ -23,15 +23,15 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-2);
 }
 .d-destination {
   padding: 10px 0 16px;
-  border-bottom: 1px solid var(--edge);
+  border-bottom: 1px solid var(--line);
 }
 .d-destination span {
-  color: var(--amber);
-  font-size: 12px;
+  color: var(--accent);
+  font-size: var(--caption);
 }
 .d-destination small {
   margin-left: auto;
@@ -56,7 +56,7 @@
 }
 .d-panel summary {
   cursor: pointer;
-  font-size: 13px;
+  font-size: var(--control);
 }
 .d-panel pre,
 .d-commit {
@@ -65,17 +65,17 @@
   font: 12px/1.65 Jet;
 }
 .d-commit {
-  border-bottom: 1px solid var(--edge);
+  border-bottom: 1px solid var(--line);
   padding: 10px 0;
 }
 .d-pr {
   margin: 14px 0 6px;
 }
 .d-pr button:first-child {
-  color: var(--amber);
+  color: var(--accent);
 }
 .d-item {
-  border-top: 1px solid var(--edge);
+  border-top: 1px solid var(--line);
   padding-top: 14px;
 }
 .d-item label {
@@ -84,10 +84,10 @@
 }
 .d-item svg {
   flex-shrink: 0;
-  color: var(--amber);
+  color: var(--accent);
 }
 .d-item input {
-  accent-color: var(--amber);
+  accent-color: var(--accent);
 }
 .d-item pre {
   color: #cecfde;
@@ -95,7 +95,7 @@
   overflow: auto;
 }
 .d-item:has(:checked) label {
-  color: var(--amber);
+  color: var(--accent);
 }
 .d-timeline {
   display: grid;
@@ -105,13 +105,13 @@
   align-items: baseline;
 }
 .d-timeline > svg {
-  color: var(--amber);
+  color: var(--accent);
   align-self: start;
   margin-top: 4px;
 }
 .d-timeline button {
   padding: 0;
-  color: var(--amber);
+  color: var(--accent);
 }
 .d-timeline p {
   margin: 4px 0;
@@ -127,7 +127,7 @@
   white-space: normal;
 }
 .i-top .d-related {
-  color: var(--amber);
+  color: var(--accent);
   max-width: 225px;
   overflow: hidden;
 }

@@ -1,0 +1,129 @@
+.ds-dialog.center.ds-gallery {
+  width: min(800px, 94vw);
+  max-height: 92vh;
+  border: 1px solid var(--outline);
+  box-shadow: var(--shadow);
+}
+.ds-gallery > nav,
+.ds-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+.ds-gallery > nav {
+  padding: 12px 20px;
+  gap: var(--space-1);
+  border-bottom: 1px solid var(--line);
+}
+.ds-gallery > nav button[aria-pressed="true"] {
+  background: var(--selection);
+  color: var(--accent);
+}
+.ds-demo {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: 24px;
+  overflow: auto;
+  height: min(402px, 60vh);
+  overflow-wrap: anywhere;
+}
+.ds-demo > * {
+  flex-shrink: 0;
+}
+.ds-demo h3 {
+  margin: 4px 0 0;
+  font-size: 16px;
+}
+.ds-demo p {
+  color: var(--text);
+  line-height: 1.6;
+}
+.ds-demo input,
+.ds-echo {
+  padding: 10px 12px;
+  border-radius: var(--radius-control);
+  background: var(--field);
+  border: 1px solid var(--outline);
+  flex: 1;
+}
+.ds-echo {
+  white-space: pre-wrap;
+  flex: none;
+  max-height: 140px;
+  overflow: auto;
+}
+.ds-specimen {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  background: var(--rail);
+  border-radius: var(--radius-panel);
+  overflow: hidden;
+}
+.ds-specimen > div {
+  padding: 20px;
+  flex-shrink: 0;
+}
+.ds-specimen h2 {
+  font-size: var(--page-title);
+  letter-spacing: -0.9px;
+  margin: 4px 0;
+}
+.ds-specimen code {
+  display: block;
+  margin-top: 10px;
+  font: var(--caption) var(--mono);
+  color: var(--muted);
+}
+.ds-specimen .horizon {
+  min-width: 0;
+  width: 65%;
+  mask-image: linear-gradient(to right, transparent, #000 40%);
+}
+.ds-swatches {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(192px, 1fr));
+  gap: 20px 12px;
+  margin-top: 6px;
+}
+.ds-swatches > div {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+.ds-swatches small {
+  display: block;
+  margin-top: 2px;
+}
+.ds-swatches i {
+  width: 34px;
+  height: 38px;
+  background: var(--tone);
+  border-radius: var(--radius-control);
+  flex: none;
+}
+.ds-foot {
+  border-top: 1px solid var(--line);
+  padding: 14px 24px;
+  font-size: var(--caption);
+  color: var(--muted);
+}
+.ds-demo .ds-steps {
+  padding: 0 0 16px;
+}
+.ds-times {
+  display: flex;
+  justify-content: flex-end;
+  gap: 4px;
+  margin-top: -10px;
+}
+.ds-times button[aria-pressed="true"] {
+  color: var(--accent);
+  background: var(--selection);
+}
+.ds-specimen .horizon {
+  height: 154px;
+}

@@ -1,3 +1,6 @@
+import { AgentText } from "../design/Agent";
+import { Button, Note } from "../design/Controls";
+import { Screen } from "../workspace/Screen";
 import { MergePanel, type MergeProps } from "./merge-view";
 import { useState } from "react";
 import {
@@ -7,7 +10,7 @@ import {
   Check,
   ArrowRight,
 } from "lucide-react";
-import { Modal, Note, message } from "../issues/components";
+import { message } from "../issues/components";
 import {
   assigned,
   agentLabel,
@@ -102,7 +105,7 @@ export function ReferencePicker({
           Preview file
         </button>
       </div>
-      {error && <Note>{error}</Note>}
+      {error && <Note tone="danger">{error}</Note>}
       {refs.map((r, i) => (
         <details key={i} open>
           <summary>
@@ -199,7 +202,7 @@ export function Coordination({
   );
   const target = tasks.find((t) => t.id === repair);
   return (
-    <Modal title="Integration & delivery" close={busy ? undefined : close}>
+    <Screen title="Integration & delivery" close={busy ? undefined : close}>
       <div className="ft">
         <section className="ft-summary">
           <h2>{f.title}</h2>
@@ -413,7 +416,8 @@ export function Coordination({
                     Review the exact guidance and remove private data before
                     sharing across repositories.
                   </small>
-                  <textarea
+                  <AgentText
+                    aria-label="Fix guidance"
                     value={guidance}
                     maxLength={4000}
                     onChange={(e) => write(e.target.value)}
@@ -560,7 +564,11 @@ export function Coordination({
           </fieldset>
         </section>
         <footer>
-          {error && <Note clear={() => warn("")}>{error}</Note>}
+          {error && (
+            <Note tone="danger" clear={() => warn("")}>
+              {error}
+            </Note>
+          )}
           <div className="i-line">
             <small>
               {busy ||
@@ -576,8 +584,7 @@ export function Coordination({
                 Stop
               </button>
             )}
-            <button
-              className="i-primary"
+            <Button
               disabled={!!busy || !inputs}
               onClick={() =>
                 run("Testing", async () => {
@@ -594,10 +601,10 @@ export function Coordination({
             >
               <FlaskConical />
               Run shared check
-            </button>
+            </Button>
           </div>
         </footer>
       </div>
-    </Modal>
+    </Screen>
   );
 }

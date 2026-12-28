@@ -1,3 +1,6 @@
+import { AgentText } from "../design/Agent";
+import { Button, Modal, Note } from "../design/Controls";
+import { Screen } from "../workspace/Screen";
 import { ProjectSelect } from "../projects/view";
 import { Discovery } from "./discovery";
 import { BreakdownReview, ContextPreview } from "./plan";
@@ -15,7 +18,7 @@ import {
 import type { Owner } from "../explore/types";
 import type { Scope, Issue, Comment } from "../issues/types";
 import type { Task, Repository } from "../tasks/types";
-import { Modal, Note, message, Rich, shortTime } from "../issues/components";
+import { message, Rich, shortTime } from "../issues/components";
 import { Editor } from "../features/editor";
 import { CoverageView } from "./coverage";
 import {
@@ -317,8 +320,9 @@ function Planner({
     }
   };
   return (
-    <Modal
+    <Screen
       title="Plan from backlog"
+      hold={dirty}
       close={busy ? undefined : () => run("close")}
     >
       <div className="bl">
@@ -349,7 +353,11 @@ function Planner({
             </button>
           ))}
         </div>
-        {error && <Note clear={() => warn("")}>{error}</Note>}
+        {error && (
+          <Note tone="danger" clear={() => warn("")}>
+            {error}
+          </Note>
+        )}
         {changed.length > 0 && d && (
           <Note>
             Source changes need review. Open Sources and check{" "}
@@ -670,7 +678,7 @@ function Planner({
         {d && (
           <div className="bl-foot">
             {(tab === "Sources" || tab === "Plan") && !d.next && (
-              <textarea
+              <AgentText
                 rows={2}
                 aria-label="Feature guidance"
                 disabled={busy}
@@ -708,16 +716,12 @@ function Planner({
                       <button onClick={() => run({ type: "reject" })}>
                         Keep current
                       </button>
-                      <button
-                        className="i-primary"
-                        onClick={() => run({ type: "apply" })}
-                      >
+                      <Button onClick={() => run({ type: "apply" })}>
                         Use revision
-                      </button>
+                      </Button>
                     </>
                   ) : tab === "Save" ? (
-                    <button
-                      className="i-primary"
+                    <Button
                       disabled={
                         !b ||
                         !!changed.length ||
@@ -736,21 +740,20 @@ function Planner({
                     >
                       <Check />
                       Save feature
-                    </button>
+                    </Button>
                   ) : tab === "Coverage" ? (
-                    <button className="i-primary" onClick={() => go("Save")}>
+                    <Button onClick={() => go("Save")}>
                       Choose checkout
                       <ArrowRight />
-                    </button>
+                    </Button>
                   ) : (
-                    <button
-                      className="i-primary"
+                    <Button
                       disabled={!d.sources.length || !!changed.length}
                       onClick={() => review(true)}
                     >
                       <Sparkles />
                       {p ? "Preview revision" : "Preview agent context"}
-                    </button>
+                    </Button>
                   )}
                 </>
               )}
@@ -770,9 +773,12 @@ function Planner({
             </p>
             <div className="i-line">
               <button onClick={() => ask(undefined)}>Cancel</button>
-              <button className="i-primary" onClick={() => run(discard, true)}>
+              <Button
+                kind={discard.type === "discard" ? "danger" : "primary"}
+                onClick={() => run(discard, true)}
+              >
                 {discard.type === "discard" ? "Discard" : "Change sources"}
-              </button>
+              </Button>
             </div>
           </div>
         </Modal>
@@ -815,6 +821,6 @@ function Planner({
           }}
         />
       )}
-    </Modal>
+    </Screen>
   );
 }

@@ -4,11 +4,51 @@ Cheesesauce is a desktop workspace for software development. You can discuss cod
 
 ## Try it
 
-Open Cheesesauce, choose **Continue with ChatGPT**, and allow plan usage in your system browser. Pick a model from your account, attach a small source file, and ask about it. Enter submits a message. Shift+Enter adds a line. Use the square stop button to interrupt a response. Reopen a session from the sidebar to continue it.
+Open Cheesesauce, choose **Continue with ChatGPT**, and allow plan usage in your system browser. Pick a model from your account, attach a small source file, and ask about it. Enter submits a message. Shift+Enter adds a line. Use the square stop button to interrupt a response. Reopen a session under **Conversations** to continue it.
 
 Ordinary chat sends prompts and selected text files to OpenAI. It accepts up to six UTF-8 files totaling 128 KB per turn. Attach only content you intend to share. A file is sent as text, so questions about later edits require attaching the updated file. Chat runs in an empty directory with read-only permissions and shell execution disabled. Choose **Add repository** for code questions, **New local task** or **Plan issue** for implementation.
 
 Manage accounts and plan usage from **Connection settings**. OpenAI determines eligibility, limits, and model access. There is no fallback to API-key billing. The subscription connection follows OpenAI’s [local application sign-in flow](https://developers.openai.com/siwc/token-sharing-open-source) and [Codex integration](https://developers.openai.com/siwc/token-sharing-open-source/codex-app-server). Check [preview limitations](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations) before changing distribution or enabling additional tools.
+
+## Work inside a project
+
+Open **Overview → Manage projects** or use the settings button beside **All work**. Save a checkout, review its checks and optionally link a GitHub repository or Linear team. Choose the project in the switcher above **New**. Returning to a project restores its own view and list filters. The switcher shows checkout paths when names repeat.
+
+- **Overview** shows decisions, runs and recent work. **Conversations**, **Issues**, **Tasks**, **Pull requests** and **Features** narrow the list. A shared feature appears in each participating project. Choose **All work** for unassigned work and cross-project triage.
+- **New** starts a conversation, issue, local task or local diff review. In a conversation, use **Preview** to inspect the project snapshot before sharing code. Selecting a project leaves running tasks alone and sends no code to an agent.
+- **Home** and **Find work** span projects. **Activity** counts tasks across projects, including those queued or running. The project overview also includes other decisions, such as incoming reviews. Choose **Resume** on a work item to pick it back up.
+
+### Find your next task
+
+Press **Ctrl/Cmd+K** to search work across projects. Choose **Projects** to find a checkout by name, repository or branch, or **Actions** to start something new. **Ctrl/Cmd+Shift+P** goes straight to the project switcher, with recently visited projects first. Inside the switcher, **Ctrl/Cmd+←** and **Ctrl/Cmd+→** move between tabs.
+
+On Home or a project list, press **/** to filter. Use **↓** to focus the first match, then **↑** and **↓** to move through the list. **Enter** opens the focused item. Choose a group heading to collapse it. Searching temporarily reveals matches in collapsed groups. Press **Escape** in the filter to clear it.
+
+Press **Space** on a row or choose its eye icon for **Quick look**. Browse with **↑** and **↓**, then press **Escape** to return to the row you just previewed. A task preview can show the plan, changed files and check results. Conversations show recent messages and features show their dependent tasks. Previews use data already on the desktop. They do not refresh checks, contact an agent or mark a request seen.
+
+### Make the workspace yours
+
+Press **?** outside a text field or choose the keyboard icon beside Cheesesauce. **Appearance** switches between Comfortable and Compact spacing and can stop ambient motion. The desktop remembers these settings and the widths of resizable panes. The system’s reduced motion preference takes priority.
+
+- Right-click a work item, issue, project or diff file for actions specific to it. **Shift+F10** opens the menu from the keyboard. Use the arrows to move, Enter to choose and Escape to return.
+- Drag the divider next to the issue list, planning conversation, change navigator or inspector. With a divider focused, use **←** and **→** to resize, **Shift** for larger steps and **Home** or **End** for the limits. Double-click or press **Enter** to reset. Compact windows adapt to the space available.
+- In a local or GitHub review, press **F** outside an editor to focus on the diff. Use **Ctrl/Cmd+F** to search, **J** to jump to the next unread change and **C** to comment on the current change. Escape leaves a comment editor with its draft intact. In focus mode, you can still check results or compare revisions.
+- Choose **Preview agent context** beside a chat, issue or planning message. Expand individual entries to inspect attachments, selected edits, issue data or the plan. The preview is local. An agent may request further source text from the selected snapshot during a turn. Ordinary chats may resume an existing provider conversation.
+
+### Explore the component gallery
+
+Press **Ctrl/Cmd+K**, choose **Actions**, then **Component gallery**. Try a draft, dismiss a notice, select and accept example tasks, or send a message to a local echo. These examples reset when you switch tabs. They use no project data, tracker writes or model calls.
+
+Amber marks a selection or next decision. Lavender identifies agent activity, mint marks completion and coral flags errors or destructive actions. The outline on a feature’s task strip follows your selection. A segment fills only when its task is accepted. A project keeps its pixel icon when renamed, and the landscape on Home and Overview follows your computer’s local time. Preview Lake, Peaks, Coast and City at each time of day under **Foundations**. The landscape follows the saved project ID across renames. **States** shows loading, empty, offline, private draft and confirmed merge examples.
+
+### Take an issue to a draft PR
+
+1. Open **Issues**. Select an assignment or choose a linked tracker to browse its backlog. **Plan issue** starts a task. If a task exists, use its next action, such as **Review plan**, or choose **Plan another task**.
+2. Refine the plan and inspect the checkout, agent, file scope and checks in **Review & run**. Approve only when ready. Follow the run in **Tasks** or open **Activity** from any project.
+3. In review, use the issue number in the header to revisit the request and plan. Leave inline comments, send feedback and compare revisions after checks rerun. You can switch projects mid-comment. The draft stays with its original revision.
+4. **Accept locally** when satisfied. Review the commit, push destination and draft PR separately. The linked PR appears in **Pull requests**. Open it to inspect checks and feedback.
+
+For longer work such as feature planning, integration, target updates and project setup, use the workspace back arrow or Escape to return one level. Finish or save an edit when prompted before switching. Navigation never approves a run, publication or merge.
 
 ## Choose a coding agent
 
@@ -137,7 +177,7 @@ For a multi-repository feature with one combined GitHub PR per repository, choos
 
 Open **Home** with **Ctrl+Shift+H** on Windows or Linux and **Cmd+Shift+H** on macOS. Use **Ctrl/Cmd+K** to jump directly to a task, conversation, issue, saved draft or review request by project, title, issue key or PR number. Arrow keys move through matches and Enter opens the selection. The project filter on Home leaves the issue desk’s current destination alone. Opening a specific assignment or draft switches the desk to that project.
 
-- **Continue** returns to the last task or conversation you worked on. Checking another project needn’t replace it.
+- **Resume** appears on the most recently worked task or conversation in the list.
 - **Needs you** prioritizes uncertain operations, setup problems, failed checks, plans and reviews. A running repair stays in **Running**. Opening an item never approves a plan, starts a command or publishes a change.
 - **Incoming** shows open assignments across accessible GitHub repositories and Linear teams, direct GitHub review requests and Linear review notifications. GitHub discovery skips archived repositories and checks direct requests separately. Enable **Team reviews** to also fetch requests for your teams. Linear supplies an opaque PR identifier in notifications. Open the Linear inbox to check whether the request is still outstanding.
 - Pin work to keep it at the top. Marking something seen changes only this desktop’s queue. Search and **Recent** still include acknowledged items. Updated issues, new notifications and changed PR heads can return to Incoming.
@@ -239,7 +279,7 @@ Run `node --import tsx --test tests/language.integration.ts` after installing th
 
 ## Manage GitHub and Linear issues
 
-Choose **Issues** in the sidebar. Use the project name at the top of the inbox to switch trackers, repositories or teams. You can also change the destination at the top of a new draft.
+Choose **Issues** in the sidebar. Inside a saved project, select a linked tracker or **Browse trackers**. Use the project name at the top of the inbox to switch trackers, repositories or teams. You can also change the destination at the top of a new draft.
 
 ### GitHub
 
@@ -269,7 +309,7 @@ When you ask the issue assistant for help, it receives the instruction, relevant
 
 ## Start a local task
 
-Choose **New local task** in the sidebar. Enter a title and optional requirements, select a trusted local Git checkout and base branch, then choose **Draft plan**. This needs a connected agent and Git. It works without a Git remote, GitHub CLI, or Linear key. The task stays on this device, and planning sends the task description and relevant committed code to the selected agent. Continue with the same approval and review steps below.
+Choose **New → Local task** or the plus beside **Tasks**. Enter a title and optional requirements, select a trusted local Git checkout and base branch, then choose **Draft plan**. This needs a connected agent and Git. It works without a Git remote, GitHub CLI, or Linear key. The task stays on this device, and planning sends the task description and relevant committed code to the selected agent. Continue with the same approval and review steps below.
 
 To associate it with an issue later, open that issue and choose **Link task**. Select **Link** next to the task. **Linked tasks** lets you return to it or remove the link. The app verifies the issue and saves a local reference. Linking preserves the discussion, plan, approval and review, and sends no tracker update.
 
@@ -309,7 +349,7 @@ Windows checks use a fresh [AppContainer](https://learn.microsoft.com/en-us/wind
 
 ## Review and request changes
 
-Open a task awaiting review, or choose **Review local diff** to start from your own changes. For an existing diff, select a trusted Git repository, a comparison branch and optional test commands. The app copies the current tracked and non-ignored untracked files into a new worktree and creates a local branch. The original checkout and staging area stay intact. Revisions to that copy can edit eligible files in the imported diff. Check the file list and commands in the confirmation dialog.
+Open a task awaiting review, or choose **New → Local diff review** to start from your own changes. For an existing diff, select a trusted Git repository, a comparison branch and optional test commands. The app copies the current tracked and non-ignored untracked files into a new worktree and creates a local branch. The original checkout and staging area stay intact. Revisions to that copy can edit eligible files in the imported diff. Check the file list and commands in the confirmation dialog.
 
 1. Click a line number to write feedback. Shift-click another number on the same side of the same hunk to extend the selection. **Add comment** saves a local draft. Use the file or thread counts to jump around. A typed comment survives switching views during this session. Add it to keep it across restarts.
 2. **AI review** starts a separate read-only agent request with eligible diff lines, the plan and check status. It accepts up to 400 KB of serialized context. Verify suggestions before acting on them. Findings start unchecked. The app keeps findings with invalid locations out of the diff.
@@ -375,6 +415,10 @@ On headless Linux, use `xvfb-run -a npm run smoke` for the last command. The pac
 The [desktop workflow](.github/workflows/desktop.yml) runs these checks on native Linux, macOS, and Windows runners. Tests use a temporary profile, a test identity, and a loopback model endpoint. They exercise the real bundled Codex process without spending plan credits. A live user-approved turn remains the check for actual account access.
 
 The packaged issue workflow uses simulated GitHub and Linear services. The [phone test](tests/phone-flow.mjs) uses a phone-sized, sandboxed browser with a temporary certificate pinned to the loopback server. The [pairing tests](tests/phone.test.ts) exercise consent, expiry, replay protection and stale approvals. For a separate read-only check with your GitHub CLI account, run `node --import tsx scripts/check-github.ts OWNER/REPOSITORY` against a repository with issues.
+
+The [component gallery](src/design/Gallery.tsx) renders the same [controls](src/design/Controls.tsx) and [agent inputs](src/design/Agent.tsx) as the application. Use [shared tokens](src/design/tokens.css) for desktop and phone styles. The [gallery workflow](tests/design-flow.mjs) exercises disabled actions, dialog dismissal, task progress, keyboard input and a compact window. The packaged tests also check accessible names, focus return, text contrast, reduced motion, forced colors and a zoomed desktop.
+
+The [visual checks](tests/visual.mjs) compare the gallery, composer and review regions with small RGB tile summaries in [tests/visual](tests/visual). They allow for differences in font rendering. Inspect the corresponding PNG in `release/` when a comparison fails. After an intentional design change, rebuild the package, set `CHEESESAUCE_UPDATE_VISUALS=1` for one local smoke run, review the affected captures and baseline changes, then run the smoke suite normally. CI always compares against the checked-in baselines.
 
 ## Storage and trust boundaries
 

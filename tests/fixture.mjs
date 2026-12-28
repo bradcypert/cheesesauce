@@ -164,6 +164,18 @@ export async function testInference(app, win, authorization) {
     await win.locator("dialog.scrim").waitFor({ state: "hidden" });
     await connectClaude(app, win);
     await win.getByLabel("Attach files").click();
+    await win.getByRole("button", { name: "Preview agent context" }).click();
+    const preview = win.getByRole("dialog", { name: "Agent context" });
+    await preview.getByText("question.ts", { exact: true }).click();
+    await preview.getByText(/const answer = 42/).waitFor();
+    assert.equal(requests.length, 0);
+    await win.keyboard.press("Escape");
+    assert.equal(
+      await win
+        .getByRole("button", { name: "Preview agent context" })
+        .evaluate((el) => el === document.activeElement),
+      true,
+    );
     await win.getByLabel("Send message").click();
     await win
       .getByText("The answer is", { exact: false })
@@ -191,8 +203,12 @@ export async function testInference(app, win, authorization) {
     assert.match(JSON.stringify(requests[1].input), /The answer is/);
     await testPhone(app, win);
     await win.getByText("Response stopped.").waitFor({ timeout: 6000 });
-    await win.getByText("New session", { exact: false }).first().click();
+    await win.getByRole("button", { name: "New session", exact: true }).click();
     await win
+      .getByRole("button", { name: "Conversations", exact: true })
+      .click();
+    await win
+      .locator(".w-item")
       .getByText(/Explain how this code works/)
       .first()
       .click();

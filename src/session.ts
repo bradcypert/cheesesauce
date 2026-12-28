@@ -43,6 +43,22 @@ export class Sessions {
         db.save(record);
       }
   }
+  projectSessions(
+    owner: Pick<Owner, "provider" | "account">,
+    projects: import("./projects/model").Project[],
+  ) {
+    const result: Record<string, string> = {};
+    for (const s of this.records) {
+      const repo = s.repository;
+      if (!repo || s.account !== owner.account || s.provider !== owner.provider)
+        continue;
+      const p = projects.find(
+        (p) => p.identity === repo.identity && p.root === repo.root,
+      );
+      if (p) result[s.id] = p.id;
+    }
+    return result;
+  }
   snapshot(): Snapshot {
     const providers = this.providers.map((p) => p.info());
     return {

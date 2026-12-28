@@ -320,6 +320,15 @@ export class IssueDesk {
         t.project(req.project),
       ]);
       if (
+        req.link &&
+        (req.link.provider !== t.info.id ||
+          req.link.user !== user.id ||
+          req.link.project !== project.id)
+      )
+        throw Error(
+          "The linked tracker or account changed. Check project settings.",
+        );
+      if (
         req.issue &&
         (await t.get(project, req.issue.key)).id !== req.issue.id
       )

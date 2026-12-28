@@ -1,9 +1,10 @@
+import { Button, Modal, Note } from "../design/Controls";
 import { AgentPicker, useAgentChoice } from "../tasks/AgentPicker";
 import { line, type Project } from "../projects/model";
 import { ProjectSelect } from "../projects/view";
 import { useState } from "react";
 import { ChevronDown, FolderOpen, GitBranch } from "lucide-react";
-import { Modal, Note, message } from "../issues/components";
+import { message } from "../issues/components";
 import type { Repository, TaskBridge } from "../tasks/types";
 type Act = TaskBridge["act"];
 export function ImportReview({
@@ -73,6 +74,7 @@ export function ImportReview({
           area stay intact.
         </p>
         <ProjectSelect
+          preferCurrent
           disabled={busy}
           selected={repo?.root}
           use={(r, p) => {
@@ -125,20 +127,19 @@ export function ImportReview({
           </>
         )}
         <AgentPicker value={choice} disabled={busy} />
-        {error && <Note>{error}</Note>}
+        {error && <Note tone="danger">{error}</Note>}
       </div>
       <div className="i-line i-bottom">
         <button disabled={busy} onClick={close}>
           Cancel
         </button>
         <div className="spacer" />
-        <button
-          className="i-primary"
+        <Button
           disabled={!choice.ready || !repo || busy}
           onClick={() => run(true)}
         >
           Open review
-        </button>
+        </Button>
       </div>
     </Modal>
   );

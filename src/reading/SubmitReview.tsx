@@ -1,3 +1,4 @@
+import { Button, Modal, Note } from "../design/Controls";
 import { useState } from "react";
 import {
   Check,
@@ -5,7 +6,7 @@ import {
   GitPullRequestArrow,
   LockKeyhole,
 } from "lucide-react";
-import { Modal, Note, message } from "../issues/components";
+import { message } from "../issues/components";
 import { label } from "../review/diff";
 import type { Audience } from "../workspace/model";
 import type { Memory } from "../workspace/memory";
@@ -141,7 +142,7 @@ export function SubmitReview({
             ).slice(0, 12)}
           </small>
         </div>
-        {error && <Note>{error}</Note>}
+        {error && <Note tone="danger">{error}</Note>}
         {result?.pending ? (
           <>
             <h3>GitHub hasn’t confirmed this review.</h3>
@@ -301,34 +302,27 @@ export function SubmitReview({
         {busy ? (
           <span role="status">Checking GitHub…</span>
         ) : result?.pending ? (
-          <button
-            className="i-primary"
-            onClick={() => act({ source, type: "recoverReview" })}
-          >
+          <Button onClick={() => act({ source, type: "recoverReview" })}>
             Check submission
-          </button>
+          </Button>
         ) : done ? (
-          <button className="i-primary" onClick={exit}>
-            Return to review
-          </button>
+          <Button onClick={exit}>Return to review</Button>
         ) : preview ? (
           <>
             <button onClick={cancel}>Edit review</button>
-            <button
-              className="i-primary"
+            <Button
               onClick={() =>
                 act({ source, type: "submitReview", token: preview.token })
               }
             >
               Submit to GitHub
-            </button>
+            </Button>
           </>
         ) : (
           <>
             <small>Saved on this desktop</small>
             <div className="spacer" />
-            <button
-              className="i-primary"
+            <Button
               disabled={
                 !summary.trim() &&
                 (verdict === "changes" ||
@@ -345,7 +339,7 @@ export function SubmitReview({
               }
             >
               Preview review
-            </button>
+            </Button>
           </>
         )}
       </div>

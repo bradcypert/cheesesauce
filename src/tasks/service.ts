@@ -1315,10 +1315,10 @@ export class Tasks {
           (l) => l.id !== a.issueId || !sameScope(l.scope, a.scope),
         );
       if (a.type === "linkIssue") {
-        const { id, display, title } = await this.issue(a.scope, a.key);
+        const { id, key, display, title } = await this.issue(a.scope, a.key);
         if (id !== a.issueId || !this.list().includes(t))
           throw Error("The issue or task changed. Refresh and try again.");
-        t.links = [...keep(), { scope: a.scope, id, display, title }];
+        t.links = [...keep(), { scope: a.scope, id, key, display, title }];
       } else t.links = keep();
       this.persist(t);
     } else if (a.type === "stop") {

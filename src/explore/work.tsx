@@ -1,12 +1,8 @@
+import { AgentText } from "../design/Agent";
+import { Button, Modal, Note } from "../design/Controls";
 import { useState } from "react";
-import {
-  Check,
-  ArrowUpRight,
-  LoaderCircle,
-  FolderGit2,
-  ListPlus,
-} from "lucide-react";
-import { Modal, Note, ProjectPicker, message } from "../issues/components";
+import { Check, ArrowUpRight, FolderGit2, ListPlus } from "lucide-react";
+import { ProjectPicker, message } from "../issues/components";
 import type { DeskState, Scope } from "../issues/types";
 import type { Session } from "../shared";
 import type { Owner, Work } from "./types";
@@ -180,7 +176,7 @@ export function WorkPanel({
                 ),
             )}
             <h3>How should we split this up?</h3>
-            <textarea
+            <AgentText
               disabled={!!busy}
               aria-label="Breakdown instructions"
               value={instruction}
@@ -310,7 +306,7 @@ export function WorkPanel({
             ))}
           </>
         )}
-        {error && <Note>{error}</Note>}
+        {error && <Note tone="danger">{error}</Note>}
       </div>
       <div className="x-footer">
         {busy === "Generating" ? (
@@ -335,22 +331,19 @@ export function WorkPanel({
             Plan a feature
           </button>
         )}
-        <button
-          className="i-primary"
+        <Button
+          busy={!!busy}
           disabled={
-            !!busy ||
-            (preview
-              ? !chosen.length
-              : !selected.length || selected.length > 12)
+            preview ? !chosen.length : !selected.length || selected.length > 12
           }
           onClick={preview ? save : generate}
         >
-          {busy ? <LoaderCircle className="spin" /> : <ListPlus />}
+          {!busy && <ListPlus />}
           {busy ||
             (preview
               ? "Save selected (" + chosen.length + ")"
               : "Preview work")}
-        </button>
+        </Button>
       </div>
       {picker && (
         <ProjectPicker

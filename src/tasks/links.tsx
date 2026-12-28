@@ -1,7 +1,10 @@
+import { Button, Modal, Note } from "../design/Controls";
 import { useState } from "react";
 import { createPortal } from "react-dom";
-import { Link2 } from "lucide-react";
-import { Modal, Note, message } from "../issues/components";
+import { issueTasks } from "../workspace/projects";
+import { taskItem } from "../workspace/model";
+import { GitBranch, Link2 } from "lucide-react";
+import { message } from "../issues/components";
 import { sameScope, type Scope, type Issue } from "../issues/types";
 import { phaseName, type Task, type TaskBridge } from "./types";
 
@@ -11,18 +14,20 @@ export function TaskLinks({
   tasks,
   act,
   open,
+  plan,
 }: {
   scope: Scope;
   issue: Issue;
   tasks: Task[];
   act: TaskBridge["act"];
   open: (id: string) => void;
+  plan: () => void;
 }) {
   const [show, toggle] = useState(false);
   const [busy, wait] = useState(false);
   const [error, warn] = useState("");
   const local = tasks.filter((t) => t.local);
-  if (!local.length) return null;
+  const existing = issueTasks(tasks, scope, issue.id);
   const linked = (t: Task) =>
     t.links?.some((l) => sameScope(l.scope, scope) && l.id === issue.id);
   const count = local.filter(linked).length;
@@ -45,10 +50,28 @@ export function TaskLinks({
   }
   return (
     <>
-      <button onClick={() => toggle(true)}>
-        <Link2 />
-        {count ? "Linked tasks (" + count + ")" : "Link task"}
-      </button>
+      {existing.map((t) => (
+        <Button
+          kind={existing.length === 1 ? "primary" : "quiet"}
+          key={t.id}
+          onClick={() => open(t.id)}
+          title={t.issue.title}
+        >
+          <GitBranch />
+          {taskItem(t).action}
+          {existing.length > 1 ? " · " + t.issue.title : ""}
+        </Button>
+      ))}
+      <Button kind={!existing.length ? "primary" : "quiet"} onClick={plan}>
+        <GitBranch />
+        {existing.length ? "Plan another task" : "Plan issue"}
+      </Button>
+      {!!local.length && (
+        <button onClick={() => toggle(true)}>
+          <Link2 />
+          {count ? "Linked tasks (" + count + ")" : "Link task"}
+        </button>
+      )}
       {show &&
         createPortal(
           <Modal
@@ -62,7 +85,7 @@ export function TaskLinks({
                 Links stay on this device. Your plan, discussion and issue stay
                 unchanged.
               </p>
-              {error && <Note>{error}</Note>}
+              {error && <Note tone="danger">{error}</Note>}
             </div>
             <div className="i-scroll t-links">
               {local.map((t) => (
@@ -77,16 +100,16 @@ export function TaskLinks({
                       {t.scope.project.name} · {phaseName[t.phase]}
                     </small>
                   </button>
-                  <button
+                  <Button
                     disabled={busy}
-                    className={linked(t) ? "" : "i-primary"}
+                    kind={linked(t) ? "quiet" : "primary"}
                     aria-label={
                       (linked(t) ? "Unlink " : "Link ") + t.issue.title
                     }
                     onClick={() => change(t)}
                   >
                     {linked(t) ? "Unlink" : "Link"}
-                  </button>
+                  </Button>
                 </div>
               ))}
             </div>

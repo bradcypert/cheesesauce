@@ -1,8 +1,9 @@
+import { Note } from "../design/Controls";
 import { useEffect, useState } from "react";
 import { Smartphone } from "lucide-react";
 import type { Task } from "../tasks/types";
 import type { PhoneState, PhoneAction } from "./types";
-import { Note, message } from "../issues/components";
+import { message } from "../issues/components";
 export function SharePlan({ task }: { task: Task }) {
   const [session, set] = useState<PhoneState["session"]>(),
     [error, warn] = useState("");
@@ -52,7 +53,7 @@ export function SharePlan({ task }: { task: Task }) {
           </button>
         </>
       )}
-      {error && <Note>{error}</Note>}
+      {error && <Note tone="danger">{error}</Note>}
     </div>
   );
 }

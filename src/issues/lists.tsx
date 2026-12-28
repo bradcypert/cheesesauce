@@ -1,3 +1,5 @@
+import { useRowMenu, Skeleton } from "../design/Desktop";
+import { Button } from "../design/Controls";
 import {
   UserRound,
   Check,
@@ -67,6 +69,7 @@ export function InboxList({
   changePick,
   more,
 }: InboxProps) {
+  const actions = useRowMenu();
   return (
     <>
       <div className="i-filters">
@@ -142,8 +145,27 @@ export function InboxList({
         <small>Recently updated</small>
       </div>
       <div className="i-scroll">
+        {actions.menu}
+        {loading && !page.items.length && <Skeleton label="Loading issues…" />}
         {page.items.map((i) => (
           <div
+            {...actions.handlers([
+              {
+                name: "Open issue",
+                run: () => inspect(i.id),
+                disabled: working,
+              },
+              {
+                name: picked.includes(i.id) ? "Deselect issue" : "Select issue",
+                run: () => changePick(i.id),
+                disabled:
+                  locked || (!picked.includes(i.id) && picked.length >= 30),
+              },
+              {
+                name: "Copy issue link",
+                run: () => void navigator.clipboard.writeText(i.url),
+              },
+            ])}
             className={"i-row " + (issue?.id === i.id ? "chosen" : "")}
             key={i.id}
           >
@@ -288,13 +310,13 @@ export function DraftList({
       </div>
       {tab === "Drafts" && (
         <div className="i-pad">
-          <button
-            className="i-primary wide"
+          <Button
+            className="wide"
             disabled={!selected.length || locked}
             onClick={() => review(selected)}
           >
             Review selected ({selected.length})
-          </button>
+          </Button>
         </div>
       )}
     </>

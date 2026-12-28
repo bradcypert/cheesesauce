@@ -1,3 +1,4 @@
+import { Button, Modal, Note } from "../design/Controls";
 import { useState } from "react";
 import {
   GitMerge,
@@ -7,7 +8,7 @@ import {
   GitPullRequest,
   ExternalLink,
 } from "lucide-react";
-import { Modal, Note, message } from "../issues/components";
+import { message } from "../issues/components";
 import { milestone, matchesPull } from "./status";
 import type { useTasks } from "../tasks/view";
 export function Related({ tasks }: { tasks: ReturnType<typeof useTasks> }) {
@@ -166,7 +167,7 @@ export function Related({ tasks }: { tasks: ReturnType<typeof useTasks> }) {
                   <RefreshCw />
                   {busy ? "Checking GitHub…" : "Refresh status"}
                 </button>
-                {error && <Note>{error}</Note>}
+                {error && <Note tone="danger">{error}</Note>}
               </>
             )}
             {related.map((x) => (
@@ -187,10 +188,10 @@ export function Related({ tasks }: { tasks: ReturnType<typeof useTasks> }) {
             <div className="i-line i-bottom">
               <button onClick={() => display(false)}>Done</button>
               <div className="spacer" />
-              <button className="i-primary" onClick={follow} disabled={busy}>
+              <Button onClick={follow} disabled={busy}>
                 <CornerDownRight />
                 Report regression
-              </button>
+              </Button>
             </div>
           )}
         </Modal>

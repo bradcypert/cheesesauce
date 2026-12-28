@@ -1,3 +1,4 @@
+import { Button } from "../design/Controls";
 import { useState } from "react";
 import { Search, Plus, Sparkles } from "lucide-react";
 import type { Candidate, Result, Request } from "./model";
@@ -69,10 +70,10 @@ export function Discovery({
             clear();
           }}
         />
-        <button className="i-primary">
+        <Button>
           <Search />
           Search
-        </button>
+        </Button>
       </form>
       {candidates && (
         <>
@@ -88,7 +89,8 @@ export function Discovery({
                 and {candidates.length} candidate issues with the agent.
                 Descriptions and comments stay out.
               </p>
-              <button
+              <Button
+                kind="agent"
                 disabled={!count || stale}
                 onClick={() =>
                   run({
@@ -99,7 +101,7 @@ export function Discovery({
               >
                 <Sparkles />
                 Suggest related issues
-              </button>
+              </Button>
             </div>
           )}
           {!candidates.length && <p>No matching issues. Try another search.</p>}

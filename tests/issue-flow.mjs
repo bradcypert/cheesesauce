@@ -475,6 +475,13 @@ export async function testIssues(app, win) {
   await click("Issues");
   await click("northstar/orbit");
   await win.getByText("What happened").waitFor({ timeout: 5000 });
+  await click("Preview agent context");
+  await dialog
+    .getByText(/#?87 · Session history/)
+    .first()
+    .waitFor();
+  await win.keyboard.press("Escape");
+  assert.equal((await writes()).length, 0);
   await testBacklog(app, win);
   await win.keyboard.press("Control+i");
   await dialog.getByText(/From #87/).waitFor({ timeout: 4000 });

@@ -1,5 +1,6 @@
+import { Button, Modal } from "../design/Controls";
 import { ArrowRight } from "lucide-react";
-import { Modal } from "../issues/components";
+
 import type { Draft, Proposal } from "./model";
 
 function PlanText({ value }: { value: Proposal }) {
@@ -174,9 +175,9 @@ export function ContextPreview({
             ))}
           </details>
         )}
-        <button className="i-primary" onClick={submit}>
+        <Button onClick={submit}>
           {p ? "Suggest revision" : "Draft feature"}
-        </button>
+        </Button>
       </div>
     </Modal>
   );

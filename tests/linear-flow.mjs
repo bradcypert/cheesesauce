@@ -1,3 +1,4 @@
+import { compareRegion } from "./visual.mjs";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
@@ -354,6 +355,15 @@ export async function testLinear(app, win) {
   await win.setViewportSize({ width: 800, height: 650 });
   await click("Change navigator");
   await win.getByRole("navigation", { name: "Changed files" }).waitFor();
+  assert.ok(
+    await win
+      .locator(".g-columns")
+      .evaluate(
+        (el) =>
+          el.querySelector(".g-nav").getBoundingClientRect().right <=
+          el.querySelector(".r-scroll").getBoundingClientRect().left + 1,
+      ),
+  );
   await win.screenshot({ path: "release/review-narrow.png", scale: "css" });
   await click("Hide changes");
   await win.setViewportSize({ width: 1180, height: 792 });
@@ -428,11 +438,17 @@ export async function testLinear(app, win) {
   });
   await click("Refresh review");
   await win.getByText("1 of 83 read").waitFor();
+  await click("Focus mode");
   await click("Since my last review");
   await win.getByText("src/return.test.ts", { exact: false }).first().waitFor();
   await win
     .getByText("Could we cover whitespace here?", { exact: true })
     .waitFor();
+  await win.getByRole("button", { name: "Exit focus mode" }).waitFor();
+  await win.mouse.move(0, 0);
+  await compareRegion(win.locator(".g-shell .r-file").first(), "pr-comparison");
+  await win.screenshot({ path: "release/pr-focus.png", scale: "css" });
+  await click("Exit focus mode");
   await win.screenshot({ path: "release/pr-return.png", scale: "css" });
   await win.reload();
   await win

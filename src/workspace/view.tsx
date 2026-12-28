@@ -1,3 +1,6 @@
+import { useRowMenu } from "../design/Desktop";
+import { Mascot } from "../art";
+import { Button, Modal, Note } from "../design/Controls";
 import { useState, useLayoutEffect, useRef, type ReactNode } from "react";
 import {
   House,
@@ -5,8 +8,11 @@ import {
   RefreshCw,
   Pin,
   PinOff,
-  ArrowRight,
   RotateCcw,
+  Eye,
+  ChevronDown,
+  CircleCheck,
+  ListFilter,
   MessageSquare,
   ClipboardList,
   CircleAlert,
@@ -23,10 +29,13 @@ import {
   X,
 } from "lucide-react";
 import type { AuthorTarget } from "../reading/types";
-import { Modal, shortTime, message } from "../issues/components";
+import { shortTime, message } from "../issues/components";
 import type { Item, Incoming, SourceResult } from "./model";
+import { Horizon } from "./Horizon";
+import { QuickLook, type LocalRecords } from "./QuickLook";
+import { outline } from "./outline";
 import type { Memory } from "./memory";
-const symbols = {
+export const symbols = {
   issue: CircleDot,
   session: MessageSquare,
   plan: ClipboardList,
@@ -37,15 +46,6 @@ const symbols = {
   pause: CirclePause,
   diff: FileDiff,
 };
-const groups = [
-  "Pinned",
-  "Needs you",
-  "My PRs",
-  "Incoming",
-  "Running",
-  "Queued",
-  "Recent",
-];
 export function find(items: Item[], query: string) {
   const words = query.trim().toLowerCase().split(/\s+/);
   return items.filter((i) => {
@@ -56,92 +56,12 @@ export function find(items: Item[], query: string) {
   });
 }
 type Props = { items: Item[]; open: (item: Item) => void };
-export function Switcher({
-  items,
-  open,
-  close,
-}: { close: () => void } & Props) {
-  const [q, set] = useState(""),
-    [cursor, move] = useState<string>();
-  const list = find(items, q).slice(0, 60);
-  const active = Math.max(
-    0,
-    list.findIndex((i) => i.id === cursor),
-  );
-  useLayoutEffect(() => {
-    const frame = requestAnimationFrame(() =>
-      document.querySelector<HTMLInputElement>(".w-switch input")?.focus(),
-    );
-    return () => cancelAnimationFrame(frame);
-  }, []);
-  return (
-    <Modal title="Find work" narrow close={close}>
-      <div className="w-switch">
-        <label>
-          <Search />
-          <input
-            autoFocus
-            aria-label="Find work"
-            placeholder="Project, title, issue or PR"
-            value={q}
-            onChange={(e) => {
-              set(e.target.value);
-              move(undefined);
-            }}
-            onKeyDown={(e) => {
-              if (!list.length) return;
-              if (e.key === "Enter") {
-                e.preventDefault();
-                open(list[active]);
-              }
-              if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-                e.preventDefault();
-                const target =
-                  (active + (e.key === "ArrowUp" ? -1 : 1) + list.length) %
-                  list.length;
-                move(list[target].id);
-                document
-                  .getElementById("result-" + target)
-                  ?.scrollIntoView({ block: "nearest" });
-              }
-            }}
-          />
-        </label>
-        <div className="w-results">
-          {list.map((i, n) => {
-            const Icon = symbols[i.icon];
-            return (
-              <button
-                id={"result-" + n}
-                key={i.id}
-                className={n === active ? "chosen" : ""}
-                onClick={() => open(i)}
-              >
-                <Icon />
-                <span>
-                  {i.title}
-                  <small>
-                    {i.project} · {i.reason} <Elapsed since={i.started} />
-                  </small>
-                </span>
-                <ChevronRight />
-              </button>
-            );
-          })}
-          {!list.length && <p>No matching work in your projects.</p>}
-        </div>
-      </div>
-    </Modal>
-  );
-}
 export function WorkspaceNav({
   home,
   search,
   active,
-  count,
 }: {
   active: boolean;
-  count: number;
   home: () => void;
   search: () => void;
 }) {
@@ -154,7 +74,7 @@ export function WorkspaceNav({
         onClick={home}
       >
         <House />
-        Home{count > 0 && <span title="Incoming">{count}</span>}
+        Home
         <kbd>{mod} ⇧ H</kbd>
       </button>
       <button onClick={search} aria-label="Find work">
@@ -183,8 +103,10 @@ function meta(i: Item) {
   return i.reason + (i.group === "Recent" ? " · " + shortTime(i.updated) : "");
 }
 export function Home({
+  records,
   items,
   open,
+  page,
   book,
   toggle,
   refresh,
@@ -203,6 +125,8 @@ export function Home({
   preview,
   close,
 }: Props & {
+  records: LocalRecords;
+  page?: ReturnType<typeof import("./ProjectRail").sectionPage>;
   book: Memory;
   toggle: () => void;
   refresh: () => void;
@@ -225,9 +149,10 @@ export function Home({
     [url, setUrl] = useState(""),
     [problem, setProblem] = useState(""),
     [resolving, setResolving] = useState(false);
-  const [project, pick] = useState(() => book.get("project", "")),
+  const prefix = page ? page.key + ":" : "";
+  const [project, pick] = useState(() => (page ? "" : book.get("project", ""))),
     [pins, pin] = useState<string[]>(() => book.get("pins", [])),
-    [q, search] = useState(() => book.get("query", "")),
+    [q, search] = useState(() => book.get(prefix + "query", "")),
     [team, teams] = useState(() => book.get("teams", false));
   const scroll = useRef<HTMLDivElement>(null);
   const projects = new Map(
@@ -250,6 +175,60 @@ export function Home({
   );
   const resume = visible.find((i) => i.id === last);
   const activePins = new Set(pins);
+  const [collapsed, fold] = useState<string[]>(() =>
+    book.get(prefix + "collapsed", []),
+  );
+  const [peek, inspect] = useState<string>();
+  const filter = useRef<HTMLInputElement>(null);
+  const grouped = outline(visible, pins, q ? [] : collapsed, resume?.id);
+  const ordered = grouped.flatMap((g) => (g.folded ? [] : g.list));
+  const at = peek ? ordered.findIndex((i) => i.id === peek) : -1;
+  const scenic = !page || page.section === "Overview";
+  function rows() {
+    return Array.from(
+      scroll.current?.querySelectorAll<HTMLButtonElement>("[data-item]") ?? [],
+    );
+  }
+  function focusItem(id: string) {
+    const button = rows().find((b) => b.dataset.item === id);
+    button?.focus({ preventScroll: true });
+    button?.scrollIntoView({ block: "nearest" });
+  }
+  function closeLook() {
+    inspect(undefined);
+    if (peek) requestAnimationFrame(() => focusItem(peek));
+  }
+  function query(text: string) {
+    search(text);
+    book.put(prefix + "query", text);
+  }
+  useLayoutEffect(() => {
+    if (peek && at < 0) inspect(undefined);
+  }, [peek, at]);
+  useLayoutEffect(() => {
+    function shortcut(e: KeyboardEvent) {
+      if (
+        e.isComposing ||
+        e.defaultPrevented ||
+        e.ctrlKey ||
+        e.metaKey ||
+        e.altKey ||
+        document.querySelector('dialog[open],[role="dialog"]') ||
+        !scroll.current?.offsetWidth ||
+        (e.target instanceof HTMLElement &&
+          (e.target.isContentEditable ||
+            e.target.closest("input,textarea,select")))
+      )
+        return;
+      if (e.key === "/") {
+        e.preventDefault();
+        filter.current?.focus();
+        filter.current?.select();
+      }
+    }
+    document.addEventListener("keydown", shortcut);
+    return () => document.removeEventListener("keydown", shortcut);
+  }, []);
   const restoredFocus = useRef(false);
   const updated = sources.flatMap((s) => (s.checked ? [s.checked] : []));
   useLayoutEffect(() => {
@@ -261,9 +240,9 @@ export function Home({
       !document.activeElement?.closest("aside")
     )
       return;
-    const pos = book.get("scroll", 0);
+    const pos = book.get(prefix + "scroll", 0);
     el.scrollTop = pos;
-    const id = book.get("focus", "");
+    const id = book.get(prefix + "focus", "");
     const row = Array.from(
       el.querySelectorAll<HTMLElement>("[data-item]"),
     ).find((e) => e.dataset.item === id);
@@ -279,16 +258,56 @@ export function Home({
     }
   }, [book, items.length]);
   function enter(i: Item) {
-    book.put("focus", i.id);
-    book.put("scroll", scroll.current?.scrollTop);
+    book.put(prefix + "focus", i.id);
+    book.put(prefix + "scroll", scroll.current?.scrollTop);
     open(i);
   }
+  const actions = useRowMenu();
   function render(i: Item) {
     const Icon = symbols[i.icon],
       pinned = activePins.has(i.id);
+    function togglePin() {
+      const next = pinned ? pins.filter((k) => k !== i.id) : [i.id, ...pins];
+      pin(next);
+      book.put("pins", next);
+    }
     return (
       <div
-        className={"w-entry" + (i.source?.authored ? " w-authored" : "")}
+        {...actions.handlers([
+          { name: "Open", run: () => enter(i) },
+          { name: "Quick look", run: () => inspect(i.id) },
+          { name: pinned ? "Unpin" : "Pin to Home", run: togglePin },
+          {
+            name: "Copy title",
+            run: () => void navigator.clipboard.writeText(i.title),
+          },
+        ])}
+        className={
+          "w-entry" +
+          (i.source?.authored ? " w-authored" : "") +
+          (i === resume && !q ? " is-resume" : "")
+        }
+        onKeyDown={(e) => {
+          if (
+            !(e.target instanceof HTMLElement) ||
+            !e.target.dataset.item ||
+            e.altKey ||
+            e.ctrlKey ||
+            e.metaKey
+          )
+            return;
+          const n = ordered.indexOf(i);
+          if (e.key === " ") {
+            e.preventDefault();
+            if (!e.repeat) inspect(i.id);
+          }
+          if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+            e.preventDefault();
+            const next = ordered[n + (e.key === "ArrowDown" ? 1 : -1)];
+            if (next) focusItem(next.id);
+            else if (!n && e.key === "ArrowUp") filter.current?.focus();
+          }
+        }}
         key={i.id}
       >
         {i.source?.authored ? (
@@ -296,13 +315,14 @@ export function Home({
             row={i.source}
             title={() => enter(i)}
             review={(focus) => {
-              book.put("focus", i.id);
+              book.put(prefix + "focus", i.id);
               review(i.source!, focus);
             }}
             openTask={openTask}
           />
         ) : (
           <button
+            aria-keyshortcuts="Space"
             data-item={i.id}
             className={"w-item w-" + i.icon}
             onClick={() => enter(i)}
@@ -310,9 +330,9 @@ export function Home({
             <Icon />
             <span>
               <strong>{i.title}</strong>
-              <small title={i.latest}>
-                {meta(i)} {i.agent && " · " + i.agent}{" "}
-                <Elapsed since={i.started} /> {i.latest && " · " + i.latest}
+              <small title={[i.agent, i.latest].filter(Boolean).join(" · ")}>
+                {meta(i)} <Elapsed since={i.started} />{" "}
+                {i.latest && " · " + i.latest}
               </small>
             </span>
             <span className="w-project" title={i.project}>
@@ -322,6 +342,17 @@ export function Home({
               {i.action}
               <ChevronRight />
             </span>
+          </button>
+        )}
+        {i === resume && !q && (
+          <button
+            className="w-continue"
+            aria-label="Continue"
+            title={"Continue " + i.title}
+            onClick={() => enter(i)}
+          >
+            <RotateCcw />
+            Resume
           </button>
         )}
         {i.linked
@@ -364,16 +395,18 @@ export function Home({
           ) : null,
         )}
         <button
+          className="w-peek"
+          aria-label={"Preview " + i.title}
+          title="Quick look (Space)"
+          onClick={() => inspect(i.id)}
+        >
+          <Eye />
+        </button>
+        <button
           aria-label={(pinned ? "Unpin " : "Pin ") + i.title}
           title={pinned ? "Unpin" : "Pin to Home"}
           className={"w-pin " + (pinned ? "on" : "")}
-          onClick={() => {
-            const next = pinned
-              ? pins.filter((k) => k !== i.id)
-              : [i.id, ...pins];
-            pin(next);
-            book.put("pins", next);
-          }}
+          onClick={togglePin}
         >
           {pinned ? <PinOff /> : <Pin />}
         </button>
@@ -382,23 +415,143 @@ export function Home({
   }
   const reset = () => {
     pick("");
-    search("");
-    book.put("project", "");
-    book.put("query", "");
+    query("");
+    if (!page) book.put("project", "");
   };
   return (
     <div
-      className="w-page"
+      className={page?.scoped ? "w-page project-page" : "w-page"}
       ref={scroll}
-      onScroll={(e) => book.put("scroll", e.currentTarget.scrollTop)}
+      onScroll={(e) => book.put(prefix + "scroll", e.currentTarget.scrollTop)}
     >
+      {actions.menu}
       <div className="w-inner">
-        <div className="w-head">
+        <div className={scenic ? "w-head scenic" : "w-head"}>
+          {scenic && <Horizon project={page?.projectId} />}
           <button aria-label="Toggle sidebar" onClick={toggle}>
             <PanelLeft />
           </button>
-          <h1>Home</h1>
+          <div className="page-heading">
+            <h1>{page?.title ?? "Home"}</h1>
+            <small>{page?.subtitle ?? "Across all projects"}</small>
+          </div>
           <div className="spacer" />
+        </div>
+        <div className="w-filters">
+          <label>
+            <Search />
+            <input
+              ref={filter}
+              aria-keyshortcuts="/"
+              placeholder="Filter work"
+              aria-label="Filter work"
+              value={q}
+              onChange={(e) => query(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing) return;
+                if (e.key === "Escape") {
+                  e.stopPropagation();
+                  if (q) query("");
+                  else e.currentTarget.blur();
+                } else if (
+                  ordered.length &&
+                  (e.key === "ArrowDown" || e.key === "Enter")
+                ) {
+                  e.preventDefault();
+                  if (e.key === "ArrowDown") focusItem(ordered[0].id);
+                  else enter(ordered[0]);
+                }
+              }}
+            />
+            {q ? (
+              <button
+                aria-label="Clear search"
+                onClick={() => {
+                  query("");
+                  filter.current?.focus();
+                }}
+              >
+                <X />
+              </button>
+            ) : (
+              <kbd>/</kbd>
+            )}
+          </label>
+          {!page && (
+            <select
+              aria-label="Filter by project"
+              value={project}
+              onChange={(e) => {
+                pick(e.target.value);
+                book.put("project", e.target.value);
+              }}
+            >
+              <option value="">All projects</option>
+              {project && !projects.has(project) && (
+                <option value={project}>Saved project</option>
+              )}
+              {[...projects]
+                .sort((a, b) => a[1].localeCompare(b[1]))
+                .map(([id, name]) => (
+                  <option key={id} value={id}>
+                    {name}
+                  </option>
+                ))}
+            </select>
+          )}
+          {page?.tools}
+          {(!page || page.section === "Pull requests") && (
+            <button className="w-open-pr" onClick={() => setPaste(true)}>
+              <GitPullRequest />
+              Open my PR
+            </button>
+          )}
+        </div>
+        {error && (
+          <div className="w-warning">
+            <Note tone="danger">{error}</Note>
+          </div>
+        )}
+        <div className="w-sync">
+          {!!sources.length &&
+            (!page ||
+              ["Overview", "Issues", "Pull requests"].includes(
+                page.section,
+              )) && (
+              <details className="w-health">
+                <summary>
+                  {sources.some((s) => s.warning || s.partial) ? (
+                    <CircleAlert className="attention" />
+                  ) : (
+                    <CircleCheck />
+                  )}
+                  <span>
+                    {sources.some((s) => s.warning || s.partial)
+                      ? "Some sources need attention"
+                      : sources.some((s) => s.limited)
+                        ? "Connected sources · Showing recent results"
+                        : "Connected sources"}
+                  </span>
+                  <ChevronDown />
+                </summary>
+                {sources.map((s) => (
+                  <p key={s.name}>
+                    {s.name}
+                    {s.checked && " · " + shortTime(s.checked)}
+                    {" · " +
+                      s.rows.length +
+                      (s.rows.length === 1 ? " item" : " items")}
+                    {s.limited &&
+                      " · Showing the most recently updated results. More are available in the tracker."}
+                    {s.warning
+                      ? " · " + s.warning
+                      : s.partial
+                        ? " · Partial results"
+                        : ""}
+                  </p>
+                ))}
+              </details>
+            )}
           <small role="status">
             {busy
               ? "Checking sources…"
@@ -406,117 +559,38 @@ export function Home({
                 ? "Checked " + shortTime(Math.min(...updated))
                 : "Local work"}
           </small>
-          <button className="w-open-pr" onClick={() => setPaste(true)}>
-            <GitPullRequest />
-            Open my PR
-          </button>
           <button className="w-refresh" disabled={busy} onClick={refresh}>
             <RefreshCw className={busy ? "spin" : ""} />
             Refresh
           </button>
-        </div>
-        <div className="w-filters">
-          <label>
-            <Search />
-            <input
-              placeholder="Filter work"
-              aria-label="Filter work"
-              value={q}
-              onChange={(e) => {
-                search(e.target.value);
-                book.put("query", e.target.value);
-              }}
-            />
-          </label>
-          <select
-            aria-label="Filter by project"
-            value={project}
-            onChange={(e) => {
-              pick(e.target.value);
-              book.put("project", e.target.value);
-            }}
-          >
-            <option value="">All projects</option>
-            {project && !projects.has(project) && (
-              <option value={project}>Saved project</option>
+          {(!page || ["Overview", "Pull requests"].includes(page.section)) &&
+            sources.some((s) => s.supportsTeamReviews) && (
+              <label>
+                <input
+                  type="checkbox"
+                  disabled={busy}
+                  checked={team}
+                  onChange={(e) => {
+                    teams(e.target.checked);
+                    changeTeams(e.target.checked);
+                  }}
+                />
+                Team reviews
+              </label>
             )}
-            {[...projects]
-              .sort((a, b) => a[1].localeCompare(b[1]))
-              .map(([id, name]) => (
-                <option key={id} value={id}>
-                  {name}
-                </option>
-              ))}
-          </select>
-          {sources.some((s) => s.supportsTeamReviews) && (
-            <label>
-              <input
-                type="checkbox"
-                disabled={busy}
-                checked={team}
-                onChange={(e) => {
-                  teams(e.target.checked);
-                  changeTeams(e.target.checked);
-                }}
-              />
-              Team reviews
-            </label>
-          )}
         </div>
-        {error && (
-          <p className="w-warning" role="alert">
-            {error}
-          </p>
-        )}
-        {!!sources.length && (
-          <details className="w-health">
-            <summary>
-              {sources.some((s) => s.warning || s.partial)
-                ? "Some sources need attention"
-                : sources.some((s) => s.limited)
-                  ? "Connected sources · Showing recent results"
-                  : "Connected sources"}
-            </summary>
-            {sources.map((s) => (
-              <p key={s.name}>
-                {s.name}
-                {s.checked && " · " + shortTime(s.checked)}
-                {" · " +
-                  s.rows.length +
-                  (s.rows.length === 1 ? " item" : " items")}
-                {s.limited &&
-                  " · Showing the most recently updated results. More are available in the tracker."}
-                {s.warning
-                  ? " · " + s.warning
-                  : s.partial
-                    ? " · Partial results"
-                    : ""}
-              </p>
-            ))}
-          </details>
-        )}
-        {resume && !q && (
-          <div className="w-resume">
-            <div>
-              <small>
-                <RotateCcw />
-                Continue · {resume.project}
-              </small>
-              <h2>{resume.title}</h2>
-              <p>{meta(resume)}</p>
-            </div>
-            <button className="i-primary" onClick={() => enter(resume)}>
-              Continue
-              <ArrowRight />
-            </button>
-          </div>
-        )}
         {!visible.length && (
           <div className="w-empty">
-            <House />
-            <h2>{project || q ? "No matches" : "Your workspace is ready"}</h2>
+            {q || project ? <ListFilter /> : <Mascot mood="empty" />}
+            <h2>
+              {project || q
+                ? "No matches"
+                : (page?.empty ?? "Your workspace is ready")}
+            </h2>
             {project || q ? (
               <button onClick={reset}>Clear filters</button>
+            ) : page ? (
+              <p>{page.hint}</p>
             ) : (
               <>
                 <p>
@@ -528,31 +602,51 @@ export function Home({
             )}
           </div>
         )}
-        {groups.map((g) => {
-          const list = visible
-            .filter(
-              (i) =>
-                (activePins.has(i.id) ? "Pinned" : i.group) === g &&
-                (i !== resume || g !== "Recent" || q),
-            )
-            .sort((a, b) =>
-              g === "Pinned"
-                ? pins.indexOf(a.id) - pins.indexOf(b.id)
-                : a.priority - b.priority ||
-                  b.updated - a.updated ||
-                  a.id.localeCompare(b.id),
-            );
-          return list.length ? (
-            <div className="w-group" key={g}>
-              <h2>
+        {grouped.map(({ name: g, list, folded }) => (
+          <section className="w-group" key={g}>
+            <h2>
+              <button
+                disabled={!!q}
+                aria-expanded={!folded}
+                onClick={() => {
+                  const next = folded
+                    ? collapsed.filter((c) => c !== g)
+                    : [...collapsed, g];
+                  fold(next);
+                  book.put(prefix + "collapsed", next);
+                }}
+              >
+                <ChevronDown />
                 {g} <small>{list.length}</small>
-                {g === "Incoming" && <span>Assignments and reviews</span>}
-              </h2>
-              {list.map(render)}
-            </div>
-          ) : null;
-        })}
+              </button>
+              {g === "Incoming" ? (
+                <span>Assignments and reviews</span>
+              ) : (
+                !folded &&
+                ordered[0] === list[0] && (
+                  <span className="look-hint">
+                    <kbd>Space</kbd> Quick look
+                  </span>
+                )
+              )}
+            </h2>
+            {!folded && list.map(render)}
+          </section>
+        ))}
       </div>
+      {at >= 0 && (
+        <QuickLook
+          records={records}
+          list={ordered}
+          index={at}
+          choose={inspect}
+          close={closeLook}
+          open={(i) => {
+            inspect(undefined);
+            enter(i);
+          }}
+        />
+      )}
       {paste && (
         <Modal narrow title="Open my PR" close={() => setPaste(false)}>
           <form
@@ -581,13 +675,13 @@ export function Home({
               />
             </label>
             {problem && (
-              <p className="w-warning" role="alert">
-                {problem}
-              </p>
+              <div className="w-warning">
+                <Note tone="danger">{problem}</Note>
+              </div>
             )}
-            <button className="i-primary" disabled={resolving || !url.trim()}>
+            <Button disabled={resolving || !url.trim()}>
               {resolving ? "Checking access…" : "Open pull request"}
-            </button>
+            </Button>
           </form>
         </Modal>
       )}
@@ -613,21 +707,13 @@ export function Home({
                     <div className="i-line">
                       {r.kind === "review" &&
                         r.scope?.provider === "github" && (
-                          <button
-                            className="i-primary"
-                            onClick={() => review(r)}
-                          >
-                            Review PR
-                          </button>
+                          <Button onClick={() => review(r)}>Review PR</Button>
                         )}
                       {r.url && (
-                        <button
-                          className="i-primary"
-                          onClick={() => external(r)}
-                        >
+                        <Button onClick={() => external(r)}>
                           <ExternalLink />
                           Open in {r.provider}
-                        </button>
+                        </Button>
                       )}
                       <button onClick={() => ack(r)}>
                         <Check />
@@ -639,7 +725,7 @@ export function Home({
                   </div>
                 ),
             )}
-            {error && <p role="alert">{error}</p>}
+            {error && <Note tone="danger">{error}</Note>}
             <button onClick={close}>
               <X />
               Close preview

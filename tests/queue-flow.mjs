@@ -54,6 +54,11 @@ export function queueFixture() {
     const click = (name) =>
       win.getByRole("button", { name, exact: true }).click({ timeout: 8000 });
     const panel = win.getByRole("dialog", { name: "Task activity" });
+    await click("Switch project");
+    await win
+      .getByRole("dialog", { name: "Switch project" })
+      .getByText("Counter", { exact: true })
+      .click();
     for (const [index, title] of names.entries()) {
       await click("New local task");
       await win.getByLabel("Task title").fill(title);
@@ -61,7 +66,10 @@ export function queueFixture() {
         await win
           .getByLabel("Implement with", { exact: true })
           .selectOption({ label: "Claude Code · claude-sonnet-fixture" });
-      await click("Choose a local Git repository");
+      await win
+        .getByRole("dialog")
+        .getByText(/sample-repo$/)
+        .waitFor();
       await win.getByLabel("Base branch").waitFor();
       await click("Draft plan");
       await win
@@ -108,9 +116,9 @@ export function queueFixture() {
     await feedback.fill(draft);
     gates.get(0)();
     await win
-      .locator(".t-rail button")
-      .filter({ hasText: names[0] })
-      .getByText(/Review · R1/)
+      .locator(
+        '.activity-toggle [title^="Needs you"][title*="Sort recent projects"]',
+      )
       .waitFor({ timeout: 30000 });
     assert.equal(
       await feedback.evaluate((el) => el === document.activeElement),
@@ -130,7 +138,10 @@ export function queueFixture() {
     assert.equal(await feedback.inputValue(), draft);
     await click("New local task");
     await win.getByLabel("Task title").fill("Keep pinned tasks visible");
-    await click("Choose a local Git repository");
+    await win
+      .getByRole("dialog")
+      .getByText(/sample-repo$/)
+      .waitFor();
     await win.getByLabel("Base branch").waitFor();
     await click("Draft plan");
     await win
@@ -143,7 +154,7 @@ export function queueFixture() {
       .first()
       .waitFor({ timeout: 20000 });
     await click("Test together");
-    const group = win.getByRole("dialog", { name: "Test together" });
+    const group = win.getByRole("region", { name: "Test together" });
     const press = (name) =>
       group
         .getByRole("button", { name, exact: true })
@@ -222,7 +233,7 @@ export function queueFixture() {
     console.log(
       "Combined preview, agent suggestion, restored resolution, isolated checks and source navigation passed.",
     );
-    await win.getByText("New session", { exact: false }).first().click();
+    await win.getByRole("button", { name: "New session", exact: true }).click();
     console.log(
       "Parallel Codex and Claude tasks, queue hold, resume, automatic dispatch and review passed.",
     );

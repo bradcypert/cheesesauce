@@ -91,6 +91,21 @@ jobs:
         run: xvfb-run -a npm run smoke
       - if: runner.os != 'Linux'
         run: npm run smoke
+      # Limit failure artifacts to deterministic crops from the simulated workflows.
+      - name: Save visual comparisons on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-comparisons-${{ matrix.os }}
+          path: |
+            release/scene-*.png
+            release/workflow-compact.png
+            release/agent-compact.png
+            release/review-tools.png
+            release/inline-feedback.png
+            release/pr-comparison.png
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Preserve executable permissions in the artifact
         shell: bash
         run: tar -C release -czf desktop.tar.gz $(cd release && echo Cheesesauce-*)

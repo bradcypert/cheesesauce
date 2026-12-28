@@ -1,6 +1,7 @@
+import { Button, Modal, Note } from "../design/Controls";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, Pin, ScanSearch, X } from "lucide-react";
-import { Modal, message } from "../issues/components";
+import { message } from "../issues/components";
 import type { FileDiff } from "../review/diff";
 import type {
   Hit,
@@ -273,7 +274,7 @@ export function Inspect({
         {pin && excerpt(pin, true)}
         {current && excerpt(current)}
         {busy && <small role="status">{busy}</small>}
-        {error && <p role="alert">{error}</p>}
+        {error && <Note tone="danger">{error}</Note>}
         {info?.warning && <p>{info.warning}</p>}
         {!info?.server && (
           <button
@@ -344,8 +345,7 @@ export function Inspect({
                 <div key={f}>{f}</div>
               ))}
             </details>
-            <button
-              className="i-primary"
+            <Button
               onClick={() => {
                 confirm(undefined);
                 void run(
@@ -358,7 +358,7 @@ export function Inspect({
               {preview.server
                 ? "Enable local navigation"
                 : "Search these files"}
-            </button>
+            </Button>
           </div>
         </Modal>
       )}

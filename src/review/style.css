@@ -8,7 +8,7 @@
   padding: 17px 22px 10px;
 }
 .r-title h2 {
-  font-size: 21px;
+  font-size: var(--heading);
   margin-bottom: 6px;
 }
 .r-title .i-line {
@@ -20,7 +20,6 @@
 .r-foot button {
   white-space: nowrap;
 }
-.r-state,
 .r-branch,
 .r-analysis,
 .r-file summary,
@@ -30,11 +29,6 @@
   display: flex;
   align-items: center;
   gap: 6px;
-}
-.r-state {
-  font-weight: 600;
-  font-size: 13px;
-  color: var(--green);
 }
 .r-branch {
   margin-left: 6px;
@@ -46,15 +40,15 @@
 }
 .r-work .r-pass,
 .r-work .r-pass:hover {
-  color: var(--green);
+  color: var(--success);
 }
 .r-work .r-fail {
-  color: #ffaaa4;
+  color: var(--danger);
 }
 .r-tools,
 .r-foot {
   flex-shrink: 0;
-  border-block: 1px solid var(--edge);
+  border-block: 1px solid var(--line);
   padding: 9px 16px;
   background: #202129;
   min-height: 50px;
@@ -79,9 +73,9 @@
 .r-file {
   overflow: clip;
   border-radius: 10px;
-  border: 1px solid #373843;
+  border: 1px solid var(--line);
   margin: 0 0 14px;
-  background: #16171e;
+  background: var(--rail);
 }
 .r-file summary {
   position: sticky;
@@ -92,7 +86,7 @@
   padding: 11px 14px;
   gap: 10px;
   cursor: pointer;
-  border-bottom: 1px solid var(--edge);
+  border-bottom: 1px solid var(--line);
 }
 .r-file summary code {
   white-space: pre-wrap;
@@ -156,11 +150,11 @@
 }
 .r-line button svg {
   position: absolute;
-  background: var(--amber);
+  background: var(--accent);
   color: #221c0f;
   right: -6px;
   top: 3px;
-  border-radius: 5px;
+  border-radius: var(--radius-small);
   opacity: 0;
 }
 .r-line:hover button:enabled svg,
@@ -170,7 +164,7 @@
 }
 .r-line:hover,
 .r-line.focus {
-  box-shadow: inset 3px 0 var(--amber);
+  box-shadow: inset 3px 0 var(--accent);
   background: #38312a;
 }
 .r-thread,
@@ -185,7 +179,7 @@
   scroll-margin-top: 70px;
 }
 .r-thread {
-  border-left: 3px solid var(--lav);
+  border-left: 3px solid var(--agent);
 }
 .r-thread.resolved {
   border-color: #42554f;
@@ -195,7 +189,7 @@
 .r-thread label,
 .r-editor small,
 .r-thread small {
-  font-size: 12px;
+  font-size: var(--caption);
 }
 .r-thread label {
   cursor: pointer;
@@ -203,7 +197,7 @@
 }
 .r-thread p {
   white-space: pre-wrap;
-  font-size: 14px;
+  font-size: var(--body);
   color: #e9e9f0;
   margin: 6px 0;
 }
@@ -217,7 +211,7 @@
   flex-wrap: wrap;
 }
 .r-actions button {
-  font-size: 12px;
+  font-size: var(--caption);
   padding: 4px 7px;
   color: #c7c5d9;
 }
@@ -229,10 +223,9 @@
   margin-top: 10px;
   padding-top: 10px;
 }
-.r-reply strong,
 .r-ai,
 .r-work button.r-ai {
-  color: var(--lav);
+  color: var(--agent);
 }
 .r-thread pre {
   white-space: pre-wrap;
@@ -249,7 +242,7 @@
   min-height: 68px;
   resize: vertical;
   line-height: 1.55;
-  font-size: 14px;
+  font-size: var(--body);
   padding: 7px;
   background: #1d1e26;
   margin-bottom: 8px;
@@ -278,7 +271,7 @@
 .r-analysis,
 .r-outdated > strong {
   color: #cebdf6;
-  font-size: 13px;
+  font-size: var(--control);
 }
 .r-outdated .r-thread {
   margin: 8px 0;
@@ -288,34 +281,10 @@
   gap: 10px;
   line-height: 1.5;
 }
-.r-pop {
-  position: absolute;
-  top: 184px;
-  right: 20px;
-  width: min(420px, 90%);
-  padding: 12px 40px 12px 12px;
-  border-radius: 10px;
-  background: #272831;
-  box-shadow: 0 12px 24px #0006;
-  border: 1px solid #474858;
-  z-index: 3;
-  overflow: auto;
-  max-height: 42%;
-}
-.r-pop button span {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.r-pop .r-hide {
-  position: absolute;
-  right: 6px;
-  top: 7px;
-}
 .r-summary {
   margin: 0 0 13px;
   color: #bdbeca;
-  font-size: 13px;
+  font-size: var(--control);
 }
 .r-summary summary {
   font-weight: 550;
@@ -338,12 +307,12 @@
   }
   .r-tools button,
   .r-foot button {
-    font-size: 12px;
+    font-size: var(--caption);
     padding: 7px;
   }
   .r-tools select {
     max-width: 134px;
-    font-size: 12px;
+    font-size: var(--caption);
   }
   .r-scroll {
     padding: 10px;
@@ -362,7 +331,7 @@
     padding: 0 8px;
   }
   .r-work .i-top strong {
-    font-size: 13px;
+    font-size: var(--control);
   }
   .r-meta {
     padding-left: 14px;
@@ -388,7 +357,7 @@
 }
 .r-file .r-line:hover,
 .r-file .r-line.focus {
-  box-shadow: inset 3px 0 var(--amber);
+  box-shadow: inset 3px 0 var(--accent);
   background: #39322c;
 }
 .r-tip {
@@ -404,7 +373,7 @@
 }
 .r-tip small {
   margin-left: auto;
-  font-size: 12px;
+  font-size: var(--caption);
 }
 .r-file .r-thread code {
   font: 12px Jet;

@@ -1064,3 +1064,98 @@ Use disposable repositories and a simulated GitHub host on Linux, macOS and Wind
 3. Change the API head while the storefront waits. Confirm the pause, preserve the storefront merge, compare the new API diff and require fresh verification and approval for only the remaining PR.
 4. In separate runs, change a target, withdraw an approval, fail a required check, remove a queue entry and stop the batch manually. Confirm no further submissions and an actionable explanation in each case.
 5. Lose the response after GitHub accepts an enqueue and again after a direct merge. Restart and reconcile both outcomes without duplicates. Simulate an external merge of a different revision and verify it cannot silently advance the sequence.
+
+## Milestone 24 · Redesign the desktop around everyday work
+
+**Confirmed direction.** Make the workflows Cheesesauce already supports easier to find, move between and finish. Refactor the parts of the desktop that force each workflow to invent its own navigation, status and controls. Defer the earlier proposal for post-merge verification and release investigation.
+
+**Confirmed starting point.** Open inside one project. Bring its conversations, issues, tasks and pull requests together, with a stable place to switch projects. The first complete redesign follows one issue through planning, implementation, review and delivery. Use that journey to establish the patterns for the rest of the desktop.
+
+### Where the current interface gets in the way
+
+- In the same desktop fixture, Activity shows 5 under **Needs you**, Home has a badge of 4 for incoming work and the **Needs you** list has 6 entries. These groups count different things with little explanation. The continued task is also repeated in the list.
+- The sidebar mixes places, creation shortcuts, running work, projects, sessions and settings. The developer has to know which tool owns a change to find it again.
+- A feature can open a workspace dialog, then Integration & delivery, then a target review or a merge confirmation. The underlying project and previous selection become hard to follow.
+- The local and GitHub review screens already share useful reading tools. Multiple headers compete with the actual diff, especially on smaller windows. The next action moves around as the developer moves from review to delivery.
+
+### The first five minutes
+
+Open **Orbit**. The project overview shows what needs a decision, what is running and where you left off. Choose **Restore saved sessions · #87**. Read the report and its discussion, ask the agent a question and choose **Draft plan**. The project supplies the linked repository and saved checks. Show the actual branch, agent, file scope and commands for approval. If work already exists, offer to resume it before creating another task.
+
+Keep the same title and issue link as the task runs. Open the diff, leave a comment on the missing-session case and switch to **Studio**. Return to Orbit at the same file, line and unsent comment. Send the feedback to the agent, watch checks rerun and review only what changed in revision 2. If a revision arrives while a draft is open, offer a comparison before moving the comment.
+
+Accept locally, inspect the exact commit and approve the push and draft PR separately. The PR appears under Orbit’s **Pull requests** and stays linked to the issue and task. Open a failed check or reviewer thread from there and return to the same work. A follow-up issue can be drafted from the diff without leaving it.
+
+### Proposed desktop structure
+
+| Place | What belongs there | How it behaves |
+| --- | --- | --- |
+| Project switcher | The current project, recent projects and project setup | Reopen the last active project and restore its last useful view. Remember each project’s place independently. First use offers a project picker and access to existing unassigned work. |
+| Overview | This project’s next decisions, running work and recent activity | Lead with actions such as **Review plan** or **Reply to reviewer**. Put resume on the existing row. Each count opens the items it counts. |
+| Project navigation | Conversations, Issues, Tasks, Pull requests and Features | Keep the project selected. Each list is a different way into linked work. Preserve filters, selections and drafts when moving between them. Keep project settings by the switcher. |
+| Home | Optional view across all projects, one shortcut away | Keep cross-project triage, search, assignments and review requests. Opening a result takes the developer into its project. Back restores the previous scope, query and position. |
+| Main workspace | The issue, task, conversation, feature or PR being worked on | Use the available window for long-lived work. Keep identity and the next decision visible. Show only sections that apply. |
+| Context and actions | Agent conversation, source references, test output, linked work and drafts | Open beside the work when space allows. On narrow windows, give details a full view with a reliable return path. Reserve dialogs for short decisions and confirmations. |
+
+Keep **New** and **Find work** available from every workspace. Allow a conversation, local task, issue, feature, local diff or PR review to start independently. Keep **New issue** available from selected context. Preserve keyboard shortcuts, agent choice, account settings, project setup and phone pairing. No required sequence of screens.
+
+### One issue, several ways in
+
+| Decision | Primary surface | Keep within reach |
+| --- | --- | --- |
+| What needs to change? | Issue and discussion | Related conversations, existing tasks, linked PRs and **Draft plan** |
+| What may the agent do? | Editable plan and approval preview | Original request, agent, checkout, scope, setup and exact checks |
+| How is it going? | Current run, progress and any blocker | Plan, queue position, steering, pause, retry and logs |
+| Is the change right? | Diff and inline threads | Original issue, checks, symbols, agent review, previous revision and local acceptance |
+| What will be published? | Delivery preview for the current action | Commit, destination, PR, CI and review feedback with individual approvals |
+
+An issue can have several tasks, and a task can cover several issues. Show the links and let the developer choose when several destinations are plausible. Keep tracker status, local task progress and GitHub PR state distinct. A project switch changes navigation only. It grants no new access, sends no context and leaves running work alone.
+
+### Shared interaction and visual design
+
+- Keep Cheesesauce’s recognizable mark, amber action color, DM Sans and monospace code. Use spacing, typography and alignment to separate the current decision from supporting detail. Use text and icons alongside color. Avoid repeating status in the page title, sidebar and footer.
+- Give each view a clear primary action when one is available. When blocked, explain why and link to the remedy. Put uncommon actions close to the item they affect. Make destructive and publishing actions explicit.
+- Give code the most room in review. Share file and symbol navigation, changed-since-review, threads, checks and agent investigation across local diffs and PRs. Label private notes, agent feedback and public GitHub comments distinctly.
+- Keep the feature outcome and dependencies visible across planning, tracker coverage, integration and delivery. Let a failed check open the relevant task and return to the same repository and step. Replace nested workspaces with normal navigation.
+- Design first use, loading, offline, partial access, stale data, empty results and interrupted runs alongside the happy path. Test keyboard navigation, focus return, zoom and the supported 800 × 600 minimum window.
+
+### Build order and refactoring
+
+1. **Map the current journeys.** Capture before screenshots and the actual clicks, screen changes and lost state in the packaged test fixtures. Include issue triage, repository conversation, task execution, review, PR feedback, multi-repository delivery and project setup. Record every existing entry point and approval so migration cannot silently drop a capability.
+2. **Build the project workspace.** Give one module responsibility for project membership. Use saved project IDs, verified checkout and repository identities, explicit GitHub and Linear links, and account ownership. Never join by display name alone. Preserve unassigned work and tracker-only use without requiring a checkout. A multi-repository feature has one identity and is reachable from each participating project.
+3. **Unify navigation and attention.** Extend the workspace model with explicit destinations for project, issue, session, task section, review revision, feature and PR context. Move history and restoration out of the application shell’s separate flags and callbacks. Derive project lists, Home, activity counts and search results from the same records. Group by stable identity and preserve distinct decisions. Keep queue controls available while browsing.
+4. **Complete the issue journey first.** Make the five decisions above work end to end using the existing Git, provider and approval logic. Verify the same task opens from its issue, conversation, project list and PR. Test switching projects mid-review, keyboard-only use and a compact window. Compare the result with the baseline before migrating more screens.
+5. **Apply the proven patterns.** Continue with independent conversations, backlog triage, local and hosted reviews, then features, tracker sync, combined checks and merge coordination. Finish with setup, connections and secondary tools. Extract shared UI patterns where two workflows need the same behavior. Remove each old navigation path as its replacement passes the same journey.
+6. **Verify the migration.** Read existing saved views, pins, drafts, review positions and account preferences. Map them to the new destinations or explain what is unavailable. Keep private context isolated. Restore no pending authorization by navigating or restarting. Update keyboard help, screenshots, user documentation and packaged workflow tests.
+
+### Exit demo
+
+Use disposable profiles and repositories, simulated agents and simulated GitHub and Linear services on Linux, macOS and Windows.
+
+1. Reopen Orbit and reach its conversations, issues, tasks and PRs without reselecting a repository. Switch to Studio and back. Verify independent locations, drafts and counts, including two repositories with the same display name. Open cross-project Home with one shortcut and follow a review request into the correct project.
+2. Plan an issue, run it, review the result, switch projects mid-comment and return. Restart and recover the draft and its original revision. Create a follow-up without losing the selection. Confirm that local acceptance, commit, push and PR creation retain their separate approvals.
+3. Start directly from a repository question, an existing local diff and a teammate’s PR. Find the same reading controls. Verify that a private note stays private and that publishing requires the correct destination and confirmation.
+4. Follow a multi-repository feature from a failed shared check to the affected task and back to delivery. Inspect a paused merge without stacking workspace dialogs. Check that queue activity continues while navigating.
+5. Repeat the core journey by keyboard at 800 × 600 and a larger desktop size. Confirm no clipped primary action, lost focus or hidden blocker. Compare before and after with the same fixtures and document the navigation steps removed. No workflow may lose an approval or an independent entry point to reduce the click count.
+
+### Desktop migration notes
+
+| Packaged workflow | Earlier path | Project workspace |
+| --- | --- | --- |
+| Reopen the edited plan for #87 | Go back to Issues and locate the right task among every project's sidebar entries. The test assumed it was the first task. | Go back to the issue and choose **Review plan**. The test checks the edited plan text on return. **Plan another task** stays available. |
+| Start four tasks in the queue fixture | Open the checkout chooser for each task. | Select Counter once. All four setup previews show its checkout. Each plan and run still requires approval. |
+| Resume review after an interruption | Find the task again in the global list. | Select the previous project. The review reopens with its unsent comment, including after a reload. The other project's filter remains intact. |
+| Follow a task to its PR | Open the external PR or locate the review independently on Home. | Open **Review PR** on the task. Escape returns to the task and Back restores its original list. |
+| Check integration and targets | Open a feature dialog, then open another workspace dialog over it. | Navigate between full-page views. Back returns one level. Explicit actions on Home lead to the next decision. Returning through the project switcher restores the selected feature step. |
+
+The project index groups records for navigation only. Tracker access, agent context selection, command execution and publishing still go through their existing service checks. The navigation journal stores destinations separately from the in-memory return path. Existing review drafts remain keyed by task and revision.
+
+The packaged tests save the project overview, small-window review, feature workspace, integration view and target update screenshots in the local release directory. Use the same fixtures on each operating system when comparing builds.
+
+### Final review and desktop pass
+
+Local and hosted reviews share the reading controls, inspector, resizable dividers, keyboard shortcuts and focus mode. Changing comparisons keeps the reading mode. An unfinished comment stays local. The footer emphasizes the action available for the current selection and keeps publication behind a separate confirmation.
+
+The conversation, issue and plan composers preview context locally. Snapshot history, selected issue fields and planning inputs share their formatting and selection logic with the corresponding agent requests. The preview describes any source access that can happen later in a turn.
+
+The gallery provides deterministic time and landscape controls. Packaged workflows compare selected gallery and review images, verify keyboard focus and accessible names, exercise the 800 × 600 layout and a 1440 × 900 desktop at 125% zoom, and check contrast and motion preferences. Use the fixture captures and the instructions in the README when changing a baseline.

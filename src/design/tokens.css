@@ -1,0 +1,55 @@
+/* Shared with phone control. Keep font files in the desktop bundle only. */
+:root {
+  color-scheme: dark;
+  --rail: #141419;
+  --bg: #1c1d24;
+  --slab: #23242d;
+  --field: #292a35;
+  --ink: #f2f2f5;
+  --text: #d0d1df;
+  --muted: #aaabbd;
+  --sub: #9698ab;
+  --line: #33343e;
+  --outline: #494a59;
+  --hover: #ffffff0e;
+  --accent: #ffcf67;
+  --accent-hover: #ffdb8a;
+  --on-accent: #271e0e;
+  --selection: #ffcf6714;
+  --agent-wash: #c6b4fa12;
+  --agent: #c6b4fa;
+  --info: #94ceff;
+  --success: #82dcba;
+  --danger: #ffaaa4;
+  --shadow: 0 16px 60px #05051170;
+  --scrim: #08091299;
+  --radius-small: 5px;
+  --radius-control: 8px;
+  --radius-panel: 12px;
+  --radius-dialog: 16px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --caption: 12px;
+  --control: 13px;
+  --body: 14px;
+  --heading: 20px;
+  --page-title: 28px;
+  --sans: DM, system-ui, sans-serif;
+  --mono: Jet, monospace;
+  --ease: 140ms ease-out;
+  --focus: 2px solid var(--accent);
+}
+@media (prefers-contrast: more) {
+  :root {
+    --muted: #e1e2ed;
+    --sub: #cecfdc;
+    --text: white;
+    --outline: #9293a3;
+    --line: #747586;
+    --selection: #ffcf672b;
+  }
+}

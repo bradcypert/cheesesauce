@@ -1,3 +1,5 @@
+import { AgentText } from "../design/Agent";
+import { Button, Modal, Note } from "../design/Controls";
 import { useEffect, useState } from "react";
 import {
   ChevronDown,
@@ -8,7 +10,7 @@ import {
 } from "lucide-react";
 import type { Audience } from "../workspace/model";
 import type { Memory } from "../workspace/memory";
-import { Modal, Note, message } from "../issues/components";
+import { message } from "../issues/components";
 import { threadLine, threadState, replyEvidence, replyKey } from "./author";
 import type {
   AuthorFocus,
@@ -164,7 +166,11 @@ export function AuthorPanel({
   );
   const header = (
     <>
-      {!modal && error && <Note clear={() => warn("")}>{error}</Note>}
+      {!modal && error && (
+        <Note tone="danger" clear={() => warn("")}>
+          {error}
+        </Note>
+      )}
       {pending && (
         <div className="a-unconfirmed">
           <strong>Reply unconfirmed</strong>
@@ -360,8 +366,7 @@ export function AuthorPanel({
                     Draft with agent
                   </button>
                 )}
-                <button
-                  className="i-primary"
+                <Button
                   disabled={!!busy || !!pending || !draft.trim()}
                   onClick={() =>
                     act({
@@ -373,7 +378,7 @@ export function AuthorPanel({
                   }
                 >
                   Preview reply
-                </button>
+                </Button>
               </div>
             </>
           )}
@@ -417,7 +422,7 @@ export function AuthorPanel({
                         Include this line of code
                       </label>
                     )}
-                    <textarea
+                    <AgentText
                       aria-label="Reply guidance"
                       maxLength={2000}
                       rows={2}
@@ -451,8 +456,9 @@ export function AuthorPanel({
                         Stop drafting
                       </button>
                     ) : (
-                      <button
-                        className="i-primary"
+                      <Button
+                        kind="agent"
+
                         onClick={() =>
                           act({
                             type: "suggestReply",
@@ -465,7 +471,7 @@ export function AuthorPanel({
                         }
                       >
                         Send to agent
-                      </button>
+                      </Button>
                     )}
                   </>
                 ) : modal === "suggestion" ? (
@@ -475,15 +481,14 @@ export function AuthorPanel({
                       This is a private suggestion. Check the facts before
                       posting.
                     </small>
-                    <button
-                      className="i-primary"
+                    <Button
                       onClick={() => {
                         edit(suggestion);
                         set(undefined);
                       }}
                     >
                       {draft ? "Replace draft" : "Use draft"}
-                    </button>
+                    </Button>
                   </>
                 ) : (
                   preview && (
@@ -503,9 +508,9 @@ export function AuthorPanel({
                         >
                           Edit reply
                         </button>
-                        <button
+                        <Button
                           disabled={!!busy}
-                          className="i-primary"
+
                           onClick={() =>
                             act({
                               type: "sendReply",
@@ -516,7 +521,7 @@ export function AuthorPanel({
                         >
                           <MessageSquare />
                           {busy ? "Posting…" : "Post reply"}
-                        </button>
+                        </Button>
                       </div>
                     </>
                   )

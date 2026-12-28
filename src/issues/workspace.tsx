@@ -1,3 +1,7 @@
+import { issueContext } from "./context";
+import { ContextPreview } from "../design/ContextPreview";
+import { Resize } from "../design/Resize";
+import { Button, Modal, Note, Toast } from "../design/Controls";
 import { InboxList, DraftList, ready, title } from "./lists";
 import {
   useState,
@@ -9,7 +13,6 @@ import {
 import {
   ArrowLeft,
   ArrowRight,
-  Check,
   ChevronDown,
   CircleDot,
   ClipboardList,
@@ -35,8 +38,6 @@ import {
   IssueIcon,
   Matches,
   message,
-  Modal,
-  Note,
   Preview,
   ProjectPicker,
   Rich,
@@ -60,6 +61,9 @@ import {
 } from "./types";
 
 export type Intent = {
+  resume?: boolean;
+  standalone?: boolean;
+  pickTracker?: boolean;
   destination?: DeskState;
   key?: string;
   type: "inbox" | "create" | "drafts" | "ask";
@@ -78,11 +82,11 @@ type Props = {
   book: import("../workspace/memory").Memory;
   backlog: (scope: Scope, selected: Issue[]) => ReactNode;
   taskLinks: (scope: Scope, issue: Issue) => ReactNode;
-  plan: (scope: Scope, issue: Issue) => void;
+  backLabel?: string;
   active: boolean;
   suspended: boolean;
   intent?: Intent;
-  activate: (b: boolean) => void;
+  activate: (b: boolean, scope?: Scope) => void;
   toggle: () => void;
   agent?: { provider: string; model: string; name: string; plan: string };
   configure: () => void;
@@ -117,7 +121,7 @@ export function IssueWorkspace({
   invalidate,
   taskLinks,
   backlog,
-  plan,
+  backLabel,
   active,
   suspended,
   intent,
@@ -140,6 +144,7 @@ export function IssueWorkspace({
     [focus, inspect] = useState(""),
     [checked, check] = useState<string[]>([]),
     [current, view] = useState("");
+  const [pendingIntent, defer] = useState<Intent>();
   const [editing, edit] = useState<Editing>(),
     [confirmation, review] = useState<Draft[]>(),
     [picker, choose] = useState(false);
@@ -259,12 +264,12 @@ export function IssueWorkspace({
       current = false;
     };
   }, []);
-  function navigate(t: Tab) {
+  function navigate(t: Tab, next = scope) {
     tabTo(t);
     warn("");
     view("");
     resolveKey("");
-    activate(true);
+    activate(true, next);
   }
   useEffect(() => {
     if (!intent || !state.providers.length || intent === last.current) return;
@@ -272,6 +277,11 @@ export function IssueWorkspace({
     if (locked || editing || confirmation) return;
     warn("");
     tell("");
+    if (intent.pickTracker) {
+      defer(intent);
+      choose(true);
+      return;
+    }
     if (intent.destination) {
       if (!sameScope(scope, intent.destination.scope)) {
         restore(undefined);
@@ -282,14 +292,37 @@ export function IssueWorkspace({
         undoable(undefined);
       }
       trigger(intent.destination);
-      setQuery({ ...initialQuery, text: intent.key ?? "" });
-      navigate(intent.draftId ? "Drafts" : "Inbox");
-      view(intent.draftId ?? "");
-      seed("");
-      contextFrom(undefined);
+      const prior = intent.resume
+        ? book.get<
+            | { tab: Tab; query: Query; focus: string; current: string }
+            | undefined
+          >("desk:" + JSON.stringify(intent.destination.scope), undefined)
+        : undefined;
+      if (intent.type === "create") {
+        edit({ proposal: blank(intent.source), seed: intent.text });
+        return;
+      }
+      setQuery(
+        prior?.query ?? {
+          ...initialQuery,
+          text: intent.key ?? "",
+          state: intent.key ? "all" : "open",
+        },
+      );
+      navigate(
+        intent.draftId || intent.type === "drafts"
+          ? "Drafts"
+          : intent.type === "ask"
+            ? "Inbox"
+            : (prior?.tab ?? "Inbox"),
+        intent.destination.scope,
+      );
+      view(intent.draftId ?? prior?.current ?? "");
+      seed(intent.text ?? "");
+      contextFrom(intent.source);
       pick([]);
       check([]);
-      inspect("");
+      inspect(prior?.focus ?? "");
       return;
     }
     if (intent.update) {
@@ -300,7 +333,9 @@ export function IssueWorkspace({
     }
     if (intent.type === "create") {
       const source =
-        active && tab === "Inbox" ? { ...intent.source, issue } : intent.source;
+        active && !intent.standalone && tab === "Inbox"
+          ? { ...intent.source, issue }
+          : intent.source;
       edit({ proposal: blank(source), seed: intent.text });
       undoable(undefined);
     } else {
@@ -518,6 +553,22 @@ export function IssueWorkspace({
       view("");
     }
     trigger(next);
+    if (pendingIntent) {
+      if (pendingIntent.type === "create")
+        edit({
+          proposal: blank(pendingIntent.source),
+          seed: pendingIntent.text,
+        });
+      else {
+        navigate(
+          pendingIntent.type === "drafts" ? "Drafts" : "Inbox",
+          next.scope,
+        );
+        seed(pendingIntent.text ?? "");
+        contextFrom(pendingIntent.source);
+      }
+      defer(undefined);
+    } else if (active) activate(true, next.scope);
     choose(false);
     warn("");
   }
@@ -602,7 +653,7 @@ export function IssueWorkspace({
       refreshNow((n) => n + 1);
       const first = result.find((d) => d.status !== "published" || d.note);
       if (first) {
-        activate(true);
+        activate(true, scope);
         tabTo(pending(first) ? "Drafts" : "Activity");
         view(first.id);
       } else if (active && tab === "Drafts") {
@@ -625,11 +676,8 @@ export function IssueWorkspace({
       publish(false);
     }
   }
-  async function ask(instruction: string) {
-    if (!agent || !scope || working) return;
-    work(true);
-    warn("");
-    report("");
+  function buildRequest(instruction: string): AgentRequest {
+    if (!agent) throw Error("Connect an agent first.");
     const target = editing?.proposal;
     const issues = target
       ? target.before
@@ -639,7 +687,7 @@ export function IssueWorkspace({
           : []
       : selectedIssues;
     const source = target?.source ?? (target ? undefined : context);
-    const req: AgentRequest = {
+    return {
       previousSummary: target ? undefined : summary,
       provider: agent.provider,
       model: agent.model,
@@ -658,6 +706,14 @@ export function IssueWorkspace({
           ? comments
           : undefined,
     };
+  }
+  async function ask(instruction: string) {
+    if (!agent || !scope || working) return;
+    const target = editing?.proposal;
+    const req = buildRequest(instruction);
+    work(true);
+    warn("");
+    report("");
     try {
       const result = await call("suggest", req, scope);
       if (editing && target) {
@@ -703,6 +759,45 @@ export function IssueWorkspace({
     return (
       <AgentBar
         key={initial}
+        preview={
+          agent && !working
+            ? (text) => (
+                <ContextPreview
+                  agent={agent.name + " · " + agent.model}
+                  description="The agent can propose drafts. Publishing requires your approval."
+                  entries={() => {
+                    const req = buildRequest(text),
+                      context = issueContext(req);
+                    return [
+                      ["Request", req.instruction],
+                      ...context.issues.map((i): [string, string] => [
+                        i.key + " · " + i.title,
+                        JSON.stringify(i, null, 2),
+                      ]),
+                      [
+                        "Loaded comments",
+                        context.comments?.length
+                          ? JSON.stringify(context.comments, null, 2)
+                          : "",
+                      ],
+                      ["Previous summary", context.previousSummary ?? ""],
+                      ["Selected excerpt", context.excerpt ?? ""],
+                      [
+                        "Current draft",
+                        context.currentDraft
+                          ? JSON.stringify(context.currentDraft, null, 2)
+                          : "",
+                      ],
+                      [
+                        "Available labels and assignees",
+                        JSON.stringify(context.available, null, 2),
+                      ],
+                    ];
+                  }}
+                />
+              )
+            : undefined
+        }
         hint={
           working
             ? "Preparing suggestions…"
@@ -720,7 +815,11 @@ export function IssueWorkspace({
       />
     );
   }
-  const banner = error && <Note clear={() => warn("")}>{error}</Note>;
+  const banner = error && (
+    <Note tone="danger" clear={() => warn("")}>
+      {error}
+    </Note>
+  );
   function openEditor(proposal: Proposal, draft?: Draft) {
     warn("");
     undoable(undefined);
@@ -767,14 +866,20 @@ export function IssueWorkspace({
   return (
     <>
       {active && (
-        <div className="issues i-workspace">
+        <div className="ds-surface i-workspace">
           <div className="i-top">
             <button onClick={toggle} aria-label="Toggle sidebar">
               <PanelLeft />
             </button>
             <button
               onClick={() => activate(false)}
-              aria-label={fromHome ? "Back to Home" : "Return to session"}
+              aria-label={
+                backLabel
+                  ? "Back to " + backLabel
+                  : fromHome
+                    ? "Back to Home"
+                    : "Return to session"
+              }
             >
               <ArrowLeft />
             </button>
@@ -795,15 +900,14 @@ export function IssueWorkspace({
               scope &&
               tab === "Inbox" &&
               backlog(scope, selectedIssues)}
-            <button
+            <Button
               onMouseDown={(e) => e.preventDefault()}
               onClick={newIssue}
               disabled={locked}
-              className="i-primary"
             >
               <Plus />
               New issue
-            </button>
+            </Button>
           </div>
           <div className="i-nav">
             {(["Inbox", "Drafts", "Activity"] as Tab[]).map((t, i) => {
@@ -864,9 +968,7 @@ export function IssueWorkspace({
             <div className="i-empty">
               <Inbox />
               <h2>Where’s the work?</h2>
-              <button className="i-primary" onClick={() => choose(true)}>
-                Choose project
-              </button>
+              <Button onClick={() => choose(true)}>Choose project</Button>
             </div>
           ) : checkingAccess && tab !== "Inbox" ? (
             <div className="i-empty" role="status">
@@ -916,6 +1018,13 @@ export function IssueWorkspace({
                   />
                 )}
               </div>
+              <Resize
+                pane="issues"
+                label="Issue list width"
+                min={252}
+                max={540}
+                initial={350}
+              />
               <div className="i-right">
                 {tab === "Inbox" ? (
                   <>
@@ -955,7 +1064,6 @@ export function IssueWorkspace({
                           edit={openEditor}
                           discussion={discussion}
                           taskLinks={taskLinks(scope, issue)}
-                          plan={() => plan(scope, issue)}
                         />
                       ) : (
                         <div className="i-empty">
@@ -1092,13 +1200,12 @@ export function IssueWorkspace({
                           </button>
                         )}
                         <div className="spacer" />
-                        <button
-                          className="i-primary"
+                        <Button
                           disabled={!ready(item)}
                           onClick={() => review([item])}
                         >
                           Review change
-                        </button>
+                        </Button>
                       </div>
                     )}
                   </>
@@ -1132,6 +1239,7 @@ export function IssueWorkspace({
           scope={scope}
           close={() => {
             choose(false);
+            defer(undefined);
             if (!scope) edit(undefined);
           }}
           connect={connect}
@@ -1246,14 +1354,14 @@ export function IssueWorkspace({
               Save draft
             </button>
             <div className="spacer" />
-            <button
+            <Button
               disabled={!canPublish}
-              className="i-primary"
+
               onClick={() => store(true)}
             >
               Review change
               <ArrowRight />
-            </button>
+            </Button>
           </div>
         </Modal>
       )}
@@ -1293,7 +1401,7 @@ export function IssueWorkspace({
               Back to drafts
             </button>
             <div className="spacer" />
-            <button disabled={publishing} className="i-primary" onClick={send}>
+            <Button disabled={publishing} onClick={send}>
               {publishing ? (
                 <>
                   <LoaderCircle className="spin" />
@@ -1302,7 +1410,7 @@ export function IssueWorkspace({
               ) : (
                 "Publish " + confirmation.length + " to " + info?.name
               )}
-            </button>
+            </Button>
           </div>
         </Modal>
       )}
@@ -1321,14 +1429,10 @@ export function IssueWorkspace({
               published.
             </p>
             {banner}
-            <button
-              className="i-primary"
-              disabled={locked}
-              onClick={() => link(confirmLink)}
-            >
+            <Button disabled={locked} onClick={() => link(confirmLink)}>
               <Link2 />
               Link issue
-            </button>
+            </Button>
           </div>
         </Modal>
       )}
@@ -1340,8 +1444,8 @@ export function IssueWorkspace({
         >
           <div className="i-pad">
             <p>{title(item)}</p>
-            <button
-              className="i-primary"
+            <Button
+              kind="danger"
               onClick={() =>
                 call("discard", ref(item), scope)
                   .then(() => sync())
@@ -1350,7 +1454,7 @@ export function IssueWorkspace({
               }
             >
               Discard draft
-            </button>
+            </Button>
           </div>
         </Modal>
       )}
@@ -1366,8 +1470,7 @@ export function IssueWorkspace({
               link the existing issue instead. Restoring this draft does not
               send it again.
             </p>
-            <button
-              className="i-primary"
+            <Button
               onClick={async () => {
                 try {
                   await call("restore", ref(item), scope);
@@ -1379,30 +1482,31 @@ export function IssueWorkspace({
               }}
             >
               I verified it wasn’t published
-            </button>
+            </Button>
           </div>
         </Modal>
       )}
       {toast && (
-        <div className="i-toast" role="status">
-          <Check />
+        <Toast
+          tone={toast === "Draft paused" ? "attention" : "success"}
+          clear={() => tell("")}
+          action={
+            <Button
+              onClick={() => {
+                if (toast === "Draft paused" && unsaved) {
+                  edit(unsaved);
+                  restore(undefined);
+                } else
+                  navigate(toast === "Saved in Drafts" ? "Drafts" : "Activity");
+                tell("");
+              }}
+            >
+              {toast === "Draft paused" ? "Resume" : "View"}
+            </Button>
+          }
+        >
           {toast}
-          <button
-            onClick={() => {
-              if (toast === "Draft paused" && unsaved) {
-                edit(unsaved);
-                restore(undefined);
-              } else
-                navigate(toast === "Saved in Drafts" ? "Drafts" : "Activity");
-              tell("");
-            }}
-          >
-            {toast === "Draft paused" ? "Resume" : "View"}
-          </button>
-          <button onClick={() => tell("")}>
-            <X />
-          </button>
-        </div>
+        </Toast>
       )}
     </>
   );

@@ -1,3 +1,6 @@
+import { AgentTimeline } from "../design/Agent";
+import { Button, Modal, Note, Status } from "../design/Controls";
+import { TaskHeader, type TaskNavigation } from "../workspace/TaskHeader";
 import {
   AgentPicker,
   useAgentChoice,
@@ -12,7 +15,6 @@ import { Guide } from "../reading/Guide";
 import { reviewKey } from "../workspace/model";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  ArrowLeft,
   Check,
   ChevronDown,
   CircleCheck,
@@ -21,8 +23,6 @@ import {
   GitBranch,
   GitMerge,
   MessageSquare,
-  PanelLeft,
-  Plus,
   RefreshCw,
   Send,
   Sparkles,
@@ -32,7 +32,7 @@ import {
 } from "lucide-react";
 import { History, CheckActions } from "../tasks/controls";
 import { DeliveryButton, DeliveryPanel } from "../delivery/view";
-import { Modal, Note, Rich, message } from "../issues/components";
+import { Rich, message } from "../issues/components";
 import type { Task, Result, TaskAction } from "../tasks/types";
 import { anchor, label, locate, parsePatch, type Point } from "./diff";
 import { emptyReview, type Thread, type Action } from "./types";
@@ -40,22 +40,16 @@ import { emptyReview, type Thread, type Action } from "./types";
 import { Editor, ThreadCard } from "./thread";
 type Act = (a: TaskAction) => Promise<Result>;
 type Draft = { point: Point; text: string };
-type Props = {
+type Props = TaskNavigation & {
   book: import("../workspace/memory").Memory;
   report?: boolean;
   combine: () => void;
   source: (id: string) => void;
   onReportOpened: () => void;
-  related: React.ReactNode;
   task: Task;
   act: Act;
-  toggle: () => void;
   featureDelivery?: () => void;
   reviewTarget?: () => void;
-  fromHome?: boolean;
-  fromActivity?: boolean;
-  back: () => void;
-  capture: (text?: string) => void;
   openPR: () => void;
   update: () => Promise<void>;
 };
@@ -98,6 +92,7 @@ export function Review({
   related,
   task: t,
   act,
+  backLabel,
   fromHome,
   fromActivity,
   back,
@@ -199,6 +194,7 @@ export function Review({
   const reports = r.analyses?.filter(
     (a) => a.revision === current && a.tree === revision.tree,
   );
+  const focusMode = useState(false);
   const [panel, open] = useState<"threads" | "files">();
   const body = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -370,59 +366,38 @@ export function Review({
     return () => window.removeEventListener("focus", check);
   }, [act, draft, modal, locked, runId, past]);
   return (
-    <section className="issues t-work r-work">
-      <div className="i-top">
-        <button onClick={toggle} aria-label="Toggle sidebar">
-          <PanelLeft />
-        </button>
-        <button
-          onClick={back}
-          aria-label={
-            fromActivity
-              ? "Back to previous view"
-              : fromHome
-                ? "Back to Home"
-                : t.local
-                  ? "Back to session"
-                  : "Back to issues"
-          }
-        >
-          <ArrowLeft />
-        </button>
-        <strong>
-          {t.scope.project.title ?? t.scope.project.name}{" "}
-          <span>{t.issue.display}</span>
-          {t.links?.map((l) => (
-            <span
-              key={l.scope.provider + l.scope.user.id + l.id}
-              title={l.scope.project.name + " · " + l.title}
-            >
-              {" "}
-              · {l.display}
-            </span>
-          ))}
-        </strong>
-        <div className="spacer" />
-        {related}
+    <section className="ds-surface t-work r-work">
+      <TaskHeader
+        task={t}
+        {...{
+          related,
+          backLabel,
+          fromHome,
+          fromActivity,
+          back,
+          toggle,
+          capture,
+        }}
+      >
         <button onClick={() => perform({ type: "open", id: t.id })}>
           <FolderOpen />
           Open folder
         </button>
-        <button
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => capture()}
-        >
-          <Plus />
-          New issue
-        </button>
-      </div>
-      <div className="r-title">
-        <h2>{t.fix?.title ?? t.issue.title}</h2>
+      </TaskHeader>
+      <div className={"r-title" + (focusMode[0] ? " reading-title" : "")}>
+        <h2 title={t.fix?.title ?? t.issue.title}>
+          {t.fix?.title ?? t.issue.title}
+        </h2>
+        {focusMode[0] && (
+          <small>
+            R{current}
+            {isDelta ? " since R" + (current - 1) : " · All changes"}
+          </small>
+        )}
         <div className="i-line">
-          <span className="r-state">
-            <CircleCheck />
+          <Status tone={approval ? "success" : "attention"}>
             {approval ? "Accepted locally" : "Awaiting review"}
-          </span>
+          </Status>
           <span className="t-model" title={agentLabel(assigned(t))}>
             {agentLabel(assigned(t))}
           </span>
@@ -473,6 +448,7 @@ export function Review({
             </>
           )}
           <button
+            data-checks
             className={
               t.combined && (!checks.length || t.combined.stale)
                 ? ""
@@ -490,56 +466,6 @@ export function Review({
             <ChevronDown />
           </button>
         </div>
-      </div>
-      <div className="r-tools i-line">
-        <select
-          aria-label="Revision"
-          disabled={!!draft}
-          value={current}
-          onChange={(e) => {
-            view(+e.target.value === number ? undefined : +e.target.value);
-            compare(false);
-          }}
-        >
-          {Array.from({ length: number }, (_, i) => (
-            <option key={i} value={number - i}>
-              Revision {number - i}
-              {i ? "" : " · Latest"}
-            </option>
-          ))}
-        </select>
-        {revision.delta !== undefined && (
-          <select
-            aria-label="Comparison"
-            disabled={!!draft}
-            value={isDelta ? "delta" : "all"}
-            onChange={(e) => compare(e.target.value === "delta")}
-          >
-            <option value="all">All changes</option>
-            <option value="delta">Since R{current - 1}</option>
-          </select>
-        )}
-        <button onClick={() => open(panel === "files" ? undefined : "files")}>
-          <FileCode2 />
-          {files.length} {files.length === 1 ? "file" : "files"}
-        </button>
-        <div className="spacer" />
-        <button
-          onClick={() => open(panel === "threads" ? undefined : "threads")}
-        >
-          <MessageSquare />
-          {pending.length} open
-        </button>
-        {!past && (
-          <button
-            disabled={busy || !!draft}
-            aria-label="Refresh diff"
-            title="Refresh diff"
-            onClick={() => perform({ type: "refresh", id: t.id })}
-          >
-            <RefreshCw />
-          </button>
-        )}
       </div>
       {t.combined?.stale && (
         <Note>
@@ -564,37 +490,105 @@ export function Review({
           View agent replies to PR feedback · R{current}
         </button>
       )}
-      {panel && (
-        <div className="r-pop">
-          <button
-            className="r-hide"
-            aria-label="Close list"
-            onClick={() => open(undefined)}
-          >
-            <X />
-          </button>
-          {panel === "files" ? (
-            files.map((f, i) => (
-              <button key={i} onClick={() => jump("file-" + i)}>
-                <FileCode2 />
-                {f.path}
-              </button>
-            ))
-          ) : visible.length ? (
-            visible.map((th) => (
-              <button key={th.id} onClick={() => jump("feedback-" + th.id)}>
-                {th.resolved ? <CircleCheck /> : <MessageSquare />}
-                <span>
-                  {label(th.anchor)} · {th.text}
-                </span>
-              </button>
-            ))
-          ) : (
-            <p>Select a line number to add feedback.</p>
-          )}
-        </div>
-      )}
       <Guide
+        focusMode={focusMode}
+        tools={
+          <div className="r-tools i-line">
+            <select
+              aria-label="Revision"
+              disabled={!!draft}
+              value={current}
+              onChange={(e) => {
+                view(+e.target.value === number ? undefined : +e.target.value);
+                compare(false);
+              }}
+            >
+              {Array.from({ length: number }, (_, i) => (
+                <option key={i} value={number - i}>
+                  Revision {number - i}
+                  {i ? "" : " · Latest"}
+                </option>
+              ))}
+            </select>
+            {revision.delta !== undefined && (
+              <select
+                aria-label="Comparison"
+                disabled={!!draft}
+                value={isDelta ? "delta" : "all"}
+                onChange={(e) => compare(e.target.value === "delta")}
+              >
+                <option value="all">All changes</option>
+                <option value="delta">Since R{current - 1}</option>
+              </select>
+            )}
+            <button
+              onClick={() => open(panel === "files" ? undefined : "files")}
+            >
+              <FileCode2 />
+              {files.length} {files.length === 1 ? "file" : "files"}
+            </button>
+            <div className="spacer" />
+            <button
+              onClick={() => open(panel === "threads" ? undefined : "threads")}
+            >
+              <MessageSquare />
+              {pending.length} open
+            </button>
+            {!past && (
+              <button
+                disabled={busy || !!draft}
+                aria-label="Refresh diff"
+                title="Refresh diff"
+                onClick={() => perform({ type: "refresh", id: t.id })}
+              >
+                <RefreshCw />
+              </button>
+            )}
+          </div>
+        }
+        closePanel={() => open(undefined)}
+        panel={
+          panel && (
+            <section className="g-inspect">
+              <div className="g-head i-line">
+                <strong>
+                  {panel === "files" ? "Files" : "Review threads"}
+                </strong>
+                <button
+                  className="r-hide"
+                  aria-label="Close list"
+                  onClick={() => open(undefined)}
+                >
+                  <X />
+                </button>
+              </div>
+              <div className="g-pane thread-index">
+                {panel === "files" ? (
+                  files.map((f, i) => (
+                    <button key={i} onClick={() => jump("file-" + i)}>
+                      <FileCode2 />
+                      {f.path}
+                    </button>
+                  ))
+                ) : visible.length ? (
+                  visible.map((th) => (
+                    <button
+                      key={th.id}
+                      onClick={() => jump("feedback-" + th.id)}
+                    >
+                      {th.resolved ? <CircleCheck /> : <MessageSquare />}
+                      <span>
+                        {label(th.anchor)} · {th.text}
+                      </span>
+                    </button>
+                  ))
+                ) : (
+                  <p>Select a line number to add feedback.</p>
+                )}
+              </div>
+            </section>
+          )
+        }
         key={revision.tree + ":" + isDelta}
         owner={{ provider: t.provider, account: t.account }}
         source={{
@@ -656,7 +650,7 @@ export function Review({
         )}
         {!past && <ConnectionWarning agent={assigned(t)} />}
         {past && (
-          <Note>
+          <Note tone="info">
             Viewing a previous revision. Return to Latest to add feedback.
           </Note>
         )}
@@ -716,6 +710,9 @@ export function Review({
         )}
       </Guide>
       <div className="r-foot i-line">
+        {draft && (
+          <span className="r-save-hint">Finish the inline comment first</span>
+        )}
         {r.reviewing ? (
           <button
             onClick={() =>
@@ -740,15 +737,14 @@ export function Review({
         )}
         <div className="spacer" />
         {past ? (
-          <button
-            className="i-primary"
+          <Button
             onClick={() => {
               view(undefined);
               compare(false);
             }}
           >
             Latest revision
-          </button>
+          </Button>
         ) : (
           <>
             {approval &&
@@ -756,18 +752,12 @@ export function Review({
                 t.delivery?.lifecycle?.stage ?? "",
               ) &&
               (featureDelivery ? (
-                <button className="i-primary" onClick={featureDelivery}>
-                  Feature delivery
-                </button>
+                <Button onClick={featureDelivery}>Feature delivery</Button>
               ) : t.fix &&
                 nextStep(t.revision!.tree, t.delivery) === "feedback" ? (
-                <button
-                  className="i-primary"
-                  disabled={locked}
-                  onClick={openPR}
-                >
+                <Button disabled={locked} onClick={openPR}>
                   Review checks & replies
-                </button>
+                </Button>
               ) : (
                 <DeliveryButton
                   task={t}
@@ -776,23 +766,30 @@ export function Review({
                 />
               ))}
             {!approval && (
-              <button
+              <Button
+                kind={chosen.length ? "quiet" : "primary"}
                 disabled={locked || !!draft || approval}
                 onClick={() => show("accept")}
               >
                 <Check />
                 Accept locally
-              </button>
+              </Button>
             )}
             {(!approval || !!chosen.length) && (
-              <button
+              <Button
+                kind={chosen.length ? "primary" : "quiet"}
+                title={
+                  !chosen.length
+                    ? "Select Send in one or more threads first"
+                    : undefined
+                }
                 disabled={locked || !!draft || !chosen.length}
-                className="i-primary"
+
                 onClick={() => show("send")}
               >
                 <Send />
                 Send feedback{chosen.length ? " (" + chosen.length + ")" : ""}
-              </button>
+              </Button>
             )}
           </>
         )}
@@ -861,11 +858,7 @@ export function Review({
                   <h3>Folder</h3>
                   <p>{t.folder}</p>
                   <h3>Activity</h3>
-                  {t.events.map((e, i) => (
-                    <code key={i} className="t-path">
-                      {e}
-                    </code>
-                  ))}
+                  <AgentTimeline events={t.events} />
                 </>
               ) : modal === "accept" ? (
                 <>
@@ -945,9 +938,9 @@ export function Review({
               <div className="i-line i-bottom">
                 <button onClick={() => show(undefined)}>Cancel</button>
                 <div className="spacer" />
-                <button
+                <Button
                   disabled={locked || (modal === "analyze" && !ready)}
-                  className="i-primary"
+
                   onClick={() =>
                     send(
                       modal === "send"
@@ -967,7 +960,7 @@ export function Review({
                     : modal === "analyze"
                       ? "Start review"
                       : "Accept revision"}
-                </button>
+                </Button>
               </div>
             )}
           </Modal>

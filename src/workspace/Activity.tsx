@@ -1,3 +1,4 @@
+import { Modal, Note } from "../design/Controls";
 import { useState } from "react";
 import {
   Activity,
@@ -10,7 +11,7 @@ import {
   Play,
   X,
 } from "lucide-react";
-import { Modal, Note, message } from "../issues/components";
+import { message } from "../issues/components";
 import type { Task, TaskAction, TaskBridge } from "../tasks/types";
 import { taskItem, type Item } from "./model";
 import { Elapsed } from "./view";
@@ -34,9 +35,12 @@ export function ActivityButton({
   open: () => void;
   compact?: boolean;
 }) {
-  const counts = ["Needs you", "Running", "Queued"].map(
-    (group) => entries.filter((e) => e.item.group === group).length,
-  );
+  const groups = ["Needs you", "Running", "Queued"].map((group) => ({
+    group,
+    titles: entries
+      .filter((e) => e.item.group === group)
+      .map((e) => e.item.title),
+  }));
   return (
     <button
       aria-label="Task activity"
@@ -51,12 +55,20 @@ export function ActivityButton({
       onClick={open}
     >
       <Activity />
-      {counts.map((n, i) => (
-        <span key={i} className={n ? "on" : ""}>
-          <b>{n}</b>
-          {["Needs you", "Running", "Queued"][i]}
-        </span>
-      ))}
+      {!compact && <span>Activity</span>}
+      {groups.map(({ group, titles }, i) =>
+        compact || titles.length > 0 ? (
+          <span
+            key={group}
+            data-group={group}
+            className={titles.length ? "on" : ""}
+            title={group + " · " + titles.join(", ")}
+          >
+            <b>{titles.length}</b>
+            {compact ? group : ["waiting", "live", "queued"][i]}
+          </span>
+        ) : null,
+      )}
     </button>
   );
 }
@@ -135,7 +147,7 @@ export function QueueActions({
             : "Return to plan"
           : "Dequeue"}
       </button>
-      {error && <Note>{error}</Note>}
+      {error && <Note tone="danger">{error}</Note>}
     </div>
   );
 }
@@ -191,7 +203,7 @@ export function ActivityPanel({
           Lowering the limit lets active runs finish. Planning and review stay
           available.
         </small>
-        {error && <Note>{error}</Note>}
+        {error && <Note tone="danger">{error}</Note>}
         <nav className="activity-filters" aria-label="Filter task activity">
           {["All", ...groups].map((g) => (
             <button
@@ -209,7 +221,7 @@ export function ActivityPanel({
             </button>
           ))}
           <div className="spacer" />
-          <button onClick={combine} style={{ color: "var(--lilac)" }}>
+          <button onClick={combine} className="activity-combine">
             Test together
           </button>
         </nav>
@@ -242,7 +254,15 @@ export function ActivityPanel({
                 : CircleAlert;
           return (
             <section key={g}>
-              <h3>
+              <h3
+                data-tone={
+                  g === "Running"
+                    ? "agent"
+                    : g === "Queued"
+                      ? "muted"
+                      : "attention"
+                }
+              >
                 <Icon />
                 {g} <span>{rows.length}</span>
               </h3>

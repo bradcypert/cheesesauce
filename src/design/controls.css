@@ -1,0 +1,274 @@
+[data-tone="info"] {
+  --tone: var(--info);
+}
+[data-tone="success"] {
+  --tone: var(--success);
+}
+[data-tone="agent"] {
+  --tone: var(--agent);
+}
+[data-tone="attention"] {
+  --tone: var(--accent);
+}
+[data-tone="danger"] {
+  --tone: var(--danger);
+}
+[data-tone="muted"] {
+  --tone: var(--muted);
+}
+
+button.ds-button {
+  padding: 8px 13px;
+  min-height: 34px;
+  border-radius: var(--radius-control);
+  font: 600 var(--control)/1.38 var(--sans);
+  gap: 7px;
+  justify-content: center;
+  white-space: normal;
+  text-align: center;
+}
+.ds-button[data-kind="primary"] {
+  --fill: var(--accent);
+  --over: var(--accent-hover);
+  --label: var(--on-accent);
+}
+.ds-button[data-kind="agent"] {
+  --fill: var(--agent);
+  --over: #d9ccff;
+  --label: #241a36;
+}
+.ds-button[data-kind="danger"] {
+  --fill: #482a30;
+  --over: #62323b;
+  --label: var(--danger);
+  box-shadow: inset 0 0 0 1px #954d57;
+}
+.ds-button[data-kind="secondary"] {
+  --fill: var(--slab);
+  --over: var(--field);
+  --label: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--outline);
+}
+.ds-button[data-kind="quiet"] {
+  --fill: transparent;
+  --over: var(--hover);
+  --label: var(--text);
+}
+button.ds-button[data-kind] {
+  background: var(--fill);
+  color: var(--label);
+}
+button.ds-button[data-kind]:hover:enabled {
+  background: var(--over);
+  color: var(--label);
+}
+button.ds-button:disabled[aria-busy="true"] {
+  opacity: 1;
+}
+.ds-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--tone);
+  font: 580 var(--control)/1.45 var(--sans);
+}
+.ds-status svg {
+  width: 16px;
+  height: 16px;
+}
+.ds-note {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  font-size: var(--control);
+  color: color-mix(in srgb, var(--tone) 78%, white);
+  background: color-mix(in srgb, var(--tone) 10%, var(--bg));
+  padding: 11px var(--space-3);
+  box-shadow: inset 3px 0 var(--tone);
+}
+.ds-note > svg {
+  color: var(--tone);
+  margin-top: 2px;
+}
+.ds-note > div {
+  flex: 1;
+  min-width: 0;
+}
+.ds-note > button {
+  padding: 2px;
+  color: inherit;
+}
+.ds-progress {
+  appearance: none;
+  display: block;
+  overflow: hidden;
+  width: 100%;
+  max-width: 100%;
+  height: 5px;
+  background: var(--outline);
+  border-radius: var(--radius-small);
+  border: none;
+}
+.ds-progress::-webkit-progress-bar {
+  background: transparent;
+}
+.ds-progress::-webkit-progress-value {
+  background: var(--success);
+  transition: width var(--ease);
+}
+.ds-track {
+  display: flex;
+  gap: var(--space-1);
+}
+.ds-track button {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 0;
+  border-radius: var(--radius-small);
+}
+.ds-track button span {
+  display: block;
+  width: 100%;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--outline);
+}
+.ds-track button[data-done="true"] span {
+  background: var(--success);
+}
+.ds-track button[aria-current] span {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+}
+.ds-steps {
+  list-style: none;
+  display: flex;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+  margin: 0;
+  padding: var(--space-3) var(--space-5);
+  border-block-end: 1px solid var(--line);
+}
+.ds-steps li,
+.ds-steps b {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font: 550 var(--control) var(--sans);
+  color: var(--muted);
+}
+.ds-steps li[aria-current],
+.ds-steps li[aria-current] b {
+  color: var(--accent);
+}
+.ds-steps b {
+  width: 21px;
+  height: 21px;
+  justify-content: center;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  font-size: var(--caption);
+}
+.ds-steps b:has(svg) {
+  color: var(--success);
+}
+.ds-steps b svg {
+  width: 13px;
+  height: 13px;
+}
+.ds-identity {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--agent);
+  font-weight: 650;
+}
+.ds-identity svg.lucide {
+  width: 16px;
+  height: 16px;
+}
+.ds-composer {
+  display: flex;
+  align-items: flex-end;
+  border-radius: var(--radius-panel);
+  border: 1px solid var(--outline);
+  background: var(--field);
+  padding: 8px;
+  gap: 7px;
+}
+.ds-composer:focus-within,
+.composer:focus-within {
+  border-color: var(--agent);
+  box-shadow: 0 0 0 2px #c6b4fa1a;
+}
+.ds-composer textarea.ds-agent-text {
+  flex: 1;
+  min-width: 0;
+  min-height: 34px;
+  line-height: 20px;
+  font-size: var(--body);
+  padding: 7px;
+  max-height: min(160px, 26vh);
+  outline: 0 !important;
+}
+.ds-composer button[data-kind="agent"],
+button.ds-button.send {
+  padding: 9px;
+}
+
+.ds-track button span {
+  transition: background var(--ease);
+}
+.ds-timeline {
+  margin: 12px 0;
+  padding: 0 0 0 5px;
+  list-style: none;
+  overflow-wrap: anywhere;
+  font: var(--control)/1.6 var(--sans);
+  color: var(--text);
+}
+.ds-timeline li {
+  position: relative;
+  padding: 0 0 14px 20px;
+}
+.ds-timeline li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  left: 3px;
+  width: 1px;
+  top: 12px;
+  bottom: -8px;
+  background: var(--outline);
+}
+.ds-timeline li::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 7px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--outline);
+}
+.ds-timeline li:last-child::before {
+  background: var(--agent);
+}
+.ds-timeline li:last-child {
+  padding-bottom: 0;
+}
+.ds-surface textarea.ds-agent-text:focus-visible {
+  outline-color: var(--agent) !important;
+}
+.ds-history {
+  font: var(--control)/1.5 var(--sans);
+  color: var(--muted);
+}
+.ds-history summary {
+  cursor: pointer;
+  padding: 6px 0;
+}
+.ds-history summary:hover {
+  color: var(--ink);
+}

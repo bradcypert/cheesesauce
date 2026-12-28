@@ -1,6 +1,8 @@
+import { AgentText } from "../design/Agent";
+import { Button, Modal, Note } from "../design/Controls";
 import { useState } from "react";
 import { Sparkles, Terminal, X } from "lucide-react";
-import { Modal, Note, message } from "../issues/components";
+import { message } from "../issues/components";
 import type { Audience } from "../workspace/model";
 import type { Memory } from "../workspace/memory";
 import type { Anchor, Point } from "../review/diff";
@@ -262,7 +264,11 @@ export function useReviewActions({
         <small>
           {pull.key.repository} #{pull.key.number} · {pull.head.slice(0, 10)}
         </small>
-        {error && <Note clear={() => warn("")}>{error}</Note>}
+        {error && (
+          <Note tone="danger" clear={() => warn("")}>
+            {error}
+          </Note>
+        )}
         {busy ? (
           <div role="status">
             <p>{busy}</p>
@@ -354,8 +360,7 @@ export function useReviewActions({
               {plan.kind === "checks" &&
               (selected.length !== plan.paths.length ||
                 plan.paths.some((f) => !selectedSet.has(f))) ? (
-                <button
-                  className="i-primary"
+                <Button
                   disabled={!selected.length}
                   onClick={() =>
                     act({
@@ -367,16 +372,17 @@ export function useReviewActions({
                   }
                 >
                   Update preview
-                </button>
+                </Button>
               ) : (
-                <button
-                  className="i-primary"
+                <Button
+                  kind={plan.kind === "ask" ? "agent" : "primary"}
+
                   onClick={() =>
                     act({ source, type: "confirmWork", token: plan.token })
                   }
                 >
                   {plan.kind === "ask" ? "Send to agent" : "Approve and run"}
-                </button>
+                </Button>
               )}
             </div>
           </>
@@ -391,7 +397,7 @@ export function useReviewActions({
                 you select.
               </p>
             )}
-            <textarea
+            <AgentText
               aria-label="Review question"
               rows={4}
               placeholder="What might break for existing callers?"
@@ -456,8 +462,7 @@ export function useReviewActions({
             {!agent ? (
               <Note>Connect your agent and choose a model first.</Note>
             ) : (
-              <button
-                className="i-primary"
+              <Button
                 onClick={() =>
                   act({
                     source,
@@ -481,7 +486,7 @@ export function useReviewActions({
                 }
               >
                 Preview evidence
-              </button>
+              </Button>
             )}
           </>
         ) : view === "checks" ? (
@@ -501,8 +506,7 @@ export function useReviewActions({
                 book.setItem("commands:" + pull.head, e.target.value);
               }}
             />
-            <button
-              className="i-primary"
+            <Button
               disabled={!commands.trim()}
               onClick={() =>
                 act({
@@ -513,7 +517,7 @@ export function useReviewActions({
               }
             >
               Preview checks
-            </button>
+            </Button>
           </>
         ) : (
           <>

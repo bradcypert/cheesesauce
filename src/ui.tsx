@@ -1,5 +1,16 @@
+import {
+  DesktopSettings,
+  useDisplay,
+  type DesktopPanel,
+} from "./design/Desktop";
+import { ChatContext, LiveChat } from "./design/ContextPreview";
+import { Gallery } from "./design/Gallery";
+import { AgentIdentity, AgentText } from "./design/Agent";
+import { Button, Note } from "./design/Controls";
+import { Modal } from "./design/Controls";
+import { ScreenContext, useScreens } from "./workspace/Screen";
 import { AgentContext } from "./tasks/AgentPicker";
-import { ProjectContext, ProjectsButton } from "./projects/view";
+import { ProjectContext, CurrentProject } from "./projects/view";
 import { BacklogButton } from "./backlog/view";
 import { useFeatures } from "./features/view";
 import type { Task } from "./tasks/types";
@@ -7,8 +18,18 @@ import { Combine } from "./combine/view";
 import { RepositoryBar, Sources } from "./explore/view";
 import { activity, ActivityButton, ActivityPanel } from "./workspace/Activity";
 import { reviewKey } from "./workspace/model";
-import { PhoneControl } from "./phone/view";
-import { Home, Switcher, WorkspaceNav } from "./workspace/view";
+import { ProjectRail, useCatalog, sectionPage } from "./workspace/ProjectRail";
+import { useNavigation } from "./workspace/navigation";
+import {
+  projectIndex,
+  savedLocation,
+  sections,
+  taskPull,
+  type Section,
+} from "./workspace/projects";
+import { matches, type Project, type Link } from "./projects/model";
+import { Jump } from "./workspace/Jump";
+import { Home } from "./workspace/view";
 import { useWorkspace } from "./workspace/use-workspace";
 import { PullReview } from "./reading/PullReview";
 import type { PullKey, AuthorTarget } from "./reading/types";
@@ -19,8 +40,6 @@ import Markdown from "react-markdown";
 import {
   CircleDot,
   CirclePlus,
-  ClipboardList,
-  Plus,
   ArrowUp,
   ArrowUpRight,
   ChevronDown,
@@ -29,18 +48,13 @@ import {
   Clipboard,
   CodeXml,
   FileText,
-  History,
-  KeyRound,
   LockKeyhole,
   LogOut,
   MessageSquare,
   PanelLeft,
   Paperclip,
-  Search,
   Settings2,
   Square,
-  SquarePen,
-  UserRound,
   X,
   ListChecks,
   GitPullRequest,
@@ -54,11 +68,12 @@ import { TaskLinks } from "./tasks/links";
 import { Setup, TaskView, useTasks } from "./tasks/view";
 import { ImportReview } from "./review/import";
 import { Review } from "./review/view";
-import { taskStatus } from "./delivery/status";
+
 import { Related } from "./delivery/lifecycle";
 import { IssueWorkspace, type Intent } from "./issues/workspace";
 import { sameScope, pending, type Draft, type Source } from "./issues/types";
-import { Logo, Mascot } from "./art";
+
+import { Mascot } from "./art";
 const ideas = [
   {
     icon: ListChecks,
@@ -78,8 +93,13 @@ const ideas = [
 ];
 function App() {
   const [state, set] = useState<Snapshot>({ providers: [], sessions: [] });
-  const [issues, activate] = useState(false);
+  const display = useDisplay();
+  const [desktop, showDesktop] = useState<DesktopPanel>();
+  const screens = useScreens();
+  const nav = useNavigation();
+  const { place, home, issues, pull, previousActivity, returnTo } = nav;
   const [intent, request] = useState<Intent>();
+  const [trackerChoice, setTrackerChoice] = useState<Intent>();
   const [highlight, mark] = useState<Source>();
   const [draftRefresh, refreshDrafts] = useState(0);
   const [records, track] = useState<Draft[]>([]);
@@ -91,8 +111,9 @@ function App() {
   const [draft, write] = useState("");
   const [files, attach] = useState<Attachment[]>([]);
   const [choice, pick] = useState("");
-  const [search, filter] = useState("");
+
   const [panel, toggle] = useState(true);
+  const [gallery, showGallery] = useState(false);
   const [settings, show] = useState(false);
   const [busy, wait] = useState("");
   const [error, warn] = useState("");
@@ -113,36 +134,39 @@ function App() {
   const [groupSeed, combine] = useState<{ task?: Task }>();
   const [activityOpen, displayActivity] = useState(false);
   const entries = useMemo(() => activity(tasks.list), [tasks.list]);
-  const previousActivity = useRef<(() => void) | undefined>(undefined);
   function visitActivity(i: Pick<Item, "view">) {
+    if (!screens.stack.leave()) return;
     displayActivity(false);
     const id = i.view?.id;
     if (!id) return;
     if (id !== tasks.id) {
-      const returning = returnHome.current;
-      previousActivity.current = () => {
-        tasks.select(tasks.id);
-        setHome(home);
-        setPull(pull);
-        focusPull(undefined);
-        activate(issues);
-        returnHome.current = returning;
-        setReport(report);
+      previousActivity.current = {
+        task: tasks.id,
+        place,
+        returnTo: returnTo.current,
+        report,
       };
       openTask(id, i.view?.report, true);
     } else if (i.view?.report) setReport(true);
   }
   const task = tasks.task;
-  const [pull, setPull] = useState<PullKey>();
   const [pullFocus, focusPull] = useState<AuthorTarget>();
   const [fixThread, focusFixThread] = useState<string>();
-  const [home, setHome] = useState(false),
-    [report, setReport] = useState(false);
+  const [report, setReport] = useState(false);
   const owner = useMemo(
     () => ({ provider: provider?.id ?? "", account: active?.id ?? "" }),
     [provider?.id, active?.id],
   );
-  const ws = useWorkspace(owner, home && !pull, state, tasks.list);
+  const catalog = useCatalog(owner);
+  const projects = catalog?.projects ?? [];
+  const project = projects.find((p) => p.id === place.project);
+  const ws = useWorkspace(
+    owner,
+    home && !pull && !task,
+    state,
+    tasks.list,
+    project?.id,
+  );
   const { book } = ws;
   const features = useFeatures({
     homeVisible: home && !pull && !task,
@@ -154,44 +178,161 @@ function App() {
     open: openTask,
     followUp: (followUp) => tasks.prepare({ followUp }),
   });
+  const sessionProjects = { ...catalog?.sessions };
+  for (const session of state.sessions)
+    if (
+      !session.context &&
+      session.provider === owner.provider &&
+      session.account === owner.account
+    )
+      sessionProjects[session.id] = book.get("chat-project:" + session.id, "");
+  const index = projectIndex(
+    owner,
+    projects,
+    sessionProjects,
+    tasks.list,
+    features.records,
+  );
+  useLayoutEffect(() => {
+    if (project && project.id === place.project)
+      book.put("recent-project:" + project.id, Date.now());
+  }, [book, project?.id]);
   const priorOwner = useRef(owner);
   const [restored, restore] = useState<typeof book>();
-  const returnHome = useRef(false),
-    navigation = useRef(0);
+  const navigation = useRef(0);
   const follow = useRef(true);
-  function showHome() {
+  const composeKey =
+    selected ??
+    (place.kind === "session" && place.project
+      ? "project:" + place.project
+      : "");
+  function clearNavigation() {
+    navigation.current++;
     previousActivity.current = undefined;
     focusFixThread(undefined);
-    setPull(undefined);
-    navigation.current++;
+    focusPull(undefined);
     tasks.select("");
-    activate(false);
-    setHome(true);
     setReport(false);
-    ws.find(false);
+    ws.find(undefined);
     ws.inspect(undefined);
-    returnHome.current = false;
+    returnTo.current = undefined;
+  }
+  function showHome() {
+    if (!screens.stack.leave()) return;
+    clearNavigation();
+    nav.set(nav.board());
+  }
+  function board(section: Section, p = project) {
+    if (!screens.stack.leave()) return;
+    clearNavigation();
+    nav.set(nav.board(section, p));
+  }
+  function backToList() {
+    const to = returnTo.current;
+    clearNavigation();
+    if (!to) {
+      nav.set(nav.board(place.section, project));
+      return;
+    }
+    const { parent, ...target } = to;
+    returnTo.current = parent;
+    if (target.kind === "task" && target.id) tasks.select(target.id);
+    nav.set(target);
+  }
+  function openPull(key: PullKey, focus?: AuthorTarget, p?: Project) {
+    const previous = task
+      ? nav.origin()
+      : home && !pull
+        ? place
+        : nav.board("Pull requests", p);
+    clearNavigation();
+    returnTo.current = previous;
+    focusPull(focus);
+    nav.set({
+      ...nav.board(p ? "Pull requests" : place.section, p),
+      pull: key,
+    });
   }
   function openFixPR() {
-    if (!task?.fix) return;
-    showHome();
-    const thread = task.fix.items
-      .find((item) => item.id.startsWith("thread-"))
+    if (!task) return;
+    const key = taskPull(task);
+    if (!key) return;
+    const thread = task.fix?.items
+      .find((i) => i.id.startsWith("thread-"))
       ?.id.slice(7);
-    focusFixThread(thread);
-    focusPull(
+    openPull(
+      key,
       task.delivery?.ci?.failed?.length || !thread ? "Checks" : "Threads",
+      project,
     );
-    setPull(task.fix.key);
+    focusFixThread(thread);
   }
   function openTask(id: string, showReport = false, fromActivity = false) {
     if (!fromActivity) previousActivity.current = undefined;
     navigation.current++;
-    if (home) returnHome.current = true;
-    setHome(false);
-    activate(false);
+    returnTo.current = home || issues ? nav.origin() : undefined;
+    const p = index.member({ view: { kind: "task", id } }, project);
+    nav.set({ kind: "task", id, project: p?.id });
     tasks.select(id);
     setReport(showReport);
+  }
+  function switchProject(p?: Project) {
+    if (!p) {
+      showHome();
+      return;
+    }
+    if (!screens.stack.leave()) return;
+    const { feature, ...v } = savedLocation(
+      book,
+      p,
+      index,
+      state.sessions.map((s) => s.id),
+    );
+    clearNavigation();
+    if (feature && index.member({ feature }, p) === p) features.resume(feature);
+    if (v.kind === "issues" && v.link) {
+      nav.set(nav.board("Issues", p));
+      void openTracker(v.link, p);
+    } else if (v.kind === "session") {
+      go(v.id, p, false);
+    } else {
+      if (v.kind === "task") tasks.select(v.id!);
+      nav.set({ ...v, project: p.id });
+      if (v.kind === "task" || v.pull)
+        returnTo.current = nav.board(v.pull ? "Pull requests" : "Tasks", p);
+    }
+  }
+  async function openTracker(
+    link: Link,
+    p: Project,
+    type: Intent["type"] = "inbox",
+    source?: Intent,
+  ) {
+    const token = ++navigation.current;
+    try {
+      const destination = await window.desktop.issues("connect", {
+        provider: link.provider,
+        project: link.name,
+        link,
+      });
+      if (token !== navigation.current) return;
+      if (!destination.scope || !matches(link, destination.scope))
+        throw Error("Tracker identity changed.");
+      request({ ...source, type, destination, resume: true });
+    } catch (e) {
+      if (token !== navigation.current) return;
+      board("Issues", p);
+      ws.warn(
+        e instanceof Error ? e.message : "Could not reopen the linked tracker.",
+      );
+    }
+  }
+  function visit(section: Section) {
+    if (section === "Issues" && !project) {
+      capture("inbox");
+      return;
+    }
+    board(section);
   }
   useLayoutEffect(() => {
     navigation.current++;
@@ -201,17 +342,24 @@ function App() {
     combine(undefined);
     previousActivity.current = undefined;
     displayActivity(false);
-    setPull(undefined);
     request(undefined);
     mark(undefined);
     track([]);
     saved.current.clear();
-    filter("");
+
     if (!carry) attach([]);
     pick("");
     setReport(false);
-    returnHome.current = false;
-    const view = book.get<View>("view", { kind: "session" });
+    returnTo.current = undefined;
+    setTrackerChoice(undefined);
+    const view = book.get<View>(
+      "view",
+      active && !draft && !files.length
+        ? { kind: "workspace", section: "Overview" }
+        : { kind: "session" },
+    );
+    if (view.kind === "workspace" && !sections.includes(view.section!))
+      view.section = "Overview";
     const previous = book.get<string | undefined>("conversation", undefined);
     const id =
       view.kind === "session"
@@ -220,25 +368,52 @@ function App() {
           ? previous
           : undefined;
     select(id);
-    if (!carry) write(book.get("compose:" + (id ?? ""), ""));
-    setHome(view.kind === "home");
-    if (view.kind === "home") {
-      setPull(view.pull);
-      focusPull(undefined);
-    }
-    activate(view.kind === "issues");
+    if (!carry)
+      write(
+        book.get(
+          "compose:" +
+            (id ??
+              (view.kind === "session" && view.project
+                ? "project:" + view.project
+                : "")),
+          "",
+        ),
+      );
+    nav.set(view);
+    if (view.pull) returnTo.current = { ...view, pull: undefined };
+    if (view.kind === "task" && view.project)
+      returnTo.current = {
+        kind: "workspace",
+        section: "Tasks",
+        project: view.project,
+      };
     tasks.select(view.kind === "task" ? (view.id ?? "") : "");
     restore(book);
   }, [book]);
   useLayoutEffect(() => {
-    if (task && home) {
-      returnHome.current = true;
-      setHome(false);
+    if (!task || restored !== book) return;
+    if (place.kind !== "task" || place.id !== task.id) {
+      returnTo.current = home || issues ? nav.origin() : undefined;
+      const p = index.member({ view: { kind: "task", id: task.id } }, project);
+      nav.set({ kind: "task", id: task.id, project: p?.id });
     }
-  }, [task?.id]);
+  }, [task?.id, restored, book]);
   useLayoutEffect(() => {
-    if (restored !== book || !provider || !tasks.ready || provider.welcome)
+    if (
+      restored !== book ||
+      !provider ||
+      !tasks.ready ||
+      provider.welcome ||
+      (active && !catalog)
+    )
       return;
+    if (place.project && !project) {
+      showHome();
+      ws.warn(
+        "The saved project is unavailable. Your work is still listed here.",
+      );
+      return;
+    }
     if ((tasks.id && !task) || (selected && !selectedSession)) {
       select(undefined);
       write("");
@@ -248,18 +423,32 @@ function App() {
       );
       return;
     }
-    const view: View = task
-      ? { kind: "task", id: task.id }
-      : home
-        ? { kind: "home", pull }
-        : issues
-          ? { kind: "issues" }
-          : { kind: "session", id: selected };
+    if (task && place.kind !== "task") return;
+    const view: View =
+      place.kind === "session" ? { ...place, id: selected } : place;
+    if (
+      project &&
+      ((view.kind === "workspace" && !view.pull) ||
+        (view.kind === "issues" && view.link) ||
+        (view.kind === "session" && !view.id) ||
+        index.includes(project, view))
+    )
+      book.put(
+        "place:" + project.id,
+        features.current &&
+          index.member({ feature: features.current }, project) === project
+          ? { ...view, feature: features.current }
+          : view,
+      );
+
     book.put("view", view);
     book.put("conversation", selected);
     if (view.id) book.put("visit:" + view.kind + ":" + view.id, Date.now());
   }, [
     restored,
+    features.current,
+    place,
+    catalog,
     book,
     tasks.ready,
     tasks.id,
@@ -272,9 +461,11 @@ function App() {
     provider?.welcome,
   ]);
   useEffect(() => {
-    if (restored === book && active)
-      book.put("compose:" + (selected ?? ""), draft || null);
-  }, [book, restored, draft, selected, active?.id]);
+    if (restored === book && active && place.kind === "session") {
+      book.put("compose:" + composeKey, draft || null);
+      saved.current.set(composeKey, { draft, files });
+    }
+  }, [book, restored, draft, files, composeKey, place.kind, active?.id]);
   useLayoutEffect(() => {
     if (
       restored !== book ||
@@ -291,23 +482,27 @@ function App() {
   }, [book, restored, selected, home, issues, task?.id]);
   function reviewPull(item: NonNullable<Item["source"]>, focus?: AuthorTarget) {
     if (!item.scope) return;
-    showHome();
-    focusPull(focus);
-    setPull({
+    const key = {
       host: item.scope.provider,
       account: item.account,
       repository: item.scope.project.name,
       repositoryId: item.scope.project.id,
       number: Number(item.display.split("#").at(-1)),
-    });
+    };
+    openPull(key, focus, index.member({ source: item, pull: key }, project));
   }
   async function openItem(item: Item) {
-    setPull(undefined);
-    ws.find(false);
+    if (!screens.stack.leave()) return;
+    ws.find(undefined);
     ws.warn("");
     ws.inspect(undefined);
+    if (item.pull) {
+      openPull(item.pull, undefined, index.member(item, project));
+      return;
+    }
     if (item.feature) {
-      features.openFeature(item.feature);
+      if (place.section === "Features") features.resume(item.feature);
+      else features.openFeature(item.feature);
       return;
     }
     const v = item.view,
@@ -317,12 +512,12 @@ function App() {
       return;
     }
     if (v?.kind === "session") {
-      go(v.id);
+      go(v.id, index.member(item, project), true);
       return;
     }
     if (!r) return;
     if (r.authored) return reviewPull(r);
-    if (!home) showHome();
+    if (!home || pull) showHome();
     if (!r.scope || r.kind === "review") {
       ws.inspect(item.id);
       return;
@@ -365,21 +560,22 @@ function App() {
     if (previousActivity.current) {
       const restore = previousActivity.current;
       previousActivity.current = undefined;
-      restore();
+      tasks.select(restore.task);
+      nav.set(restore.place);
+      focusPull(undefined);
+      returnTo.current = restore.returnTo;
+      setReport(restore.report);
       return;
     }
-    if (returnHome.current) {
-      showHome();
+    if (returnTo.current) {
+      backToList();
       return;
     }
     tasks.select("");
-    activate(!task?.local);
+    nav.set({ kind: task?.local ? "session" : "issues" });
   }
   const running = !!state.running;
   const locked = running || !!busy;
-  const visible = state.sessions.filter((s) =>
-    s.title.toLowerCase().includes(search.toLowerCase()),
-  );
   const issueIntent =
     /\b(create|open|file|draft|write|raise|submit)\s+(?:an? |new |github |linear |follow.up )*(issue|ticket|bug)\b/i.test(
       draft,
@@ -393,6 +589,8 @@ function App() {
   const shortcut = navigator.platform.includes("Mac") ? "⌘" : "Ctrl";
   function capture(type: Intent["type"], message?: number, text?: string) {
     navigation.current++;
+    if (type !== "create" && !screens.stack.leave()) return;
+    const standalone = screens.stack.active();
     const el = document.activeElement;
     const selectedText = (
       el instanceof HTMLTextAreaElement
@@ -404,34 +602,32 @@ function App() {
       (message !== undefined
         ? selectedSession?.messages[message]?.text
         : undefined);
-    if (selectedText && highlight) message = highlight.message;
-    if (task && type === "create") {
-      request({
-        type,
-        source: {
-          issue: task.local ? undefined : task.issue,
-          excerpt: text ?? selectedText,
-        },
-      });
-      return;
-    }
-    if (type !== "create") tasks.select("");
-    request({
+    const chat = !standalone && place.kind === "session" && !task;
+    if (chat && selectedText && highlight) message = highlight.message;
+    const source: Intent = {
       type,
+      standalone,
       source:
-        issues || home
-          ? { excerpt }
-          : { session: selectedSession?.id, message, excerpt },
+        !standalone && task
+          ? {
+              issue: task.local ? undefined : task.issue,
+              excerpt: text ?? selectedText,
+            }
+          : chat
+            ? { session: selectedSession?.id, message, excerpt }
+            : { excerpt },
       text:
         text ??
-        (!home &&
-        !issues &&
-        type === "create" &&
-        message === undefined &&
-        !excerpt
+        (chat && type === "create" && message === undefined && !excerpt
           ? draft || undefined
           : undefined),
-    });
+    };
+    if (project && (!issues || standalone)) {
+      if (!project.links.length) request({ ...source, pickTracker: true });
+      else if (project.links.length === 1)
+        void openTracker(project.links[0], project, type, source);
+      else setTrackerChoice(source);
+    } else request(source);
   }
   function origin(source: Source) {
     if (
@@ -442,7 +638,7 @@ function App() {
       warn(
         "Open the original agent account and finish the active turn to return to this session.",
       );
-      activate(false);
+      nav.set({ kind: "session" });
       return;
     }
     go(source.session);
@@ -504,10 +700,13 @@ function App() {
         attach([]);
       }
       if (action.type === "send") {
-        book.removeItem("compose:" + (selected ?? ""));
+        book.removeItem("compose:" + composeKey);
         const next = r.state.running ?? r.state.sessions[0]?.id;
-        if (next) ws.worked("session:" + next);
-        saved.current.delete(selected ?? "");
+        if (next) {
+          ws.worked("session:" + next);
+          if (project) book.put("chat-project:" + next, project.id);
+        }
+        saved.current.delete(composeKey);
         follow.current = true;
         select(r.state.running ?? r.state.sessions[0]?.id);
         write("");
@@ -554,31 +753,51 @@ function App() {
     if (el && !home && !issues && !task && follow.current)
       el.scrollTop = el.scrollHeight;
   }, [selected, state]);
-  function go(id?: string) {
-    setPull(undefined);
-    if (busy) return;
-    previousActivity.current = undefined;
-    navigation.current++;
-    returnHome.current = home;
-    setHome(false);
-    tasks.select("");
-    activate(false);
-    saved.current.set(selected ?? "", { draft, files });
-    const existing = saved.current.get(id ?? "");
+  function go(id?: string, p: Project | undefined = project, remember = true) {
+    if (busy || !screens.stack.leave()) return;
+    if (id) p = index.member({ view: { kind: "session", id } }, project);
+    clearNavigation();
+    if (remember && home) returnTo.current = place;
+    if (place.kind === "session")
+      saved.current.set(composeKey, { draft, files });
+    const key = id ?? (p ? "project:" + p.id : "");
+    const existing = saved.current.get(key);
+    nav.set({ kind: "session", project: p?.id, id });
     follow.current = true;
     select(id);
     attach(existing?.files ?? []);
-    write(existing?.draft ?? book.get("compose:" + (id ?? ""), ""));
+    write(existing?.draft ?? book.get("compose:" + key, ""));
     pick("");
     warn("");
-    filter("");
+
     box.current?.focus();
   }
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.isComposing) return;
+      if (
+        !document.querySelector('dialog[open],[role="dialog"]') &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        (e.key === "F1" ||
+          (e.key === "?" &&
+            !(e.target as HTMLElement)?.closest?.(
+              "input,textarea,select,[contenteditable]",
+            )))
+      ) {
+        e.preventDefault();
+        showDesktop("Keyboard shortcuts");
+        return;
+      }
       if (document.querySelector('dialog[open],[role="dialog"]') && !settings)
         return;
       if ((e.ctrlKey || e.metaKey) && !settings && !provider?.welcome) {
+        if (e.shiftKey && e.key.toLowerCase() === "p" && active) {
+          e.preventDefault();
+          ws.find("Projects");
+          return;
+        }
         if (e.shiftKey && e.key.toLowerCase() === "a" && active) {
           e.preventDefault();
           displayActivity(true);
@@ -591,16 +810,16 @@ function App() {
         }
         if (!e.shiftKey && e.key.toLowerCase() === "k") {
           e.preventDefault();
-          ws.find(true);
+          ws.find("Work");
           return;
         }
       }
       if (e.key === "Escape") {
         if (settings) show(false);
+        else if (screens.stack.back()) e.preventDefault();
         else if (task) leaveTask();
-        else if (pull && !issues) showHome();
-        else if (returnHome.current) showHome();
-        else if (issues) activate(false);
+        else if (returnTo.current || pull) backToList();
+        else if (issues) nav.set({ kind: "session" });
       }
       if (
         (e.ctrlKey || e.metaKey) &&
@@ -668,11 +887,10 @@ function App() {
     </button>
   );
   const banner = error && (
-    <div className="error" role="alert">
-      {error}
-      <button aria-label="Dismiss" onClick={() => warn("")}>
-        <X />
-      </button>
+    <div className="error">
+      <Note clearLabel="Dismiss" tone="danger" clear={() => warn("")}>
+        {error}
+      </Note>
     </div>
   );
   const activityControl = active && (
@@ -682,6 +900,44 @@ function App() {
       open={() => displayActivity(true)}
     />
   );
+  const create = {
+    session: () => go(),
+    issue: () => capture("create"),
+    drafts: () => capture("drafts"),
+    task: () => {
+      if (screens.stack.leave())
+        active && model ? tasks.prepare("local") : show(true);
+    },
+    review: () => {
+      if (screens.stack.leave())
+        active && model ? showImport(true) : show(true);
+    },
+  };
+  const overview = features.home(ws.items);
+  const section = place.section;
+  const page = sectionPage(
+    section,
+    project,
+    create,
+    features.list,
+    openTracker,
+    () => capture("inbox"),
+  );
+  const related = task && (
+    <>
+      {task.sourceSession?.session && (
+        <button onClick={() => origin(task.sourceSession!)}>
+          <MessageSquare />
+          Source session
+        </button>
+      )}
+      {taskPull(task) && (
+        <button onClick={openFixPR}>Review PR #{taskPull(task)!.number}</button>
+      )}
+      {features.back(task)}
+      <Related tasks={tasks} />
+    </>
+  );
   const shell = (
     <div
       className={active ? "shell has-activity" : "shell"}
@@ -690,141 +946,56 @@ function App() {
           ws.worked("task:" + task.id);
       }}
     >
+      <div ref={screens.ref} className="screen-outlet" />
       {panel && (
-        <aside>
-          <div className="brand">
-            <Logo />
-            Cheesesauce
-          </div>
-          {activityControl}
-          <WorkspaceNav
-            home={showHome}
-            search={() => ws.find(true)}
-            active={home}
-            count={ws.count}
-          />
-          <button className="new" disabled={locked} onClick={() => go()}>
-            <SquarePen />
-            New session
-            <kbd>{navigator.platform.includes("Mac") ? "⌘" : "Ctrl"} N</kbd>
-          </button>
-          {features.nav}
-          {active && <ProjectsButton key={JSON.stringify(owner)} />}
-          <div className="i-rail">
-            <button
-              className={issues && !task ? "chosen" : ""}
-              onClick={() => capture("inbox")}
-            >
-              <CircleDot />
-              Issues
-            </button>
-            <button
-              onMouseDown={(e) => e.preventDefault()}
-              title={"New issue (" + shortcut + " I)"}
-              aria-label="Quick issue"
-              onClick={() => capture("create")}
-            >
-              <Plus />
-            </button>
-          </div>
-          <button
-            className="i-draftlink"
-            onClick={() =>
-              active && model ? tasks.prepare("local") : show(true)
-            }
-          >
-            <ListChecks /> New local task
-          </button>
-          <button
-            className="i-draftlink"
-            onClick={() => (active && model ? showImport(true) : show(true))}
-          >
-            <GitPullRequest />
-            Review local diff
-          </button>
-          {records.some(pending) && (
-            <button className="i-draftlink" onClick={() => capture("drafts")}>
-              <ClipboardList />
-              Drafts<em>{records.filter(pending).length}</em>
-            </button>
-          )}
-          {!!tasks.list.length && (
-            <div className="t-rail">
-              <div className="railTitle">
-                <ListChecks />
-                Tasks
-              </div>
-              {tasks.list.map((item) => (
-                <button
-                  key={item.id}
-                  className={task?.id === item.id ? "current" : ""}
-                  onClick={() => openTask(item.id)}
-                  title={item.fix?.title ?? item.issue.title}
-                >
-                  <span>
-                    {item.local ? item.links?.[0]?.display : item.issue.display}{" "}
-                    {item.fix?.title ?? item.issue.title}
-                  </span>
-                  <small>
-                    {item.local && "Local · "}
-                    {taskStatus(item)}
-                  </small>
-                </button>
-              ))}
-            </div>
-          )}
-          <div className="railTitle">
-            <History />
-            Recent sessions
-          </div>
-          {!!state.sessions.length && (
-            <label className="search">
-              <Search />
-              <input
-                aria-label="Search sessions"
-                placeholder="Search sessions"
-                value={search}
-                onChange={(e) => filter(e.target.value)}
-              />
-            </label>
-          )}
-          <div className="recents">
-            {visible.map((s) => (
+        <ProjectRail
+          help={() => showDesktop("Keyboard shortcuts")}
+          project={project}
+          change={() => ws.find("Projects")}
+          current={features.active ? "Features" : task ? "Tasks" : nav.current}
+          visit={visit}
+          home={showHome}
+          search={() => ws.find("Work")}
+          activity={activityControl}
+          drafts={
+            records.filter(
+              (d) =>
+                pending(d) &&
+                (!project || project.links.some((l) => matches(l, d.scope))),
+            ).length
+          }
+          create={create}
+          account={active?.label}
+          provider={provider.name}
+          settings={() => show(true)}
+          locked={locked}
+        />
+      )}
+      {trackerChoice && project && (
+        <Modal
+          title="Choose tracker"
+          narrow
+          close={() => setTrackerChoice(undefined)}
+        >
+          <div className="i-pad">
+            {project.links.map((link) => (
               <button
-                key={s.id}
-                disabled={locked}
-                className={
-                  !home && !issues && !task && selected === s.id
-                    ? "current"
-                    : ""
-                }
-                title={s.title}
-                onClick={() => go(s.id)}
+                key={JSON.stringify(link)}
+                onClick={() => {
+                  setTrackerChoice(undefined);
+                  void openTracker(
+                    link,
+                    project,
+                    trackerChoice.type,
+                    trackerChoice,
+                  );
+                }}
               >
-                <MessageSquare />
-                <span>{s.title}</span>
+                {link.provider} · {link.name}
               </button>
             ))}
-            {!visible.length && (
-              <p>
-                {search
-                  ? "No matching sessions"
-                  : "Your conversations will appear here."}
-              </p>
-            )}
           </div>
-          <PhoneControl />
-          <button className="profile" onClick={() => show(true)}>
-            <span className="avatar">
-              <UserRound />
-            </span>
-            <span>
-              <strong>{active?.label ?? "Account"}</strong>
-              <small>{active ? provider.name : "Signed out"}</small>
-            </span>
-            <Settings2 />
-          </button>
-        </aside>
+        </Modal>
       )}
       <main className={home || issues || task ? "i-hidden" : ""}>
         <header>
@@ -892,8 +1063,7 @@ function App() {
                   {m.role === "assistant" ? (
                     <>
                       <div className="by">
-                        <Logo />
-                        {provider.name}
+                        <AgentIdentity>{provider.name}</AgentIdentity>
                         <button
                           className="i-capture"
                           onMouseDown={(e) => e.preventDefault()}
@@ -988,10 +1158,11 @@ function App() {
                 </article>
               ))}
               {state.running === selectedSession.id && (
-                <div className="thinking">
-                  <LoaderCircle className="spin" />{" "}
-                  {selectedSession.progress ?? provider.name + " is working…"}
-                </div>
+                <LiveChat
+                  key={selectedSession.id}
+                  progress={selectedSession.progress}
+                  name={provider.name}
+                />
               )}
             </section>
           </div>
@@ -1043,10 +1214,11 @@ function App() {
                       throw Error("The session is unavailable.");
                     set(result.state);
                     if (!selected) {
-                      book.removeItem("compose:");
-                      saved.current.delete("");
+                      book.removeItem("compose:" + composeKey);
+                      saved.current.delete(composeKey);
                     }
                     select(id);
+                    window.dispatchEvent(new Event("projects-updated"));
                     ws.worked("session:" + id);
                     requestAnimationFrame(() => box.current?.focus());
                   }}
@@ -1086,7 +1258,8 @@ function App() {
                   ))}
                 </div>
               )}
-              <textarea
+              <AgentText
+                submit={send}
                 ref={box}
                 aria-label="Message"
                 value={draft}
@@ -1094,16 +1267,6 @@ function App() {
                 onChange={(e) => {
                   write(e.target.value);
                   if (selected) ws.worked("session:" + selected);
-                }}
-                onKeyDown={(e) => {
-                  if (
-                    e.key === "Enter" &&
-                    !e.shiftKey &&
-                    !e.nativeEvent.isComposing
-                  ) {
-                    e.preventDefault();
-                    send();
-                  }
                 }}
                 placeholder={
                   selectedSession?.context && !selectedSession.messages.length
@@ -1133,6 +1296,14 @@ function App() {
                 >
                   <CircleDot />
                 </button>
+                {model && active && !issueIntent && (
+                  <ChatContext
+                    session={selectedSession}
+                    files={files}
+                    message={draft}
+                    agent={provider.name + " · " + model.label}
+                  />
+                )}
                 <div className="divider" />
                 {model ? (
                   <label className="picker">
@@ -1172,14 +1343,15 @@ function App() {
                   </button>
                 )}
                 {running ? (
-                  <button
+                  <Button
+                    kind="secondary"
                     disabled={!provider.capabilities.interrupt}
                     className="send"
                     aria-label="Stop response"
                     onClick={() => act({ type: "stop" })}
                   >
                     <Square fill="currentColor" />
-                  </button>
+                  </Button>
                 ) : !active ? (
                   loginControl
                 ) : !model ? (
@@ -1192,14 +1364,15 @@ function App() {
                     {busy ? "Connecting…" : "Retry models"}
                   </button>
                 ) : (
-                  <button
+                  <Button
+                    kind="agent"
                     className="send"
                     aria-label="Send message"
                     disabled={!draft.trim() || locked}
                     onClick={send}
                   >
                     <ArrowUp />
-                  </button>
+                  </Button>
                 )}
               </div>
             </div>
@@ -1249,7 +1422,6 @@ function App() {
         <PullReview
           start={async (id) => {
             await tasks.act({ type: "list" });
-            setPull(undefined);
             openTask(id);
           }}
           agent={
@@ -1261,13 +1433,25 @@ function App() {
           item={pull}
           initialFocus={pullFocus}
           initialThread={fixThread}
-          back={showHome}
+          back={backToList}
+          backLabel={
+            returnTo.current?.kind === "task"
+              ? "task"
+              : returnTo.current?.section
+          }
           capture={(text) => capture("create", undefined, text)}
           toggle={() => toggle(!panel)}
         />
       )}
       {home && !task && !pull && (
         <Home
+          records={{
+            owner,
+            projectName: project?.name,
+            tasks: tasks.list,
+            sessions: state.sessions,
+            features: features.records,
+          }}
           review={reviewPull}
           openTask={openTask}
           fromUrl={async (url) => {
@@ -1277,36 +1461,45 @@ function App() {
               url,
             });
             if (id === navigation.current && resolvedKey) {
-              focusPull(undefined);
-              setPull(resolvedKey);
+              openPull(
+                resolvedKey,
+                undefined,
+                index.member({ pull: resolvedKey }, project),
+              );
             }
           }}
-          key={"home:" + JSON.stringify(owner)}
+          page={page}
+          key={(page?.key ?? "home") + JSON.stringify(owner)}
           {...ws.props}
           refresh={() => {
             features.refreshTargets();
             void ws.props.refresh();
           }}
-          items={features.home(ws.items)}
+          error={ws.props.error || catalog?.error || ""}
+          items={
+            section
+              ? index.rows(section, project, ws.items, overview)
+              : overview.map(index.locate)
+          }
           open={openItem}
           toggle={() => toggle(!panel)}
           quick={
             <>
-              <button onClick={() => go()}>New session</button>
+              <button onClick={create.session}>Start a conversation</button>
               <button onClick={() => capture("create")}>New issue</button>
               <button
                 onClick={() =>
                   active && model ? tasks.prepare("local") : show(true)
                 }
               >
-                New local task
+                Create a local task
               </button>
               <button
                 onClick={() =>
                   active && model ? showImport(true) : show(true)
                 }
               >
-                Review local diff
+                Review a local diff
               </button>
             </>
           }
@@ -1337,11 +1530,27 @@ function App() {
           open={visitActivity}
         />
       )}
+      {desktop && (
+        <DesktopSettings tab={desktop} show={showDesktop} display={display} />
+      )}
+      {gallery && <Gallery close={() => showGallery(false)} />}
       {ws.search && (
-        <Switcher
-          items={[...features.items, ...ws.items]}
+        <Jump
+          preferences={showDesktop}
+          gallery={() => showGallery(true)}
+          mode={ws.search}
+          modeTo={ws.find}
+          book={book}
+          locked={locked}
+          create={create}
+          home={showHome}
+          activity={active ? () => displayActivity(true) : undefined}
+          projects={projects}
+          project={project}
+          change={switchProject}
+          items={[...features.items, ...ws.items].map(index.locate)}
           open={openItem}
-          close={() => ws.find(false)}
+          close={() => ws.find(undefined)}
         />
       )}
       {tasks.setup && (
@@ -1379,23 +1588,7 @@ function App() {
           combine={() => combine({ task })}
           source={(id) => visitActivity({ view: { kind: "task", id } })}
           openPR={openFixPR}
-          related={
-            <>
-              {task.sourceSession?.session && (
-                <button onClick={() => origin(task.sourceSession!)}>
-                  <MessageSquare />
-                  Source session
-                </button>
-              )}
-              {task.fix && (
-                <button onClick={openFixPR}>
-                  Review PR #{task.fix.key.number}
-                </button>
-              )}
-              {features.back(task)}
-              <Related tasks={tasks} />
-            </>
-          }
+          related={related}
           book={book}
           report={report}
           onReportOpened={() => setReport(false)}
@@ -1405,7 +1598,8 @@ function App() {
           task={task}
           act={tasks.act}
           fromActivity={!!previousActivity.current}
-          fromHome={returnHome.current}
+          fromHome={nav.fromBoard}
+          backLabel={returnTo.current?.section}
           back={leaveTask}
           toggle={() => toggle(!panel)}
           capture={(text) => capture("create", undefined, text)}
@@ -1453,29 +1647,14 @@ function App() {
         task && (
           <TaskView
             capacity={tasks.capacity}
-            related={
-              <>
-                {task.sourceSession?.session && (
-                  <button onClick={() => origin(task.sourceSession!)}>
-                    <MessageSquare />
-                    Source session
-                  </button>
-                )}
-                {task.fix && (
-                  <button onClick={openFixPR}>
-                    Review PR #{task.fix.key.number}
-                  </button>
-                )}
-                {features.back(task)}
-                <Related tasks={tasks} />
-              </>
-            }
+            related={related}
             key={task.id}
             task={task}
             book={book}
             act={tasks.act}
             fromActivity={!!previousActivity.current}
-            fromHome={returnHome.current}
+            fromHome={nav.fromBoard}
+            backLabel={returnTo.current?.section}
             back={leaveTask}
             toggle={() => toggle(!panel)}
             capture={() => capture("create")}
@@ -1484,7 +1663,8 @@ function App() {
       )}
       <IssueWorkspace
         draftRefresh={draftRefresh}
-        fromHome={returnHome.current}
+        fromHome={nav.fromBoard}
+        backLabel={returnTo.current?.section}
         unavailable={() => {
           showHome();
           ws.warn(
@@ -1514,22 +1694,26 @@ function App() {
             issue={issue}
             tasks={tasks.list}
             act={tasks.act}
-            open={tasks.select}
+            open={openTask}
+            plan={() => tasks.prepare({ scope, issue })}
           />
         )}
-        plan={(scope, issue) => tasks.prepare({ scope, issue })}
         active={issues && !task && !home}
         intent={intent}
-        activate={(v) => {
+        activate={(v, scope) => {
           if (v) {
-            if (home) returnHome.current = true;
-            setHome(false);
+            returnTo.current = home ? place : undefined;
             tasks.select("");
-          } else if (returnHome.current) {
-            showHome();
-            return;
-          }
-          activate(v);
+            const candidates = projects.filter(
+              (p) => scope && p.links.some((l) => matches(l, scope)),
+            );
+            const dest =
+              candidates.find((p) => p === project) ??
+              (candidates.length === 1 ? candidates[0] : undefined);
+            const link = dest?.links.find((l) => scope && matches(l, scope));
+            nav.set({ kind: "issues", project: dest?.id, link });
+          } else if (returnTo.current) backToList();
+          else nav.set({ kind: "session" });
         }}
         toggle={() => toggle(!panel)}
         agent={
@@ -1571,14 +1755,15 @@ function App() {
                 <h2>{provider.welcomeTitle}</h2>
                 <p>{provider.welcomeDetail}</p>
                 {usage}
-                <button
+                <Button
+                  kind="primary"
                   className="confirm"
                   onClick={() =>
                     act({ type: "welcome", provider: provider.id })
                   }
                 >
                   Got it
-                </button>
+                </Button>
               </>
             ) : (
               <>
@@ -1620,10 +1805,9 @@ function App() {
                   this computer.
                 </p>
                 {!provider.persistent && (
-                  <p className="warning">
-                    <KeyRound />
+                  <Note>
                     No secure keychain available. Sign in again after quitting.
-                  </p>
+                  </Note>
                 )}
                 {provider.accounts.map((a) => (
                   <div className="row" key={a.id}>
@@ -1714,8 +1898,12 @@ function App() {
         }}
       >
         <ProjectContext.Provider value={owner}>
-          {!panel && activityControl}
-          {shell}
+          <CurrentProject.Provider value={project}>
+            {!panel && activityControl}
+            <ScreenContext.Provider value={screens}>
+              {shell}
+            </ScreenContext.Provider>
+          </CurrentProject.Provider>
         </ProjectContext.Provider>
       </AgentContext.Provider>
     </>

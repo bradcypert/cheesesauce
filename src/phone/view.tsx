@@ -1,7 +1,8 @@
+import { Button, Modal, Note } from "../design/Controls";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Smartphone, QrCode, ShieldCheck, Unplug } from "lucide-react";
-import { Modal, Note, message } from "../issues/components";
+import { message } from "../issues/components";
 import type { PhoneAction, PhoneState } from "./types";
 export function PhoneControl() {
   const [state, set] = useState<PhoneState>(),
@@ -147,22 +148,22 @@ export function PhoneControl() {
                   </p>
                 </>
               )}
-              {error && <Note>{error}</Note>}
+              {error && <Note tone="danger">{error}</Note>}
             </div>
             <div className="i-line i-bottom">
               {s && (
-                <button
+                <Button
+                  kind={s.connected ? "danger" : "quiet"}
                   disabled={busy}
                   onClick={() => act({ type: "disable" })}
                 >
                   <Unplug />
                   {s.connected ? "Revoke access" : "Cancel pairing"}
-                </button>
+                </Button>
               )}
               <div className="spacer" />
               {!s && (
-                <button
-                  className="i-primary"
+                <Button
                   disabled={busy || !selected}
                   onClick={() =>
                     act({ type: "enable", address: selected!.address })
@@ -170,21 +171,18 @@ export function PhoneControl() {
                 >
                   <QrCode />
                   {busy ? "Starting…" : "Generate QR code"}
-                </button>
+                </Button>
               )}
               {s?.request && (
-                <button
-                  className="i-primary"
+                <Button
                   disabled={busy}
                   onClick={() => act({ type: "allow", request: s.request! })}
                 >
                   Allow phone
-                </button>
+                </Button>
               )}
               {s?.connected && (
-                <button className="i-primary" onClick={() => show(false)}>
-                  Done
-                </button>
+                <Button onClick={() => show(false)}>Done</Button>
               )}
             </div>
           </Modal>,

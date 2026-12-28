@@ -1,3 +1,4 @@
+import { issueContext } from "./context";
 import type { AgentProvider } from "../provider";
 import type { AgentRequest, Fields, Proposal, Suggestion } from "./types";
 import { fieldDiff } from "./types";
@@ -110,38 +111,7 @@ export async function suggest(
     throw Error("Connect your agent and choose a model first.");
   if (!r.instruction.trim() || r.issues.length > 30)
     throw Error("Describe the task and select at most 30 issues.");
-  const context = JSON.stringify({
-    issues: r.issues.map(
-      ({
-        key,
-        title,
-        body,
-        labels,
-        assignees,
-        state,
-        statusName,
-        author,
-        comments,
-        moreComments,
-      }) => ({
-        key,
-        title,
-        body,
-        labels,
-        assignees,
-        state,
-        statusName,
-        moreComments,
-        author,
-        comments,
-      }),
-    ),
-    comments: r.comments,
-    previousSummary: r.previousSummary,
-    excerpt: r.source?.excerpt,
-    currentDraft: r.draft && { kind: r.draft.kind, fields: r.draft.fields },
-    available: r.catalog,
-  });
+  const context = JSON.stringify(issueContext(r));
   if (Buffer.byteLength(context) > 180000)
     throw Error(
       "Too much context. Select fewer issues or shorten the excerpt.",

@@ -34,7 +34,7 @@ export async function testExplore(app, win, requests) {
   }, dir);
   const button = (name) =>
     win.getByRole("button", { name, exact: typeof name === "string" });
-  await win.getByText("New session", { exact: false }).first().click();
+  await win.getByRole("button", { name: "New session", exact: true }).click();
   await button("Add repository").click();
   await button("Preview calc.js").click();
   await win.getByRole("checkbox", { name: "calc.js" }).check();
@@ -48,6 +48,17 @@ export async function testExplore(app, win, requests) {
   await win
     .getByRole("textbox", { name: "Message", exact: true })
     .fill("How does the counter work?");
+  await button("Preview agent context").click();
+  const contextDialog = win.getByRole("dialog", { name: "Agent context" });
+  await contextDialog
+    .getByText("Selected local edits", { exact: true })
+    .click();
+  assert.equal(
+    await contextDialog.locator("pre:visible").innerText(),
+    "calc.js",
+  );
+  await win.screenshot({ path: "release/agent-context.png", scale: "css" });
+  await win.keyboard.press("Escape");
   await win.getByLabel("Send message").click();
   await button(/calc.js · L1/).click({ timeout: 18000 });
   const content = JSON.stringify(requests.at(-1).input);
@@ -81,6 +92,140 @@ export async function testExplore(app, win, requests) {
     await win.getByLabel("Check 1", { exact: true }).fill("node --version");
     await button("Save locally").click();
   }
+  const selectProject = async (label) => {
+    await button("Switch project").click();
+    const dialog = win.getByRole("dialog", { name: "Switch project" });
+    await dialog.getByText(label, { exact: true }).click();
+  };
+  await win.keyboard.press("Control+Shift+p");
+  const switcher = win.getByRole("dialog", { name: "Switch project" });
+  const searchProject = switcher.getByRole("textbox");
+  await searchProject.waitFor();
+  await win.screenshot({
+    path: "release/switch-project.png",
+    scale: "css",
+    animations: "disabled",
+  });
+  await searchProject.fill("orbit desk");
+  await searchProject.press("Enter");
+  await button("Tasks").click();
+  const rows = win.locator(".w-item");
+  await rows.filter({ hasText: "Restore saved sessions" }).click();
+  await button("Task context").click();
+  await win
+    .getByRole("dialog", { name: "Task context" })
+    .getByText(/Handle the first launch safely/)
+    .waitFor();
+  await button("Close panel").click();
+  await button("Comment on session.js line 2").click();
+  const draft = win.getByLabel("Review feedback");
+  await draft.fill("Check the missing session fallback.");
+  await selectProject("Report CLI");
+  await button("Tasks").click();
+  await win.getByText("No tasks yet").waitFor();
+  await win.getByLabel("Filter work").fill("report");
+  await selectProject("Orbit desktop");
+  assert.equal(await draft.inputValue(), "Check the missing session fallback.");
+  await win.reload();
+  assert.equal(await draft.inputValue(), "Check the missing session fallback.");
+  await selectProject("Report CLI");
+  assert.equal(await win.getByLabel("Filter work").inputValue(), "report");
+  await selectProject("Orbit desktop");
+  await button("Overview").click();
+  await win
+    .locator(".w-item")
+    .filter({ hasText: "Unsent comment" })
+    .first()
+    .waitFor();
+  await win.screenshot({ path: "release/project-overview.png", scale: "css" });
+  await rows.first().click({ button: "right" });
+  await win.getByRole("menuitem", { name: "Quick look" }).waitFor();
+  await win.keyboard.press("Escape");
+  await win.getByRole("menu").waitFor({ state: "hidden" });
+  await rows.first().press("Shift+F10");
+  const menu = win.getByRole("menu");
+  await menu.waitFor();
+  await win.keyboard.press("ArrowDown");
+  assert.equal(
+    await menu
+      .getByRole("menuitem", { name: "Quick look" })
+      .evaluate((el) => el === document.activeElement),
+    true,
+  );
+  await win.keyboard.press("Escape");
+  await rows.first().and(win.locator(":focus")).waitFor();
+  const requestsBeforeLook = requests.length;
+  const needs = win.getByRole("button", { name: /^Needs you/ });
+  await needs.click();
+  assert.equal(await needs.getAttribute("aria-expanded"), "false");
+  await win.keyboard.press("/");
+  const filter = win.getByLabel("Filter work");
+  assert.equal(
+    await filter.evaluate((el) => el === document.activeElement),
+    true,
+  );
+  await filter.fill("session");
+  await filter.press("ArrowDown");
+  await win.keyboard.press("Space");
+  const look = win.getByRole("dialog", { name: "Quick look" });
+  await look.getByRole("heading").first().waitFor();
+  await look.getByText("session.js", { exact: true }).waitFor();
+  await win.screenshot({
+    path: "release/quick-look.png",
+    scale: "css",
+    animations: "disabled",
+  });
+  const first = await look.locator("h2").textContent();
+  await win.keyboard.press("ArrowDown");
+  await look.locator("h2").filter({ hasNotText: first }).waitFor();
+  const second = await look.locator("h2").textContent();
+  await win.keyboard.press("Escape");
+  await rows.filter({ hasText: second }).and(win.locator(":focus")).waitFor();
+  await filter.press("Escape");
+  assert.equal(await needs.getAttribute("aria-expanded"), "false");
+  await needs.click();
+  assert.equal(requests.length, requestsBeforeLook);
+  await win.setViewportSize({ width: 800, height: 600 });
+  await win.screenshot({ path: "release/overview-small.png", scale: "css" });
+  assert.equal(
+    await win
+      .locator(".w-page")
+      .evaluate((el) => el.scrollWidth <= el.clientWidth),
+    true,
+  );
+  await win.setViewportSize({ width: 1180, height: 792 });
+  await rows
+    .filter({ hasText: "Session history disappears after a restart" })
+    .press("Enter");
+  await button("Review PR #91").click();
+  await button("Back to task").waitFor();
+  await win.keyboard.press("Escape");
+  await button("Back to Overview").click();
+  await button("Issues").click();
+  await rows.filter({ hasText: "#87" }).first().waitFor();
+  await button("Pull requests").click();
+  await win
+    .getByText(/PR #91/)
+    .first()
+    .waitFor();
+  await selectProject("Counter");
+  const messageBox = win.getByRole("textbox", { name: "Message", exact: true });
+  await win.keyboard.press("Control+k");
+  const jump = win.getByRole("dialog");
+  await jump.getByRole("button", { name: "Actions", exact: true }).click();
+  await jump.getByRole("textbox").fill("new conversation");
+  await jump.getByRole("textbox").press("Enter");
+  await messageBox.fill("Counter question");
+  await selectProject("Report CLI");
+  await button("New session").click();
+  assert.equal(await messageBox.inputValue(), "");
+  await selectProject("Counter");
+  assert.equal(await messageBox.inputValue(), "Counter question");
+  await button("Conversations").click();
+  await rows.filter({ hasText: "How does the counter work?" }).click();
+  console.log(
+    "Project membership, scoped filters, linked PR, inline draft and restart passed.",
+  );
   await button("Turn into work").click();
   await button("Plan a feature").click();
   await win.getByLabel("Feature title").fill("Coordinated export");
@@ -101,8 +246,12 @@ export async function testExplore(app, win, requests) {
     .getByLabel("Task repository")
     .selectOption({ label: "Report CLI · develop" });
   await button("Save feature").click();
+  await button("Integration & delivery").waitFor();
+  await selectProject("Report CLI");
+  await messageBox.waitFor();
+  await selectProject("Counter");
   await button("Integration & delivery").click();
-  const delivery = win.getByRole("dialog", { name: "Integration & delivery" });
+  const delivery = win.getByRole("region", { name: "Integration & delivery" });
   await delivery.getByText("1. Report CLI", { exact: true }).waitFor();
   assert.equal(await button("Run shared check").isDisabled(), true);
   await win.screenshot({
@@ -116,7 +265,7 @@ export async function testExplore(app, win, requests) {
   const agentRequests = requests.length;
   await button("Targets").click();
   await button("Check targets").click();
-  const updates = win.getByRole("dialog", { name: "Review target updates" });
+  const updates = win.getByRole("region", { name: "Review target updates" });
   await updates
     .getByRole("button", { name: /Report CLI Target changed/ })
     .click();
@@ -138,6 +287,9 @@ export async function testExplore(app, win, requests) {
   await win.screenshot({ path: "release/feature-plan.png", scale: "css" });
   await button("Save feature").click();
   await button("Plan task").waitFor();
+  const featureTrack = win.getByRole("group", { name: "Feature tasks" });
+  assert.equal(await featureTrack.locator('[data-done="true"]').count(), 0);
+  assert.equal(await featureTrack.locator('[aria-current="step"]').count(), 1);
   await win.screenshot({ path: "release/feature-workspace.png", scale: "css" });
   const writes = () => app.evaluate(() => globalThis.writes.length);
   const beforeSharing = await writes();

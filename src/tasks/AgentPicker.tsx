@@ -1,3 +1,4 @@
+import { Note } from "../design/Controls";
 import { createContext, useContext, useState } from "react";
 import type { ProviderInfo } from "../shared";
 import { assigned, agentLabel, type Assignment } from "./types";
@@ -27,12 +28,12 @@ export function ConnectionWarning({ agent }: { agent: Assignment }) {
   const { ready } = useAgentChoice(agent);
   if (ready) return null;
   return (
-    <div className="i-note">
+    <Note>
       This task needs {agentLabel(agent)} for agent changes.
       <button type="button" onClick={settings}>
         Reconnect
       </button>
-    </div>
+    </Note>
   );
 }
 

@@ -69,6 +69,7 @@ export type Revision = {
 };
 export type TaskLink = Pick<Issue, "id" | "display" | "title"> & {
   scope: Scope;
+  key?: string;
 };
 export type QueueEntry = {
   id: string;

@@ -1,3 +1,5 @@
+import { AgentIdentity } from "../design/Agent";
+import { Button } from "../design/Controls";
 import { agentLabel } from "../tasks/types";
 import { useState } from "react";
 import { CirclePlus, Pencil, Trash2 } from "lucide-react";
@@ -45,13 +47,13 @@ export function Editor({
         <small>Local until sent</small>
         <div className="spacer" />
         <button onClick={cancel}>Cancel</button>
-        <button
+        <Button
           disabled={busy || !value.trim()}
-          className="i-primary"
+
           onClick={submit}
         >
           {button}
-        </button>
+        </Button>
       </div>
     </div>
   );
@@ -117,7 +119,13 @@ export function ThreadCard({
       <p>{th.text}</p>
       {th.replies.map((r, i) => (
         <div className="r-reply" key={i}>
-          <strong>{r.author === "agent" ? "Agent" : "You"}</strong>{" "}
+          <strong>
+            {r.author === "agent" ? (
+              <AgentIdentity>Agent</AgentIdentity>
+            ) : (
+              "You"
+            )}
+          </strong>{" "}
           <small>R{r.revision}</small>
           <p>{r.text}</p>
         </div>

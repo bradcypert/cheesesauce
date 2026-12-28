@@ -1,7 +1,8 @@
+import { AgentComposer } from "../design/Agent";
+import { Button, Modal, Note } from "../design/Controls";
 import { useState, useEffect, useRef, type ReactNode } from "react";
 import Markdown from "react-markdown";
 import {
-  ArrowUp,
   Check,
   CircleCheck,
   CircleDot,
@@ -50,64 +51,6 @@ export function shortTime(iso: string | number) {
     month: "short",
     day: "numeric",
   });
-}
-export function Note({
-  children,
-  clear,
-}: {
-  children: ReactNode;
-  clear?: () => void;
-}) {
-  return (
-    <div className="i-note" role="alert">
-      <span>{children}</span>
-      {clear && (
-        <button aria-label="Dismiss notice" onClick={clear}>
-          <X />
-        </button>
-      )}
-    </div>
-  );
-}
-export function Modal({
-  children,
-  title,
-  close,
-  narrow = false,
-}: {
-  children: ReactNode;
-  title: string;
-  close?: () => void;
-  narrow?: boolean;
-}) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const d = ref.current!;
-    d.showModal();
-    return () => d.close();
-  }, []);
-  return (
-    <dialog
-      className={"issues i-dialog " + (narrow ? "center" : "side")}
-      ref={ref}
-      onCancel={(e) => {
-        e.preventDefault();
-        close?.();
-      }}
-      aria-label={title}
-    >
-      <div className="i-title">
-        <strong>{title}</strong>
-        <div className="spacer" />
-        {close && (
-          <button aria-label="Close panel" onClick={close}>
-            <X />
-          </button>
-        )}
-      </div>
-      {children}
-    </dialog>
-  );
 }
 type PickerProps = {
   providers: TrackerInfo[];
@@ -230,9 +173,7 @@ function Connection({
                   maxLength={512}
                 />
               </div>
-              <button className="i-primary" disabled={busy}>
-                Connect
-              </button>
+              <Button disabled={busy}>Connect</Button>
             </form>
             <p className="i-hint">
               {apiKey?.persistent
@@ -359,10 +300,9 @@ export function IssueDetail({
   external,
   discussion,
   taskLinks,
-  plan,
 }: {
   taskLinks: ReactNode;
-  plan: () => void;
+
   issue: Issue;
   scope: Scope;
   edit: (p: Proposal) => void;
@@ -409,7 +349,6 @@ export function IssueDetail({
         <span>·</span>
         <span>@{issue.author}</span>
         <div className="spacer" />
-        {taskLinks}
         <button onClick={() => external(issue.url)} title="Open in browser">
           <ExternalLink />
         </button>
@@ -425,10 +364,7 @@ export function IssueDetail({
         ))}
       </div>
       <div className="i-actions">
-        <button className="i-primary" onClick={plan}>
-          <GitBranch />
-          Plan issue
-        </button>
+        {taskLinks}
         <button
           onClick={() => edit({ kind: "update", fields: {}, before: issue })}
         >
@@ -464,7 +400,7 @@ export function IssueDetail({
         </div>
       ))}
       {busy && <small>Loading comments…</small>}
-      {error && <Note>{error}</Note>}
+      {error && <Note tone="danger">{error}</Note>}
       {comments.next && (
         <button onClick={() => load(comments.next)}>More comments</button>
       )}
@@ -472,6 +408,7 @@ export function IssueDetail({
   );
 }
 export function AgentBar({
+  preview,
   placeholder,
   hint,
   ask,
@@ -485,6 +422,7 @@ export function AgentBar({
 }: {
   placeholder: string;
   hint: string;
+  preview?: (text: string) => ReactNode;
   ask: (text: string) => void;
   stop: () => void;
   busy: boolean;
@@ -500,7 +438,8 @@ export function AgentBar({
     <div className="i-agent">
       <div className="i-line">
         <Sparkles />
-        <span>{hint}</span>
+        <span role={busy ? "status" : undefined}>{hint}</span>
+        {preview?.(text)}
       </div>
       {quick && (
         <div className="i-actions i-quick">
@@ -518,50 +457,32 @@ export function AgentBar({
           ))}
         </div>
       )}
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (!disabled && available && !busy && text.trim()) {
-            ask(text.trim());
-          }
-        }}
-      >
-        <textarea
-          ref={box}
-          rows={1}
-          aria-label="Ask the agent"
-          value={text}
-          onChange={(e) => set(e.target.value)}
-          placeholder={placeholder}
-          onKeyDown={(e) => {
-            if (
-              e.key === "Enter" &&
-              !e.shiftKey &&
-              !e.nativeEvent.isComposing
-            ) {
-              e.preventDefault();
-              e.currentTarget.form?.requestSubmit();
-            }
-          }}
-        />
-        {busy ? (
-          <button key="stop" type="button" title="Stop agent" onClick={stop}>
-            <Square />
-          </button>
-        ) : !available ? (
-          <button key="configure" type="button" onClick={configure}>
-            Connect agent
-          </button>
-        ) : (
-          <button
-            className="ask"
-            aria-label="Ask agent"
-            disabled={disabled || !text.trim()}
-          >
-            <ArrowUp />
-          </button>
-        )}
-      </form>
+      <AgentComposer
+        ref={box}
+        label="Ask the agent"
+        placeholder={placeholder}
+        sendLabel="Ask agent"
+        value={text}
+        change={set}
+        send={ask}
+        disabled={disabled}
+        alternative={
+          busy ? (
+            <button
+              type="button"
+              aria-label="Stop agent"
+              title="Stop agent"
+              onClick={stop}
+            >
+              <Square />
+            </button>
+          ) : !available ? (
+            <button type="button" onClick={configure}>
+              Connect agent
+            </button>
+          ) : undefined
+        }
+      />
     </div>
   );
 }

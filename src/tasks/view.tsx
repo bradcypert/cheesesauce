@@ -1,10 +1,17 @@
+import { PlanContext } from "../design/ContextPreview";
+import { Resize } from "../design/Resize";
+import {
+  AgentTimeline,
+  AgentText,
+  AgentComposer,
+  AgentIdentity,
+} from "../design/Agent";
+import { Button, Modal, Note, Status } from "../design/Controls";
+import { TaskHeader, type TaskNavigation } from "../workspace/TaskHeader";
 import { AgentPicker, useAgentChoice, ConnectionWarning } from "./AgentPicker";
 import { PlanSettings, ProjectSelect, ProjectSummary } from "../projects/view";
 import { useEffect, useState, useRef, useMemo } from "react";
 import {
-  ArrowLeft,
-  ArrowUp,
-  Check,
   ChevronDown,
   CircleCheck,
   CircleDashed,
@@ -13,10 +20,7 @@ import {
   GitBranch,
   GitCommitHorizontal,
   ListChecks,
-  LoaderCircle,
-  PanelLeft,
   Play,
-  Plus,
   RefreshCw,
   ShieldCheck,
   Sparkles,
@@ -24,7 +28,7 @@ import {
   Terminal,
   TriangleAlert,
 } from "lucide-react";
-import { Modal, Note, Rich, message } from "../issues/components";
+import { Rich, message } from "../issues/components";
 import type { Scope, Issue } from "../issues/types";
 import {
   assigned,
@@ -247,6 +251,7 @@ export function Setup({
         )}
         {!parent && (
           <ProjectSelect
+            preferCurrent
             disabled={busy}
             selected={repo?.root}
             scope={source === "local" ? undefined : source.scope}
@@ -302,7 +307,7 @@ export function Setup({
           </>
         )}
         {source !== "local" && (
-          <textarea
+          <AgentText
             aria-label="Planning guidance"
             placeholder="Anything the agent should keep in mind?"
             value={text}
@@ -317,7 +322,7 @@ export function Setup({
           and relevant committed text. Edits and test commands require your
           approval.
         </p>
-        {error && <Note>{error}</Note>}
+        {error && <Note tone="danger">{error}</Note>}
       </div>
       <div className="i-line i-bottom">
         <button onClick={close} disabled={busy}>
@@ -325,8 +330,8 @@ export function Setup({
         </button>
         <div className="spacer" />
         {agent ? (
-          <button
-            className="i-primary"
+          <Button
+            kind="agent"
             disabled={
               !choice.ready ||
               !base ||
@@ -337,11 +342,9 @@ export function Setup({
           >
             <Sparkles />
             Draft plan
-          </button>
+          </Button>
         ) : (
-          <button className="i-primary" onClick={configure}>
-            Connect agent
-          </button>
+          <Button onClick={configure}>Connect agent</Button>
         )}
       </div>
     </Modal>
@@ -383,17 +386,11 @@ function Checks({ task: t }: { task: Task }) {
     </div>
   );
 }
-type Props = {
+type Props = TaskNavigation & {
   capacity: boolean;
-  related: React.ReactNode;
   task: Task;
   book: import("../workspace/memory").Memory;
   act: Act;
-  fromHome?: boolean;
-  fromActivity?: boolean;
-  back: () => void;
-  toggle: () => void;
-  capture: () => void;
 };
 export function TaskView({
   capacity,
@@ -401,6 +398,7 @@ export function TaskView({
   related,
   book,
   act,
+  backLabel,
   fromHome,
   fromActivity,
   back,
@@ -447,6 +445,11 @@ export function TaskView({
     files: lines(value.files.join("\n")),
     checks: lines(value.checks.join("\n")),
   };
+  const planningMessage =
+    text ||
+    (t.sourceSession && !t.version
+      ? "Inspect the pinned commit and draft an implementation plan for this task."
+      : "");
   const dirty = JSON.stringify(plan) !== JSON.stringify(t.plan);
   const success = t.checks.filter((c) => c.status === "passed").length;
   const failed = t.checks.some((c) => c.status === "failed");
@@ -483,11 +486,7 @@ export function TaskView({
           id: t.id,
           version: t.version,
           plan,
-          instruction:
-            text ||
-            (type === "discuss" && t.sourceSession && !t.version
-              ? "Inspect the pinned commit and draft an implementation plan for this task."
-              : ""),
+          instruction: type === "discuss" ? planningMessage : text,
           queueIfBusy: !capacity,
           options: type === "approve" ? policy : undefined,
         });
@@ -534,68 +533,39 @@ export function TaskView({
     </>
   );
   return (
-    <section className="issues t-work">
-      <div className="i-top">
-        <button onClick={toggle} aria-label="Toggle sidebar">
-          <PanelLeft />
-        </button>
-        <button
-          onClick={back}
-          aria-label={
-            fromActivity
-              ? "Back to previous view"
-              : fromHome
-                ? "Back to Home"
-                : t.local
-                  ? "Back to session"
-                  : "Back to issues"
-          }
-        >
-          <ArrowLeft />
-        </button>
-        <strong>
-          {t.scope.project.title ?? t.scope.project.name}{" "}
-          <span>{t.issue.display}</span>
-          {t.links?.map((l) => (
-            <span
-              key={l.scope.provider + l.scope.user.id + l.id}
-              title={l.scope.project.name + " · " + l.title}
-            >
-              {" "}
-              · {l.display}
-            </span>
-          ))}
-        </strong>
-        <div className="spacer" />
-        {related}
+    <section className="ds-surface t-work">
+      <TaskHeader
+        task={t}
+        {...{
+          related,
+          backLabel,
+          fromHome,
+          fromActivity,
+          back,
+          toggle,
+          capture,
+        }}
+      >
         <span className="t-model" title={agentLabel(assigned(t))}>
           {agentLabel(
             choosing && choice.selected ? choice.selected : assigned(t),
           )}
         </span>
-        <button onMouseDown={(e) => e.preventDefault()} onClick={capture}>
-          <Plus />
-          New issue
-        </button>
-      </div>
+      </TaskHeader>
       <div className="t-head">
         {!choosing && <ConnectionWarning agent={assigned(t)} />}
         <h2>{t.fix?.title ?? t.issue.title}</h2>
         <div className="i-line">
-          <span className="t-status">
-            {running ? (
-              <LoaderCircle className="spin" />
-            ) : done ? (
-              <CircleCheck />
-            ) : (
-              <ListChecks />
-            )}
+          <Status
+            tone={running ? "agent" : queued ? "muted" : "attention"}
+            busy={running}
+          >
             {t.sourceSession && !t.version && !running
               ? "Unplanned"
               : t.phase === "draft" && t.awaitingInput
                 ? "Needs input"
                 : phaseName[t.phase]}
-          </span>
+          </Status>
           <span title={t.root} className="t-branch">
             <GitBranch />
             {t.base.name}
@@ -628,7 +598,10 @@ export function TaskView({
         </div>
       </div>
       {(error || t.error) && (
-        <Note clear={error ? () => warn("") : undefined}>
+        <Note
+          tone={error ? "danger" : "attention"}
+          clear={error ? () => warn("") : undefined}
+        >
           {error || t.error}
         </Note>
       )}
@@ -680,7 +653,13 @@ export function TaskView({
             {!approved &&
               t.messages.map((m, i) => (
                 <div className="t-message" key={i}>
-                  <strong>{m.role === "user" ? "You" : "Agent"}</strong>
+                  <strong>
+                    {m.role === "user" ? (
+                      "You"
+                    ) : (
+                      <AgentIdentity>Agent</AgentIdentity>
+                    )}
+                  </strong>
                   <Rich text={m.text} />
                 </div>
               ))}
@@ -697,7 +676,9 @@ export function TaskView({
                 </div>
                 {t.summary && (
                   <div className="t-message">
-                    <strong>Agent</strong>
+                    <strong>
+                      <AgentIdentity>Agent</AgentIdentity>
+                    </strong>
                     <Rich text={t.summary} />
                   </div>
                 )}
@@ -729,8 +710,17 @@ export function TaskView({
             )}
             {running && (
               <div className="t-live">
-                <LoaderCircle className="spin" />
-                {t.events.at(-1) || "Reading the task…"}
+                <div role="status">
+                  <Status busy tone="agent">
+                    {t.events.at(-1) || "Reading the task…"}
+                  </Status>
+                </div>
+                {!approved && t.events.length > 1 && (
+                  <details className="ds-history">
+                    <summary>Earlier activity ({t.events.length - 1})</summary>
+                    <AgentTimeline events={t.events.slice(0, -1)} />
+                  </details>
+                )}
               </div>
             )}
           </div>
@@ -748,36 +738,28 @@ export function TaskView({
             </div>
           )}
           {!approved && !queued && (
-            <form
-              className="t-form"
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (!running && text.trim()) void run("discuss");
-              }}
-            >
-              <textarea
-                aria-label="Discuss plan"
-                placeholder="Ask a question or refine the plan…"
-                value={text}
-                onChange={(e) => write(e.target.value)}
-                onKeyDown={(e) => {
-                  if (
-                    e.key === "Enter" &&
-                    !e.shiftKey &&
-                    !e.nativeEvent.isComposing
-                  ) {
-                    e.preventDefault();
-                    e.currentTarget.form?.requestSubmit();
+            <AgentComposer
+              context={
+                <PlanContext
+                  task={t}
+                  plan={plan}
+                  message={planningMessage}
+                  agent={
+                    choosing && choice.selected
+                      ? agentLabel(choice.selected)
+                      : undefined
                   }
-                }}
-              />
-              <button
-                aria-label="Send feedback"
-                disabled={busy || running || !text.trim()}
-              >
-                <ArrowUp />
-              </button>
-            </form>
+                />
+              }
+              className="t-form"
+              label="Discuss plan"
+              placeholder="Ask a question or refine the plan…"
+              sendLabel="Send feedback"
+              value={text}
+              change={write}
+              disabled={busy || running}
+              send={() => void run("discuss")}
+            />
           )}
           {approved && t.run && !done && <RunControls task={t} act={act} />}
           {approved && (
@@ -787,6 +769,13 @@ export function TaskView({
             </div>
           )}
         </div>
+        <Resize
+          pane="plan"
+          label="Task conversation width"
+          min={250}
+          max={570}
+          initial={345}
+        />
         <div className="t-document">
           {!approved ? (
             <>
@@ -869,13 +858,12 @@ export function TaskView({
                       Discard edits
                     </button>
                     <div className="spacer" />
-                    <button
-                      className="i-primary"
+                    <Button
                       disabled={busy || running}
                       onClick={() => run("save")}
                     >
                       Save plan
-                    </button>
+                    </Button>
                   </>
                 ) : (
                   <>
@@ -890,16 +878,14 @@ export function TaskView({
                     )}
                     <div className="spacer" />
                     {t.sourceSession && !t.version ? (
-                      <button
-                        className="i-primary"
+                      <Button
                         disabled={busy || running}
                         onClick={() => run("discuss")}
                       >
                         Draft plan
-                      </button>
+                      </Button>
                     ) : (
-                      <button
-                        className="i-primary"
+                      <Button
                         disabled={
                           running ||
                           busy ||
@@ -914,7 +900,7 @@ export function TaskView({
                       >
                         <Play />
                         Review & run
-                      </button>
+                      </Button>
                     )}
                   </>
                 )}
@@ -950,13 +936,7 @@ export function TaskView({
                 ) : (
                   <>
                     <History task={t} />
-                    {t.events.map((line, i) => (
-                      <div className="t-step" key={i}>
-                        <Check />
-                        {line}
-                      </div>
-                    ))}
-                    {running && <LoaderCircle className="spin" />}
+                    <AgentTimeline events={t.events} running={running} />
                   </>
                 )}
               </div>
@@ -994,9 +974,9 @@ export function TaskView({
             <div className="i-line">
               <button onClick={() => confirmTip(undefined)}>Cancel</button>
               <div className="spacer" />
-              <button className="i-primary" onClick={() => run("discuss", tip)}>
+              <Button onClick={() => run("discuss", tip)}>
                 Plan from {t.base.sha.slice(0, 8)}
-              </button>
+              </Button>
             </div>
           </div>
         </Modal>
@@ -1051,14 +1031,10 @@ export function TaskView({
               Back
             </button>
             <div className="spacer" />
-            <button
-              className="i-primary"
-              disabled={busy}
-              onClick={() => run("approve")}
-            >
+            <Button disabled={busy} onClick={() => run("approve")}>
               <ShieldCheck />
               {capacity ? "Approve & implement" : "Approve & queue"}
-            </button>
+            </Button>
           </div>
         </Modal>
       )}

@@ -1,6 +1,7 @@
+import { Button, Note, Progress } from "../design/Controls";
 import { useState, useEffect } from "react";
 import { PackageCheck, Download, RotateCcw, LoaderCircle } from "lucide-react";
-import { message, Note } from "../issues/components";
+import { message } from "../issues/components";
 import { names } from "../projects/model";
 import type { Readiness } from "./model";
 
@@ -86,7 +87,7 @@ export function DependencyPanel({
           Inspect selected directories locally before contacting a registry.
         </small>
       )}
-      {error && <Note>{error}</Note>}
+      {error && <Note tone="danger">{error}</Note>}
       {report && (
         <>
           <div className="dep-list">
@@ -179,14 +180,18 @@ export function DependencyPanel({
           {busy === "download" ? (
             <div role="status" className="dep-head">
               <LoaderCircle /> Verifying files · {done} of {list.length}
-              <progress max={Math.max(1, list.length)} value={done} />
+              <Progress
+                label="Downloads completed"
+                value={done}
+                total={list.length}
+              />
             </div>
           ) : (
             <div className="dep-head">
               {report.approval && (
-                <button
+                <Button
                   disabled={disabled}
-                  className="i-primary"
+
                   onClick={() => void run(report.approval)}
                 >
                   <Download />
@@ -195,7 +200,7 @@ export function DependencyPanel({
                       ? "Approve pins & download once"
                       : "Approve downloads once"
                     : "Use revised pins"}
-                </button>
+                </Button>
               )}
               <button
                 disabled={disabled}

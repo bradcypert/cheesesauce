@@ -1,7 +1,8 @@
+@import "../design/tokens.css";
 :root {
-  color-scheme: dark;
-  background: #16171d;
-  color: #f2f2f6;
+  accent-color: var(--accent);
+  background: var(--bg);
+  color: var(--ink);
   font:
     16px/1.5 system-ui,
     sans-serif;
@@ -25,24 +26,24 @@ header,
 button {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
 }
 header {
   height: 74px;
   font-weight: 700;
   letter-spacing: -0.4px;
-  border-bottom: 1px solid #30313b;
+  border-bottom: 1px solid var(--line);
 }
 header svg,
 section svg,
 .status,
 strong {
-  color: #ffcf67;
+  color: var(--accent);
 }
 header span {
   margin-left: auto;
-  color: #c7bbe7;
-  font-size: 13px;
+  color: var(--agent);
+  font-size: var(--control);
   font-weight: 500;
 }
 h1 {
@@ -58,16 +59,16 @@ h2 {
 p,
 footer,
 .checks {
-  font-size: 14px;
-  color: #afb1c0;
+  font-size: var(--body);
+  color: var(--muted);
 }
 section,
 article {
   padding: 19px;
   margin: 18px 0;
-  background: #21222a;
-  border: 1px solid #353641;
-  border-radius: 16px;
+  background: var(--slab);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-dialog);
 }
 section {
   margin-top: 36px;
@@ -84,7 +85,7 @@ strong {
   letter-spacing: 6px;
 }
 .status {
-  font-size: 14px;
+  font-size: var(--body);
   font-weight: 600;
 }
 i {
@@ -101,9 +102,9 @@ article p {
   margin: 16px 0 0;
 }
 button {
-  border: 1px solid #454653;
-  color: #f6f6fa;
-  background: #2e303b;
+  border: 1px solid var(--outline);
+  color: var(--ink);
+  background: var(--field);
   border-radius: 10px;
   justify-content: center;
   width: 100%;
@@ -112,7 +113,7 @@ button {
   margin-top: 16px;
 }
 .stop {
-  color: #ffc5bb;
+  color: var(--danger);
   border-color: #814846;
   background: #462c30;
 }
@@ -129,16 +130,21 @@ pre,
   font-size: 15px;
 }
 pre {
-  color: #d3bff6;
+  color: var(--agent);
   font: 13px/1.65 monospace;
 }
 .accept {
-  background: #ffcf67;
-  color: #19191f;
+  background: var(--accent);
+  color: var(--on-accent);
 }
 .base {
   font-size: clamp(10px, 3.05vw, 13px);
 }
 .body + h2 {
   margin-top: 20px;
+}
+
+:focus-visible {
+  outline: var(--focus);
+  outline-offset: 3px;
 }

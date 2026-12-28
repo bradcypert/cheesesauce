@@ -1,5 +1,6 @@
-import { ProjectSelect } from "../projects/view";
-import { useState } from "react";
+import { Button, Modal, Note } from "../design/Controls";
+import { CurrentProject, ProjectSelect } from "../projects/view";
+import { useContext, useState } from "react";
 import {
   BookOpen,
   Check,
@@ -11,7 +12,7 @@ import {
   ListPlus,
   LoaderCircle,
 } from "lucide-react";
-import { Modal, Note, message } from "../issues/components";
+import { message } from "../issues/components";
 import type { Session } from "../shared";
 import type {
   ChangePreview,
@@ -116,6 +117,7 @@ export function RepositoryBar({
     [error, warn] = useState(""),
     [work, toggle] = useState(false);
   const context = session?.context;
+  const project = useContext(CurrentProject);
   async function load(
     commit?: string,
     project?: { id: string; version: number },
@@ -171,7 +173,14 @@ export function RepositoryBar({
         <button
           className="x-repo"
           disabled={locked || busy}
-          onClick={() => load()}
+          onClick={() =>
+            load(
+              undefined,
+              !context && project
+                ? { id: project.id, version: project.version }
+                : undefined,
+            )
+          }
           title={
             context
               ? "Review repository and local edits"
@@ -194,6 +203,8 @@ export function RepositoryBar({
               </span>
               <ChevronDown />
             </>
+          ) : project ? (
+            "Preview " + project.name
           ) : (
             "Add repository"
           )}
@@ -210,9 +221,9 @@ export function RepositoryBar({
         )}
       </div>
       {error && !preview && (
-        <p className="error" role="alert">
-          {error}
-        </p>
+        <div className="error">
+          <Note tone="danger">{error}</Note>
+        </div>
       )}
       {preview && (
         <Modal
@@ -339,17 +350,17 @@ export function RepositoryBar({
                 preview limits.
               </p>
             )}
-            {error && <Note>{error}</Note>}
+            {error && <Note tone="danger">{error}</Note>}
           </div>
           <div className="x-footer">
             <button disabled={busy} onClick={() => load()}>
               Refresh files
             </button>
             <div className="spacer" />
-            <button className="i-primary" disabled={busy} onClick={bind}>
+            <Button disabled={busy} onClick={bind}>
               <Check />
               {selected.length ? "Use selected edits" : "Use commit only"}
-            </button>
+            </Button>
           </div>
         </Modal>
       )}

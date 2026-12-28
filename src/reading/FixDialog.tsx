@@ -1,9 +1,10 @@
+import { Button, Modal, Note } from "../design/Controls";
 import { AgentPicker, useAgentChoice } from "../tasks/AgentPicker";
 import { agentLabel } from "../tasks/types";
 import { ProjectSelect } from "../projects/view";
 import { useState } from "react";
 import { FolderOpen, ArrowRight } from "lucide-react";
-import { Modal, Note, message } from "../issues/components";
+import { message } from "../issues/components";
 import type { Audience } from "../workspace/model";
 import type { Repository } from "../tasks/types";
 import type { FixPreview, Launch } from "./types";
@@ -219,7 +220,7 @@ export function FixDialog({
             </button>
           </>
         )}
-        {error && <Note>{error}</Note>}
+        {error && <Note tone="danger">{error}</Note>}
       </div>
       <div className="i-line i-bottom">
         <button
@@ -230,8 +231,7 @@ export function FixDialog({
         </button>
         <div className="spacer" />
         {!reason && (
-          <button
-            className="i-primary"
+          <Button
             disabled={!!busy || !count || (!repo && !linked)}
             onClick={() => run(preview ? "start" : "preview")}
           >
@@ -241,7 +241,7 @@ export function FixDialog({
                 ? "Draft plan"
                 : "Preview context · " + count}
             <ArrowRight />
-          </button>
+          </Button>
         )}
       </div>
     </Modal>

@@ -1,3 +1,4 @@
+import { Button, Modal, Note } from "../design/Controls";
 import { useEffect, useState } from "react";
 import {
   ExternalLink,
@@ -6,7 +7,7 @@ import {
   Pause,
   Check,
 } from "lucide-react";
-import { Modal, Note, message } from "../issues/components";
+import { message } from "../issues/components";
 import type { Task, TaskBridge } from "../tasks/types";
 import type { Feature } from "./model";
 import {
@@ -369,8 +370,7 @@ export function MergePanel({
               ))}
             </select>
           )}
-          <button
-            className="i-primary"
+          <Button
             disabled={locked}
             onClick={() =>
               run({
@@ -384,11 +384,15 @@ export function MergePanel({
           >
             <ListOrdered />
             Review {count} {count === 1 ? "merge" : "merges"}
-          </button>
+          </Button>
         </div>
       )}
       {busy && <small role="status">Checking GitHub…</small>}
-      {error && <Note clear={() => warn("")}>{error}</Note>}
+      {error && (
+        <Note tone="danger" clear={() => warn("")}>
+          {error}
+        </Note>
+      )}
       {preview && (
         <Modal
           title={draft ? "Mark ready for review" : "Review ordered merges"}
@@ -453,8 +457,7 @@ export function MergePanel({
                 Back
               </button>
               <div className="spacer" />
-              <button
-                className="i-primary"
+              <Button
                 disabled={busy}
                 onClick={() => run({ op: "approve", token: preview.token })}
               >
@@ -465,7 +468,7 @@ export function MergePanel({
                     : "Approve " +
                       preview.steps.length +
                       (preview.steps.length === 1 ? " step" : " steps")}
-              </button>
+              </Button>
             </footer>
           </div>
         </Modal>

@@ -1,3 +1,4 @@
+import { issueContext } from "../src/issues/context";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { IssueDesk, type LocalState } from "../src/issues/desk";
@@ -355,4 +356,50 @@ test("PR update drafts cannot be duplicated before or after publishing", async (
   await desk.handle("publish", [draft], scope);
   await assert.rejects(save(update), /already/);
   assert.equal(sent.length, 1);
+});
+
+test("opening a saved tracker link checks the exact account and project before switching desks", async () => {
+  const { desk, tracker, read } = fixture();
+  const link = {
+    provider: scope.provider,
+    user: scope.user.id,
+    project: scope.project.id,
+    name: scope.project.name,
+  };
+  const connect = () =>
+    desk.handle("connect", {
+      provider: link.provider,
+      project: link.name,
+      link,
+    });
+  await connect();
+  const before = structuredClone(read());
+  tracker.identity = async () => ({ ...scope.user, id: "other" });
+  await assert.rejects(connect(), /linked tracker/);
+  tracker.identity = async () => scope.user;
+  tracker.project = async () => ({ ...scope.project, id: "different" });
+  await assert.rejects(connect(), /linked tracker/);
+  assert.deepEqual(read(), before);
+});
+
+test("issue context shows the excerpt and draft fields without local record identifiers", () => {
+  const context = issueContext({
+    provider: "demo",
+    model: "demo",
+    instruction: "triage",
+    catalog: { labels: [], assignees: [] },
+    source: create.source,
+    draft: create,
+    issues: [issue],
+  });
+  assert.equal(context.excerpt, "private snippet");
+  assert.deepEqual(context.currentDraft, {
+    kind: "create",
+    fields: create.fields,
+  });
+  assert.equal(context.issues[0].key, issue.key);
+  assert.doesNotMatch(
+    JSON.stringify(context),
+    /uuid-1|example.org|session|local/,
+  );
 });

@@ -1,3 +1,4 @@
+import { useId } from "react";
 export function Logo() {
   return (
     <svg width="30" height="29" viewBox="0 0 32 30" aria-hidden="true">
@@ -13,20 +14,26 @@ export function Logo() {
     </svg>
   );
 }
-export function Mascot() {
+export function Mascot({
+  mood = "welcome",
+}: {
+  mood?: "welcome" | "empty" | "complete";
+}) {
+  const dots = useId();
   return (
     <svg
       className="mascot"
+      data-mood={mood}
       viewBox="0 0 204 108"
       aria-hidden="true"
       shapeRendering="crispEdges"
     >
       <defs>
-        <pattern id="dots" width="8" height="8" patternUnits="userSpaceOnUse">
+        <pattern id={dots} width="8" height="8" patternUnits="userSpaceOnUse">
           <path d="M0 0h2v2H0z" fill="#444553" />
         </pattern>
       </defs>
-      <path fill="url(#dots)" d="M30 20h144v68H30z" />
+      <path fill={`url(#${dots})`} d="M30 20h144v68H30z" />
       <path fill="#101117" d="M43 93h116v6H43z" />
       <path
         fill="#0c0d15"
@@ -43,8 +50,14 @@ export function Mascot() {
       <path fill="#262639" d="M72 24h48v4h3v28h-4v4H72v-4h-3V28h3z" />
       <path fill="#45415c" d="M72 27h34l-4 4H75v6h-4z" />
       <path
-        fill="#ffdf73"
-        d="M80 35h5v4h5v4h4v4h-4v4h-5v4h-5v-5h4v-4h4v-2h-4v-4h-4zM96 50h15v5H96z"
+        fill={mood === "complete" ? "#93dfc2" : "#ffdf73"}
+        d={
+          mood === "complete"
+            ? "M80 42h5v4h5v4h4v-4h4v-4h4v-4h4v-4h6v6h-4v4h-4v4h-4v4h-4v4H88v-4h-4v-4h-4z"
+            : mood === "empty"
+              ? "M79 41h10v4H79zM103 41h10v4h-10zM92 48h8v3h-8z"
+              : "M80 35h5v4h5v4h4v4h-4v4h-5v4h-5v-5h4v-4h4v-2h-4v-4h-4zM96 50h15v5H96z"
+        }
       />
       <path
         fill="#8e522f"
@@ -69,5 +82,14 @@ export function Mascot() {
         d="M171 68h4v5h5v4h-5v5h-4v-5h-5v-4h5zM40 70h5v5h-5zM19 55h3v3h-3zm163-24h4v4h-4z"
       />
     </svg>
+  );
+}
+
+export function FeatureFinish() {
+  return (
+    <div className="feature-finish" role="status">
+      <Mascot mood="complete" />
+      All pull requests merged
+    </div>
   );
 }

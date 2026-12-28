@@ -1,3 +1,4 @@
+import { Button, Modal, Note } from "../design/Controls";
 import { assigned, agentLabel } from "../tasks/types";
 import { useEffect, useState } from "react";
 import {
@@ -13,7 +14,7 @@ import {
   RefreshCw,
   Upload,
 } from "lucide-react";
-import { Modal, Note, message } from "../issues/components";
+import { message } from "../issues/components";
 import type { Task, TaskBridge } from "../tasks/types";
 import { nextStep, type Preview } from "./types";
 const labels = {
@@ -47,10 +48,10 @@ export function DeliveryButton({
   const step = nextStep(task.revision!.tree, task.delivery),
     Icon = icons[step];
   return (
-    <button disabled={disabled} className="i-primary" onClick={open}>
+    <Button disabled={disabled} onClick={open}>
       <Icon />
       {labels[step]}
-    </button>
+    </Button>
   );
 }
 export function DeliveryPanel({
@@ -433,8 +434,7 @@ export function DeliveryPanel({
             Refresh preview
           </button>
         ) : (
-          <button
-            className="i-primary"
+          <Button
             disabled={
               busy ||
               (metadata && !title.trim()) ||
@@ -448,7 +448,7 @@ export function DeliveryPanel({
               : preview.mergeParent
                 ? "Approve merge commit"
                 : actions[step]}
-          </button>
+          </Button>
         )}
       </div>
     </Modal>

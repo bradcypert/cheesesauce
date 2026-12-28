@@ -16,7 +16,9 @@ export function useWorkspace(
   home: boolean,
   state: Snapshot,
   tasks: Task[],
+  projectId?: string,
 ) {
+  const resumeKey = projectId ? "continue:" + projectId : "continue";
   const book = useMemo(() => memory(owner), [owner]);
   const [sources, setSources] = useState<SourceResult[]>([]),
     [busy, wait] = useState(false),
@@ -24,20 +26,23 @@ export function useWorkspace(
   const [seen, mark] = useState<Record<string, string>>({}),
     [last, resume] = useState<string>();
   const [preview, inspect] = useState<string>(),
-    [search, find] = useState(false);
+    [search, find] = useState<"Work" | "Projects" | "Actions">();
   const sequence = useRef(0);
   useLayoutEffect(() => {
     setSources([]);
     mark(book.get("seen", {}));
-    resume(book.get("continue", ""));
+
     warn("");
     wait(false);
     inspect(undefined);
-    find(false);
+    find(undefined);
     return () => {
       sequence.current++;
     };
   }, [book]);
+  useLayoutEffect(() => {
+    resume(book.get(resumeKey, book.get("continue", "")));
+  }, [book, resumeKey]);
   function invalidate() {
     sequence.current++;
     setSources([]);
@@ -62,11 +67,13 @@ export function useWorkspace(
       if (id === sequence.current) wait(false);
     }
   }
+  const showSources = home || search === "Work";
   useEffect(() => {
-    if ((home || search) && owner.provider) void refresh(false);
-  }, [home, search, owner]);
+    if (showSources && owner.provider) void refresh(false);
+  }, [showSources, owner]);
   function worked(id: string) {
     book.put("continue", id);
+    if (projectId) book.put(resumeKey, id);
     resume(id);
   }
   function ack(r: Incoming) {
@@ -119,8 +126,6 @@ export function useWorkspace(
     warn,
     invalidate,
     inspect,
-    count: items.filter((i) => i.group === "Incoming" && !i.source?.team)
-      .length,
     props: {
       sources,
       busy,

@@ -1,6 +1,8 @@
+import { Button, Note } from "../design/Controls";
+import { Screen } from "../workspace/Screen";
 import { useEffect, useRef, useState } from "react";
 import { ArrowRight, Check, GitMerge, RefreshCw } from "lucide-react";
-import { Modal, Note, message } from "../issues/components";
+import { message } from "../issues/components";
 import { Resolve } from "../combine/view";
 import type { Resolution } from "../combine/types";
 import type { Task, TaskBridge } from "../tasks/types";
@@ -115,7 +117,7 @@ export function TargetReview(props: Props) {
   const [busy, wait] = useState(false);
   const selected = rows.find((r) => r.project === choice) ?? rows[0];
   return (
-    <Modal title="Review target updates" close={busy ? undefined : close}>
+    <Screen title="Review target updates" close={busy ? undefined : close}>
       <div className="cg tu">
         <div className="cg-split">
           <aside className="cg-scroll cg-list">
@@ -188,7 +190,7 @@ export function TargetReview(props: Props) {
           </button>
         </footer>
       </div>
-    </Modal>
+    </Screen>
   );
 }
 function Detail({
@@ -286,7 +288,7 @@ function Detail({
         </small>
       )}
       {r.problem && <Note>{r.problem}</Note>}
-      {error && <Note>{error}</Note>}
+      {error && <Note tone="danger">{error}</Note>}
       {r.incoming && (
         <p>
           {r.incoming.length} incoming file{r.incoming.length === 1 ? "" : "s"}{" "}
@@ -474,8 +476,7 @@ function Detail({
                   : ""}
                 . Nothing will be pushed.
               </p>
-              <button
-                className="i-primary"
+              <Button
                 disabled={busy || !c.impact.checks.length}
                 onClick={() =>
                   run(async () => {
@@ -490,7 +491,7 @@ function Detail({
                 }
               >
                 {busy ? "Preparing…" : "Approve update & run checks"}
-              </button>
+              </Button>
             </div>
           )}
         </>

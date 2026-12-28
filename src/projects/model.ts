@@ -126,6 +126,7 @@ export type Request =
   | { type: "cancel"; ticket: string; approval?: string }
   | { type: "use"; id: string; version: number };
 export type Result = {
+  sessionProjects?: Record<string, string>;
   projects: Project[];
   dependencies?: import("../dependencies/model").Readiness;
   preview?: Preview;

@@ -6,12 +6,16 @@ import {
   type Task,
 } from "../tasks/types";
 import type { Session } from "../shared";
-import { accountId } from "../delivery/types";
+import { accountId, nextStep } from "../delivery/types";
 import { taskStatus } from "../delivery/status";
 import type { Scope } from "../issues/types";
 
 export type View = {
-  kind: "session" | "task" | "issues" | "home";
+  feature?: string;
+  project?: string;
+  kind: "session" | "task" | "issues" | "home" | "workspace";
+  section?: import("./projects").Section;
+  link?: import("../projects/model").Link;
   id?: string;
   report?: boolean;
   pull?: import("../reading/types").PullKey;
@@ -24,7 +28,8 @@ export type Incoming = {
   account: string;
   project: string;
   title: string;
-  kind: "assignment" | "review" | "notification" | "feedback" | "draft";
+  kind:
+    "origin" | "assignment" | "review" | "notification" | "feedback" | "draft";
   display: string;
   version: string;
   updated: number;
@@ -62,6 +67,7 @@ export type WorkspaceBridge = {
 export type Group =
   "My PRs" | "Needs you" | "Incoming" | "Running" | "Queued" | "Recent";
 export type Item = {
+  pull?: import("../reading/types").PullKey;
   agent?: string;
   feature?: string;
   id: string;
@@ -257,9 +263,18 @@ export function taskItem(t: Task): Item {
         : "Plan needs attention",
       "Review plan",
     );
-  if (t.fix && t.revision && t.review?.accepted === t.revision.tree) {
+  if (
+    t.revision &&
+    t.review?.accepted === t.revision.tree &&
+    !t.feature &&
+    !t.combined?.feature &&
+    !["merged", "closed"].includes(t.delivery?.lifecycle?.stage ?? "")
+  ) {
+    const step = nextStep(t.revision.tree, t.delivery);
+    if (step === "draft" && !t.fix)
+      return decision(3, "pull", "Pushed · Ready for a draft PR", "Draft PR");
     const last = t.delivery?.commits.at(-1);
-    if (!last || last.tree !== t.revision.tree)
+    if (step === "commit" || !last)
       return decision(
         3,
         "diff",

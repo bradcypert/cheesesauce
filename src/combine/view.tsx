@@ -1,3 +1,5 @@
+import { Button, Note, Steps } from "../design/Controls";
+import { Screen } from "../workspace/Screen";
 import { assigned, agentLabel } from "../tasks/types";
 import { ProjectSummary } from "../projects/view";
 import { useState, useEffect, useRef, useLayoutEffect, useMemo } from "react";
@@ -13,7 +15,7 @@ import {
   Sparkles,
   Terminal,
 } from "lucide-react";
-import { Modal, Note, message } from "../issues/components";
+import { message } from "../issues/components";
 import type { Memory } from "../workspace/memory";
 import type { Task, TaskBridge } from "../tasks/types";
 import {
@@ -244,10 +246,10 @@ export function Resolve({
                 Stop suggestion
               </button>
             ) : (
-              <button disabled={busy} onClick={request}>
+              <Button kind="agent" disabled={busy} onClick={request}>
                 <Sparkles />
                 Ask agent
-              </button>
+              </Button>
             )}
           </div>
           <small>
@@ -275,7 +277,11 @@ export function Resolve({
           )}
         </div>
       )}
-      {error && <Note clear={() => warn("")}>{error}</Note>}
+      {error && (
+        <Note tone="danger" clear={() => warn("")}>
+          {error}
+        </Note>
+      )}
       {earlier !== undefined && (
         <details className="cg-base">
           <summary>Earlier draft · Target changed</summary>
@@ -449,7 +455,7 @@ export function Combine({
     else show(undefined);
   }
   return (
-    <Modal
+    <Screen
       title={
         prepare
           ? "Review prerequisites"
@@ -460,20 +466,14 @@ export function Combine({
       close={busy ? undefined : close}
     >
       <div className="cg">
-        <div className="cg-progress">
-          {[
+        <Steps
+          labels={[
             fixed ? "Contributions" : "Select tasks",
             "Compare changes",
             prepare ? "Open planner" : "Run checks",
-          ].map((s, i) => (
-            <span
-              key={s}
-              className={i === (testing ? 2 : preview ? 1 : 0) ? "active" : ""}
-            >
-              {i + 1}  {s}
-            </span>
-          ))}
-        </div>
+          ]}
+          current={testing ? 2 : preview ? 1 : 0}
+        />
         {!preview ? (
           <div className="cg-scroll cg-pick">
             <h2>
@@ -737,7 +737,11 @@ export function Combine({
             </div>
           </div>
         )}
-        {error && <Note clear={() => warn("")}>{error}</Note>}
+        {error && (
+          <Note tone="danger" clear={() => warn("")}>
+            {error}
+          </Note>
+        )}
         <footer>
           {preview && (
             <button disabled={busy} onClick={back}>
@@ -759,8 +763,7 @@ export function Combine({
           <div className="spacer" />
           {busy && <LoaderCircle className="spin" />}
           {!preview ? (
-            <button
-              className="i-primary"
+            <Button
               disabled={
                 !eligible ||
                 busy ||
@@ -770,10 +773,9 @@ export function Combine({
             >
               <GitMerge />
               Preview changes
-            </button>
+            </Button>
           ) : testing ? (
-            <button
-              className="i-primary"
+            <Button
               disabled={busy || outdated || !label.trim() || suite.length > 12}
               onClick={create}
             >
@@ -783,10 +785,9 @@ export function Combine({
                   ? "Create & run checks"
                   : "Create & queue checks"
                 : "Create for review"}
-            </button>
+            </Button>
           ) : (
-            <button
-              className="i-primary"
+            <Button
               disabled={busy || !!conflicts.length || outdated || noChanges}
               onClick={async () => {
                 if (!prepare) return test(true);
@@ -802,11 +803,11 @@ export function Combine({
             >
               {prepare ? "Use these inputs" : "Review checks"}
               <ArrowRight />
-            </button>
+            </Button>
           )}
         </footer>
       </div>
-    </Modal>
+    </Screen>
   );
 }
 

@@ -1,3 +1,7 @@
+import { useRowMenu } from "../design/Desktop";
+import { Resize } from "../design/Resize";
+import { Maximize2, Minimize2 } from "lucide-react";
+import { Note, Progress } from "../design/Controls";
 import {
   Fragment,
   useEffect,
@@ -19,7 +23,7 @@ import {
   Search,
   X,
 } from "lucide-react";
-import { message, Note } from "../issues/components";
+import { message } from "../issues/components";
 import type { Memory } from "../workspace/memory";
 import type { Audience } from "../workspace/model";
 import type { FileDiff, Point } from "../review/diff";
@@ -28,6 +32,9 @@ import { outline, expand, generated, type Unit } from "./outline";
 import { Inspect, words, type Read, type Selection } from "./Inspect";
 
 type Props = {
+  focusMode: [boolean, (enabled: boolean) => void];
+  tools?: ReactNode;
+  closePanel?: () => void;
   files: FileDiff[];
   owner: Audience;
   source: Source;
@@ -44,6 +51,9 @@ type Props = {
   include?: (ref: import("./types").ReviewExcerpt) => void;
 };
 export function Guide({
+  focusMode: [focused, concentrate],
+  tools,
+  closePanel,
   files,
   owner,
   source,
@@ -59,6 +69,20 @@ export function Guide({
   panel,
   include,
 }: Props) {
+  const menu = useRowMenu();
+  const focusButton = useRef<HTMLButtonElement>(null);
+  const navButton = useRef<HTMLButtonElement>(null);
+  const findButton = useRef<HTMLButtonElement>(null);
+  const inspectOrigin = useRef<HTMLElement | null>(null);
+  function closeSearch() {
+    search(undefined);
+    findButton.current?.focus();
+  }
+  function toggleFocus() {
+    concentrate(!focused);
+    if (drawer) setDrawer(undefined);
+    focusButton.current?.focus();
+  }
   const [query, search] = useState<string>(),
     [match, choose] = useState(-1);
   const results = useMemo(() => {
@@ -122,7 +146,14 @@ export function Guide({
   const container = useRef<HTMLDivElement>(null);
   const priorScroll = useRef(0);
   function inspect(s: Selection) {
-    if (!selection) priorScroll.current = body.current?.scrollTop ?? 0;
+    setDrawer(false);
+    if (!selection) {
+      priorScroll.current = body.current?.scrollTop ?? 0;
+      inspectOrigin.current =
+        document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null;
+    }
     select(s);
     requestAnimationFrame(() => {
       if ((container.current?.clientWidth ?? 0) < 661)
@@ -135,6 +166,7 @@ export function Guide({
     select(undefined);
     requestAnimationFrame(() => {
       if (body.current) body.current.scrollTop = priorScroll.current;
+      inspectOrigin.current?.focus({ preventScroll: true });
     });
   }
   const read: Read = (req) => window.desktop.reading(owner, { ...req, source });
@@ -188,6 +220,52 @@ export function Guide({
   useEffect(() => {
     function key(e: KeyboardEvent) {
       if (
+        e.defaultPrevented ||
+        e.isComposing ||
+        !container.current?.getClientRects().length ||
+        document.querySelector('dialog[open],[role="dialog"],[role="menu"]')
+      )
+        return;
+      const typing = (e.target as HTMLElement)?.closest?.(
+        "input,textarea,select,[contenteditable]",
+      );
+      if (e.key === "Escape" && typing && container.current?.contains(typing)) {
+        if (typing.matches("textarea,[contenteditable]")) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          focusButton.current?.focus({ preventScroll: true });
+        }
+        return;
+      }
+      if (e.key === "Escape" && !typing) {
+        if (query !== undefined) closeSearch();
+        else if (drawer) {
+          setDrawer(false);
+          navButton.current?.focus();
+        } else if (selection)
+          return; // The inspector owns its own history.
+        else if (panel && closePanel) closePanel();
+        else if (focused) {
+          concentrate(false);
+          focusButton.current?.focus();
+        } else return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        return;
+      }
+      if (
+        e.key === "f" &&
+        !typing &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        !e.repeat
+      ) {
+        e.preventDefault();
+        toggleFocus();
+        return;
+      }
+      if (
         (e.metaKey || e.ctrlKey) &&
         e.key.toLowerCase() === "f" &&
         !document.querySelector("dialog[open]")
@@ -227,8 +305,8 @@ export function Guide({
         }
       }
     }
-    window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
+    window.addEventListener("keydown", key, true);
+    return () => window.removeEventListener("keydown", key, true);
   });
   useLayoutEffect(() => {
     const el = body.current!;
@@ -260,9 +338,13 @@ export function Guide({
     }
   }
   useEffect(() => {
-    if (panel) select(undefined);
+    if (panel) {
+      select(undefined);
+      setDrawer(false);
+    }
   }, [!!panel]);
-  const shown = drawer ?? (!selection && !panel);
+  const shown = drawer ?? (!focused && !selection && !panel);
+
   const sidePanel = selection ? (
     <Inspect
       include={include}
@@ -275,9 +357,11 @@ export function Guide({
     panel
   );
   return (
-    <div className="g-shell" ref={container}>
-      <div className="g-bar i-line">
+    <div className="g-shell" ref={container} data-focused={focused}>
+      <div className="g-bar i-line" role="group" aria-label="Review controls">
+        {tools}
         <button
+          ref={navButton}
           title="Toggle change navigator"
           aria-label="Change navigator"
           onClick={() =>
@@ -293,13 +377,14 @@ export function Guide({
           Changes
         </button>
         <button
+          ref={findButton}
           aria-label="Find in diff"
           title="Find in diff · Ctrl/Cmd+F"
           onClick={() => search(query === undefined ? "" : undefined)}
         >
           <Search />
         </button>
-        <progress value={count} max={units.length || 1} />
+        <Progress label="Changes read" value={count} total={units.length} />
         <small>
           {count} of {units.length} read
         </small>
@@ -322,6 +407,18 @@ export function Guide({
         >
           Next unread <kbd>J</kbd>
         </button>
+        <button
+          className="g-focus"
+          ref={focusButton}
+          aria-keyshortcuts="F"
+          aria-pressed={focused}
+          aria-label={focused ? "Exit focus mode" : "Focus mode"}
+          title={(focused ? "Exit focus mode" : "Focus mode") + " (F)"}
+          onClick={toggleFocus}
+        >
+          {focused ? <Minimize2 /> : <Maximize2 />}
+          <span>{focused ? "Exit focus" : "Focus"}</span>
+        </button>
       </div>
       {query !== undefined && (
         <div className="g-search i-line">
@@ -337,7 +434,7 @@ export function Guide({
             onKeyDown={(e) => {
               if (e.key === "Escape") {
                 e.stopPropagation();
-                search(undefined);
+                closeSearch();
               }
               if (e.key === "Enter") {
                 e.preventDefault();
@@ -356,14 +453,12 @@ export function Guide({
           <button disabled={!results.length} onClick={() => find(1)}>
             Next
           </button>
-          <button
-            aria-label="Close diff search"
-            onClick={() => search(undefined)}
-          >
+          <button aria-label="Close diff search" onClick={closeSearch}>
             <X />
           </button>
         </div>
       )}
+      {menu.menu}
       <div className="g-columns">
         {shown && (
           <nav
@@ -379,7 +474,10 @@ export function Guide({
               </button>
               <button
                 aria-label="Hide changes"
-                onClick={() => setDrawer(false)}
+                onClick={() => {
+                  setDrawer(false);
+                  navButton.current?.focus();
+                }}
               >
                 <X />
               </button>
@@ -428,6 +526,15 @@ export function Guide({
             </small>
           </nav>
         )}
+        {shown && (
+          <Resize
+            pane="navigator"
+            label="Change navigator width"
+            initial={224}
+            min={172}
+            max={358}
+          />
+        )}
         <div
           className="r-scroll"
           ref={body}
@@ -436,7 +543,11 @@ export function Guide({
           }
         >
           {children}
-          {error && <Note clear={() => warn("")}>{error}</Note>}
+          {error && (
+            <Note tone="danger" clear={() => warn("")}>
+              {error}
+            </Note>
+          )}
           {files.map((f, i) => {
             const reason = generated(f.path)
               ? "Generated or vendored"
@@ -455,7 +566,27 @@ export function Guide({
                     change((prev) => new Set(prev).add(i));
                 }}
               >
-                <summary>
+                <summary
+                  {...menu.handlers([
+                    {
+                      name: "Copy file path",
+                      run: () => void navigator.clipboard.writeText(f.path),
+                    },
+                    {
+                      name: "Go to first change",
+                      run: () => jump(i, grouped.get(i)?.[0]),
+                    },
+                    ...(visible && f.rows.length
+                      ? [
+                          {
+                            name: whole[i] ? "Diff only" : "Whole file",
+                            run: () => void toggle(i),
+                            disabled: loading !== undefined,
+                          },
+                        ]
+                      : []),
+                  ])}
+                >
                   <ChevronDown />
                   <code>
                     {f.oldPath !== f.path ? f.oldPath + " → " : ""}
@@ -576,6 +707,16 @@ export function Guide({
             );
           })}
         </div>
+        {sidePanel && (
+          <Resize
+            pane="inspector"
+            label="Inspector width"
+            right
+            initial={326}
+            min={264}
+            max={510}
+          />
+        )}
         {sidePanel}
       </div>
     </div>

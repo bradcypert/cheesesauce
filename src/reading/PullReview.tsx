@@ -1,3 +1,5 @@
+import { Skeleton } from "../design/Desktop";
+import { Button, Note } from "../design/Controls";
 import { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
@@ -10,7 +12,7 @@ import {
 } from "lucide-react";
 import { makeMemory, type Memory } from "../workspace/memory";
 import type { Audience } from "../workspace/model";
-import { message, Note } from "../issues/components";
+import { message } from "../issues/components";
 import { anchor, label, locate, type Anchor } from "../review/diff";
 import { Editor } from "../review/thread";
 import { useReviewActions } from "./Actions";
@@ -29,6 +31,7 @@ type Props = {
   initialFocus?: AuthorTarget;
   initialThread?: string;
   back: () => void;
+  backLabel?: string;
   toggle: () => void;
   capture: (text: string) => void;
 };
@@ -116,14 +119,17 @@ export function PullReview(props: Props) {
     };
   }, [round, item, owner]);
   return (
-    <section className="issues t-work r-work g-review">
+    <section className="ds-surface t-work r-work g-review">
       <div className="i-top">
         <button onClick={toggle} aria-label="Toggle sidebar">
           <PanelLeft />
         </button>
-        <button onClick={back} aria-label="Back to Home">
+        <button
+          onClick={back}
+          aria-label={"Back to " + (props.backLabel ?? "Home")}
+        >
           <ArrowLeft />
-          Home
+          {props.backLabel ?? "Home"}
         </button>
         <strong>
           {review?.launch.pull.key.repository} <span>PR #{item.number}</span>
@@ -163,7 +169,7 @@ export function PullReview(props: Props) {
           reload={() => refresh((n) => n + 1)}
         />
       ) : (
-        <p className="g-loading">Loading comparison and discussion…</p>
+        <Skeleton label="Loading comparison and discussion…" />
       )}
       {checking && !error && <div className="g-cover">Checking access…</div>}
     </section>
@@ -179,6 +185,7 @@ function Workspace({
   book,
   reload,
 }: Props & { launch: Launch; book: Memory; reload: () => void }) {
+  const focusMode = useState(false);
   const [fix, planFix] = useState(false);
   const { pull, source } = launch;
   const version = [pull.base, pull.mergeBase, pull.head].join("/");
@@ -553,18 +560,19 @@ function Workspace({
   );
   return (
     <>
-      <div className="r-title g-title">
+      <div className={"r-title g-title" + (focusMode[0] ? " reading-pr" : "")}>
         <div className="i-line g-pr-header">
           <h2>
             <GitPullRequest />
+            {focusMode[0] && "#" + pull.key.number + " · "}
             {pull.title}
           </h2>
           <div className="i-line">
             {!delta && actions.controls}
             {!delta && !pull.mine && (
-              <button className="i-primary" onClick={() => submit(true)}>
+              <Button onClick={() => submit(true)}>
                 {pending ? "Check submission" : "Finish review"}
-              </button>
+              </Button>
             )}
           </div>
         </div>
@@ -596,11 +604,7 @@ function Workspace({
                 {own.summary.review}
               </button>
             )}
-            {own && (
-              <button className="i-primary" onClick={() => planFix(true)}>
-                Plan a fix
-              </button>
-            )}
+            {own && <Button onClick={() => planFix(true)}>Plan a fix</Button>}
             {launch.pendingReply && (
               <button onClick={() => open("Threads")}>Reply unconfirmed</button>
             )}
@@ -672,7 +676,7 @@ function Workspace({
           </div>
         )}
         <div className="i-line">
-          {!pull.mine && (
+          {!pull.mine && !focusMode[0] && (
             <>
               <span>@{pull.author}</span>
               <code title={pull.branch + " → " + pull.target}>
@@ -696,7 +700,11 @@ function Workspace({
             ))}
         </div>
       </div>
-      {error && <Note clear={() => warn("")}>{error}</Note>}
+      {error && (
+        <Note tone="danger" clear={() => warn("")}>
+          {error}
+        </Note>
+      )}
       {moving && (
         <Note clear={() => move(undefined)}>
           Choose a line for “{moving.text.slice(0, 80)}”. You can edit the draft
@@ -705,6 +713,7 @@ function Workspace({
       )}
       {delta ? (
         <Guide
+          focusMode={focusMode}
           key="delta"
           source={delta.source}
           files={delta.pull.files}
@@ -756,6 +765,8 @@ function Workspace({
           include={(ref) => actions.ask(active?.point, ref)}
           progress="read"
           files={pull.files}
+          focusMode={focusMode}
+          closePanel={() => open(undefined)}
           panel={pane}
           point={active?.point}
           after={(file, row, range) => (

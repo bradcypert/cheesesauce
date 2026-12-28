@@ -1,8 +1,10 @@
+import { Button, Note } from "../design/Controls";
+import { Screen } from "../workspace/Screen";
 import { ProjectEditor } from "./project-editor";
 import { useState } from "react";
 import { Plus, Trash2, GitFork, Check } from "lucide-react";
 import type { Task } from "../tasks/types";
-import { Modal, message, Note } from "../issues/components";
+import { message } from "../issues/components";
 import { validateBreakdown, type Breakdown, type Step } from "./model";
 import type { Draft } from "./view";
 
@@ -63,7 +65,7 @@ export function Editor({
     );
   }
   return (
-    <Modal
+    <Screen
       title={d.revision ? "Edit feature" : "Plan a feature"}
       close={busy ? undefined : close}
     >
@@ -319,8 +321,7 @@ export function Editor({
                 : "Saved locally. No runs or publishing."}
             </small>
             <div className="spacer" />
-            <button
-              className="i-primary"
+            <Button
               disabled={busy}
               onClick={async () => {
                 wait(true);
@@ -341,11 +342,11 @@ export function Editor({
             >
               <Check />
               {planning ? "Keep edits" : "Save feature"}
-            </button>
+            </Button>
           </div>
-          {error && <Note>{error}</Note>}
+          {error && <Note tone="danger">{error}</Note>}
         </footer>
       </div>
-    </Modal>
+    </Screen>
   );
 }

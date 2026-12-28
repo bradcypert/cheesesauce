@@ -1,8 +1,11 @@
+@import "./design/tokens.css";
+@import "./workspace/projects.css";
 @import "./projects/style.css";
 @import "./workspace/style.css";
 @import "./workspace/activity.css";
 @import "./delivery/style.css";
 @import "./tasks/style.css";
+@import "./design/surfaces.css";
 @import "./issues/issues.css";
 @import "./review/style.css";
 @import "./reading/style.css";
@@ -11,87 +14,11 @@
 @import "./features/style.css";
 @import "./features/share.css";
 @import "./backlog/style.css";
-@font-face {
-  font-family: DM;
-  src: url("@fontsource-variable/dm-sans/files/dm-sans-latin-wght-normal.woff2");
-  font-weight: 100 1000;
-}
-@font-face {
-  font-family: Jet;
-  src: url("@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2");
-  font-weight: 100 800;
-}
-:root {
-  color-scheme: dark;
-  --ink: #f2f2f5;
-  --muted: #a0a0af;
-  --sub: #818290;
-  --rail: #141419;
-  --bg: #1c1d24;
-  --line: #30313b;
-  --amber: #ffcf67;
-  --lilac: #bbabea;
-  color: var(--ink);
-  font:
-    14px DM,
-    sans-serif;
-  background: var(--bg);
-}
-* {
-  box-sizing: border-box;
-}
-body,
-h1,
-h2,
-p {
-  margin: 0;
-}
-button,
-textarea,
-input,
-select {
-  font: inherit;
-  background: none;
-  border: 0;
-  color: inherit;
-}
-button,
-label {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-}
-button {
-  padding: 7px 9px;
-  text-align: left;
-  cursor: pointer;
-  border-radius: 8px;
-  font-weight: 500;
-  white-space: nowrap;
-  transition: background 0.15s;
-}
-button:disabled {
-  cursor: default;
-  opacity: 0.52;
-}
-button:hover:enabled,
-.picker:hover {
-  background: #ffffff0e;
-  color: var(--ink);
-}
-:focus-visible {
-  outline: 2px solid var(--amber);
-  outline-offset: 2px;
-}
-button:active:enabled {
-  transform: translateY(1px);
-}
-.lucide {
-  width: 17px;
-  height: 17px;
-  stroke-width: 1.8;
-  flex-shrink: 0;
-}
+@import "./workspace/desk.css";
+@import "./design/base.css";
+@import "./design/controls.css";
+@import "./design/gallery.css";
+@import "./design/workbench.css";
 .splash,
 .scrim {
   display: grid;
@@ -122,20 +49,6 @@ aside {
   letter-spacing: -0.65px;
   font-weight: 700;
 }
-.new {
-  margin: 4px 1px 32px;
-  background: #292930;
-  border: 1px solid #383840;
-  padding: 10px 12px;
-  border-radius: 10px;
-  gap: 10px;
-}
-.new:hover:enabled {
-  background: #35353e;
-}
-.new svg {
-  color: var(--amber);
-}
 kbd {
   font:
     11px Jet,
@@ -143,42 +56,6 @@ kbd {
   color: var(--muted);
   margin-left: auto;
 }
-.railTitle {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-weight: 550;
-  color: var(--muted);
-  padding: 0 11px;
-  font-size: 13px;
-  margin-bottom: 10px;
-}
-.railTitle svg {
-  width: 15px;
-}
-.recents {
-  flex: 1;
-  overflow: auto;
-  min-height: 0;
-}
-.recents p {
-  font-size: 13px;
-  line-height: 1.6;
-  margin: 3px 12px;
-  color: var(--sub);
-  max-width: 160px;
-}
-.recents button {
-  width: 100%;
-  color: #c7c7d1;
-  font-size: 13px;
-  padding: 10px;
-}
-.recents .current {
-  background: #292931;
-  color: #fff;
-}
-.recents span,
 .title,
 .profile strong {
   display: block;
@@ -186,22 +63,8 @@ kbd {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.search {
-  margin: 6px 5px 12px;
-  padding: 7px 10px;
-  background: #202027;
-  border-radius: 7px;
-  color: var(--muted);
-  font-size: 13px;
-}
-.search input {
-  width: 100%;
-  min-width: 0;
-  outline: 0;
-}
-.search:focus-within,
 .picker:focus-within {
-  box-shadow: 0 0 0 1px var(--amber);
+  box-shadow: 0 0 0 1px var(--accent);
 }
 .profile {
   border-top: 1px solid #2c2c35;
@@ -224,12 +87,12 @@ kbd {
   flex: 1;
 }
 .profile strong {
-  font-size: 13px;
+  font-size: var(--control);
   font-weight: 550;
 }
 .profile small,
 small {
-  font-size: 12px;
+  font-size: var(--caption);
   color: var(--muted);
 }
 .profile > svg,
@@ -252,7 +115,7 @@ header {
   flex-shrink: 0;
 }
 header .title {
-  font-size: 14px;
+  font-size: var(--body);
   font-weight: 550;
   color: #dedee5;
 }
@@ -265,7 +128,7 @@ header .icon svg {
   display: flex;
   align-items: center;
   gap: 7px;
-  font-size: 12px;
+  font-size: var(--caption);
   font-weight: 500;
   color: #b1b3c3;
   white-space: nowrap;
@@ -273,7 +136,7 @@ header .icon svg {
 .secure svg {
   width: 14px;
 }
-section {
+:is(.dock, .welcome, .history) > section {
   width: min(704px, calc(100% - 72px));
   margin-inline: auto;
 }
@@ -308,14 +171,10 @@ h1 {
   padding: 16px 15px 13px;
   box-shadow: 0 6px 22px #0d0c1426;
 }
-.composer:focus-within {
-  border-color: #827a69;
-}
 textarea {
   display: block;
   width: 100%;
   resize: none;
-  outline: 0 !important;
   padding: 2px 5px 0;
   font-size: 16px;
   line-height: 1.55;
@@ -333,10 +192,8 @@ textarea::placeholder {
 .file,
 .by,
 .thinking,
-.error,
 .foot,
-.secure,
-.warning {
+.secure {
   display: flex;
   align-items: center;
 }
@@ -347,7 +204,7 @@ textarea::placeholder {
 }
 .tools button,
 .picker {
-  font-size: 13px;
+  font-size: var(--control);
 }
 .tools .icon {
   color: inherit;
@@ -360,8 +217,8 @@ textarea::placeholder {
 .picker,
 .provider {
   position: relative;
-  gap: 8px;
-  border-radius: 7px;
+  gap: var(--space-2);
+  border-radius: var(--radius-control);
   padding: 7px 9px;
 }
 .picker select {
@@ -378,8 +235,7 @@ textarea::placeholder {
 .spacer {
   flex: 1;
 }
-.connect,
-.confirm {
+.connect {
   background: #f7f7fa;
   color: #181820;
   padding: 10px 15px;
@@ -388,21 +244,12 @@ textarea::placeholder {
   font-weight: 650;
   letter-spacing: -0.1px;
 }
-.connect:hover:enabled,
-.confirm:hover:enabled {
+.connect:hover:enabled {
   background: #dedee5;
   color: #141418;
 }
-.send,
-.send:hover:enabled {
-  border-radius: 10px;
-  background: var(--amber);
-  color: #231b10;
-  padding: 10px;
-}
-.send:disabled {
-  background: #555561;
-  color: #ccc;
+.composer textarea {
+  outline: 0 !important;
 }
 .send svg {
   stroke-width: 2.4;
@@ -416,9 +263,9 @@ textarea::placeholder {
 .ideas button {
   border: 1px solid #383943;
   border-radius: 20px;
-  font-size: 13px;
+  font-size: var(--control);
   padding: 8px 14px;
-  gap: 8px;
+  gap: var(--space-2);
   color: #c5c6d0;
 }
 .ideas svg {
@@ -434,13 +281,13 @@ textarea::placeholder {
 .foot {
   justify-content: center;
   gap: 5px;
-  font-size: 12px;
+  font-size: var(--caption);
   color: #9596a6;
   min-height: 16px;
   margin-top: 20px;
 }
 .link {
-  font-size: 12px;
+  font-size: var(--caption);
   padding: 0;
   gap: 2px;
   color: #c5c5d0;
@@ -472,26 +319,26 @@ article {
 .user,
 .notice {
   padding: 12px 18px;
-  border-radius: 16px;
+  border-radius: var(--radius-dialog);
   background: #31323d;
   margin-left: auto;
   max-width: 90%;
 }
-.notice,
-.error,
-.warning {
-  font-size: 13px;
+.notice {
+  font-size: var(--control);
   color: #ffd198;
   background: #3b312b;
   border-radius: 10px;
   margin: 14px 0;
   padding: 12px 16px;
-  gap: 12px;
+  gap: var(--space-3);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 .error {
-  justify-content: space-between;
+  margin: 14px 0;
+  border-radius: var(--radius-control);
+  overflow: hidden;
 }
 .assistant {
   white-space: normal;
@@ -502,9 +349,9 @@ article {
   margin: 12px 0;
 }
 .by {
-  gap: 8px;
+  gap: var(--space-2);
   font-weight: 650;
-  font-size: 14px;
+  font-size: var(--body);
 }
 .by svg {
   width: 23px;
@@ -535,7 +382,7 @@ pre {
 }
 .thinking {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--control);
   gap: 7px;
 }
 .files {
@@ -543,13 +390,13 @@ pre {
   gap: 5px;
 }
 .file {
-  font-size: 13px;
+  font-size: var(--control);
   color: #d8d9e5;
   white-space: normal;
   overflow-wrap: anywhere;
   gap: 6px;
-  background: #ffffff09;
-  border-radius: 7px;
+  background: var(--hover);
+  border-radius: var(--radius-control);
   margin-bottom: 8px;
 }
 .dock {
@@ -570,21 +417,21 @@ dialog.scrim {
   border: none;
   position: fixed;
   inset: 0;
-  background: #0c0c16b5;
+  background: var(--scrim);
   z-index: 3;
 }
 .modal {
   width: 440px;
   padding: 25px 26px;
-  background: #24252d;
-  border: 1px solid #41424e;
-  box-shadow: 0 12px 62px #05051160;
-  border-radius: 20px;
+  background: var(--slab);
+  border: 1px solid var(--outline);
+  box-shadow: var(--shadow);
+  border-radius: var(--radius-dialog);
   max-height: 90vh;
   overflow: auto;
 }
 .modal h2 {
-  font-size: 21px;
+  font-size: var(--heading);
   font-weight: 600;
   letter-spacing: -0.6px;
 }
@@ -609,7 +456,7 @@ dialog.scrim {
 .modal > svg {
   width: 30px;
   height: 30px;
-  color: var(--amber);
+  color: var(--accent);
   margin-bottom: 8px;
 }
 .spin {
@@ -624,8 +471,7 @@ dialog.scrim {
   aside {
     width: 208px;
   }
-  section,
-  .welcome section {
+  :is(.dock, .welcome, .history) > section {
     width: calc(100% - 40px);
   }
   .ideas {
@@ -650,28 +496,28 @@ dialog.scrim {
   }
 }
 .phone-panel h2 {
-  font-size: 21px;
+  font-size: var(--heading);
   letter-spacing: -0.5px;
 }
 .phone-panel select {
   padding: 10px;
   border: 1px solid #40404d;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--bg);
 }
 .phone-qr {
   display: block;
   margin: 0 auto 16px;
-  border-radius: 12px;
+  border-radius: var(--radius-panel);
 }
 .phone-code {
   font: 500 32px Jet;
-  color: var(--amber);
+  color: var(--accent);
   letter-spacing: 8px;
 }
 .phone-panel .phone-shield {
   height: 34px;
   width: 34px;
   margin-bottom: 10px;
-  color: var(--amber);
+  color: var(--accent);
 }

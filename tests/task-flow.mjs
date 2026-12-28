@@ -1,3 +1,4 @@
+import { compareRegion, namedControls } from "./visual.mjs";
 import { createHash } from "node:crypto";
 import { gzipSync } from "node:zlib";
 import { pack } from "tar-stream";
@@ -314,6 +315,23 @@ export async function testTask(app, win) {
   await activity.getByLabel("Parallel coding runs").selectOption("2");
   await win.screenshot({ path: "release/task-activity.png", scale: "css" });
   await activity.getByLabel("Close panel").click();
+  await click("Preview agent context");
+  const context = win.getByRole("dialog", { name: "Agent context" });
+  await context.getByText("Your message", { exact: true }).click();
+  await context
+    .getByText("Keep the empty state on first launch.", { exact: true })
+    .waitFor();
+  await win.keyboard.press("Escape");
+  const divider = win.getByRole("separator", {
+    name: "Task conversation width",
+  });
+  const previous = Number(await divider.getAttribute("aria-valuenow"));
+  await divider.press("ArrowRight");
+  assert.equal(
+    Number(await divider.getAttribute("aria-valuenow")),
+    previous + 12,
+  );
+  await divider.press("Enter");
   await click("Send feedback");
   await win.getByText("v2", { exact: true }).waitFor({ timeout: 15000 });
   await win.screenshot({ path: "release/task-plan.png", scale: "css" });
@@ -324,7 +342,8 @@ export async function testTask(app, win) {
   const revised = (await body.inputValue()) + " Keep changes minimal.";
   await body.fill(revised);
   await click("Back to issues");
-  await win.locator(".t-rail button").first().click();
+  await win.getByRole("button", { name: "Plan another task" }).waitFor();
+  await click("Review plan");
   assert.equal(await body.inputValue(), revised);
   await click("Save plan");
   await win.getByText("v3", { exact: true }).waitFor();
@@ -356,7 +375,35 @@ export async function testTask(app, win) {
   );
   assert.equal((await app.evaluate(() => globalThis.writes)).length, 0);
   await click("Comment on session.js line 2");
+  await click("Focus mode");
+  assert.equal(
+    await win.getByRole("button", { name: "Switch project" }).count(),
+    0,
+  );
   await win.getByLabel("Review feedback").fill("Draft text remains.");
+  await win.mouse.move(0, 0);
+  await namedControls(win.locator(".g-shell"));
+  await compareRegion(win.locator(".g-bar"), "review-tools");
+  await compareRegion(
+    win.locator(".g-shell .r-file").first(),
+    "inline-feedback",
+  );
+  await win.screenshot({ path: "release/review-focused.png", scale: "css" });
+  await win.getByLabel("Review feedback").press("Escape");
+  assert.equal(
+    await win
+      .getByRole("button", { name: "Exit focus mode" })
+      .evaluate((el) => el === document.activeElement),
+    true,
+  );
+  await win.keyboard.press("Escape");
+  await win.getByRole("button", { name: "Focus mode" }).waitFor();
+  await win.keyboard.press("f");
+  await click("Exit focus mode");
+  assert.equal(
+    await win.getByLabel("Review feedback").inputValue(),
+    "Draft text remains.",
+  );
   const sessionDiff = win.locator(".r-file").filter({
     has: win.locator("summary").getByText("session.js", { exact: true }),
   });
@@ -398,7 +445,8 @@ export async function testTask(app, win) {
   await win.reload();
   await win.getByLabel("Review feedback").waitFor();
   await click("Back to issues");
-  await win.locator(".t-rail button").first().click();
+  await click("Tasks");
+  await win.locator(".w-item").first().click();
   assert.equal(
     await win.getByLabel("Review feedback").inputValue(),
     "Draft text remains.",
@@ -435,6 +483,15 @@ export async function testTask(app, win) {
     .getByText(/Selected context/)
     .waitFor();
   await win.keyboard.press("Escape");
+  const toast = win.locator(".ds-toast");
+  if (await toast.count())
+    assert.ok(
+      await toast.evaluate(
+        (el) =>
+          el.getBoundingClientRect().top >=
+          document.querySelector(".r-foot").getBoundingClientRect().bottom - 1,
+      ),
+    );
   await click("Send feedback (1)");
   await win.screenshot({ path: "release/review-send.png", scale: "css" });
   await click("Revise & rerun checks");

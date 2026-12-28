@@ -1,3 +1,6 @@
+import { FeatureFinish } from "../art";
+import { Button, Modal, Note, StepTrack } from "../design/Controls";
+import { Screen } from "../workspace/Screen";
 import { useMergeReports, type MergeProps } from "./merge-view";
 import { mergeSummary, pendingStep } from "./merges";
 import { TargetReview, useTargets } from "./update-view";
@@ -25,7 +28,7 @@ import {
   FlaskConical,
   Pencil,
 } from "lucide-react";
-import { Modal, message, Note } from "../issues/components";
+import { message } from "../issues/components";
 import type { Task, TaskBridge, Branch } from "../tasks/types";
 import type { Owner } from "../explore/types";
 import type { Memory } from "../workspace/memory";
@@ -47,6 +50,22 @@ import {
 } from "./model";
 import { taskStatus, matchesPull } from "../delivery/status";
 import { Editor } from "./editor";
+function fullyMerged(
+  f: Feature,
+  repositories: ReturnType<typeof candidates>,
+  combined: Task | undefined,
+  rows: ReturnType<typeof progress>,
+) {
+  if (f.projects)
+    return repositories.length > 0 && repositories.every((r) => r.merged);
+  if (f.mode === "one")
+    return (
+      !!combined &&
+      matchesPull(combined) &&
+      combined.delivery?.lifecycle?.stage === "merged"
+    );
+  return rows.length > 0 && rows.every((r) => r.merged);
+}
 export type Draft = {
   compatible?: string[];
   root?: string;
@@ -268,13 +287,7 @@ export function useFeatures(props: Props) {
         ? combinedFor(f, tasks)
         : next.branch;
     const focus = rows.every((r) => r.ok) ? target : next.task;
-    const done = f.projects
-      ? deliveries.every((r) => r.merged)
-      : f.mode === "one"
-        ? target &&
-          matchesPull(target) &&
-          target.delivery?.lifecycle?.stage === "merged"
-        : rows.every((r) => r.merged);
+    const done = fullyMerged(f, deliveries, target, rows);
     const running =
       focus &&
       ["planning", "preparing", "implementing", "testing"].includes(
@@ -358,11 +371,18 @@ export function useFeatures(props: Props) {
   }
   function openFeature(id: string) {
     const f = features.find((f) => f.id === id);
+    // An explicit action from Home opens the next decision. Project resume
+    // goes through visit directly to preserve the previously selected step.
     if (f) book.put("feature:step:" + id, nextRow(progress(f, tasks)).s.key);
     const changed = targets.state.get(id)?.some(attention);
     visit(id, !changed && sharing.state.get(id)?.attention, changed);
   }
   return {
+    active: !!(feature || draft),
+    current: feature?.id,
+    resume: (id: string) => visit(id),
+    records: features,
+    list: () => visit("list"),
     refreshTargets,
     reviewTarget: (t: Task) =>
       t.combined?.feature
@@ -378,17 +398,6 @@ export function useFeatures(props: Props) {
       set((await props.act({ type: "features" })).features!);
       visit(id);
     },
-    nav: owner.account && (
-      <button className="i-draftlink" onClick={() => visit("list")}>
-        <GitFork />
-        Features
-        {drafts.length > 0 && (
-          <em>
-            {drafts.length} draft{drafts.length > 1 ? "s" : ""}
-          </em>
-        )}
-      </button>
-    ),
     modal: draft ? (
       <Editor
         draft={draft}
@@ -440,7 +449,7 @@ export function useFeatures(props: Props) {
     ) : view === "list" ? (
       <Modal title="Features" close={close}>
         <div className="i-scroll i-pad ft-list">
-          {error && <Note>{error}</Note>}
+          {error && <Note tone="danger">{error}</Note>}
           {drafts.map((d) => (
             <div key={d.id} className="i-line">
               <button className="ft-link" onClick={() => visit("edit:" + d.id)}>
@@ -449,7 +458,9 @@ export function useFeatures(props: Props) {
               </button>
               <details>
                 <summary>Discard</summary>
-                <button onClick={() => discard(d.id)}>Discard draft</button>
+                <Button kind="danger" onClick={() => discard(d.id)}>
+                  Discard draft
+                </Button>
               </details>
             </div>
           ))}
@@ -666,7 +677,7 @@ function Workspace({
         { label: "Accepted", test: (r: typeof row) => r.ok },
       ];
   return (
-    <Modal title="Feature workspace" close={busy ? undefined : close}>
+    <Screen title="Feature workspace" close={busy ? undefined : close}>
       {sharing && (
         <SharePanel
           followUp={(draft) => {
@@ -687,13 +698,13 @@ function Workspace({
             <h2>{f.title}</h2>
             <div className="spacer" />
             {f.mode === "one" && (
-              <button
+              <Button
                 disabled={!impacts.length}
-                className={impacts.some(attention) ? "i-primary" : ""}
+                kind={impacts.some(attention) ? "primary" : "quiet"}
                 onClick={() => inspect(true)}
               >
                 {impacts.some(attention) ? "Review update" : "Targets"}
-              </button>
+              </Button>
             )}
             <button className="ft-share" onClick={() => share(true)}>
               {tracker?.attention
@@ -722,19 +733,17 @@ function Workspace({
             · {count} of {rows.length} accepted
           </small>
           <p>{f.outcome}</p>
-          <div className="ft-track">
-            {rows.map((r) => (
-              <button
-                key={r.s.key}
-                title={r.s.title + " · " + r.status}
-                aria-label={r.s.title + " · " + r.status}
-                onClick={() => select(r.s.key)}
-                className={
-                  r.ok ? "done" : r.blocked.length ? "blocked" : "ready"
-                }
-              />
-            ))}
-          </div>
+          {fullyMerged(f, repositories, combined, rows) && <FeatureFinish />}
+          <StepTrack
+            steps={rows.map((r) => ({
+              key: r.s.key,
+              title: r.s.title,
+              status: r.status,
+              done: r.ok,
+            }))}
+            selected={s.key}
+            select={select}
+          />
         </section>
         <div className="ft-split">
           <aside>
@@ -838,8 +847,8 @@ function Workspace({
             )}
             <div className="ft-actions">
               {task && (
-                <button
-                  className={stale ? "" : "i-primary"}
+                <Button
+                  kind={stale ? "quiet" : "primary"}
                   onClick={() => go(task.id)}
                 >
                   {stale
@@ -847,12 +856,12 @@ function Workspace({
                     : task.revision
                       ? "Open review"
                       : "Open task"}
-                </button>
+                </Button>
               )}
               {(!task || stale) && !blocked.length && (
-                <button
+                <Button
                   disabled={busy}
-                  className="i-primary"
+
                   onClick={() =>
                     prereqs.length > 1
                       ? combine("inputs")
@@ -867,7 +876,7 @@ function Workspace({
                         ? "Compare inputs"
                         : "Plan task"}
                   <ArrowRight />
-                </button>
+                </Button>
               )}
               {task?.feature?.start &&
                 [true, false].map(
@@ -920,7 +929,11 @@ function Workspace({
           </section>
         </div>
         <footer>
-          {error && <Note clear={() => warn("")}>{error}</Note>}
+          {error && (
+            <Note tone="danger" clear={() => warn("")}>
+              {error}
+            </Note>
+          )}
           {combined && (
             <small>
               {combined.changed
@@ -960,19 +973,19 @@ function Workspace({
               <button onClick={() => go(combined.id)}>Combined review</button>
             )}
             {f.projects && (
-              <button
-                className={all ? "i-primary" : ""}
+              <Button
+                kind={all ? "primary" : "quiet"}
                 onClick={() => coordinate(true)}
               >
                 <FlaskConical />
                 Integration & delivery
-              </button>
+              </Button>
             )}
             {all && !f.projects ? (
-              <button className="i-primary" onClick={() => combine("full")}>
+              <Button onClick={() => combine("full")}>
                 <FlaskConical />
                 Test feature
-              </button>
+              </Button>
             ) : (
               next !== row && (
                 <button onClick={() => select(next.s.key)}>
@@ -1059,12 +1072,12 @@ function Workspace({
           book={book}
           targets={
             impacts.length ? (
-              <button
-                className={impacts.some(attention) ? "i-primary" : ""}
+              <Button
+                kind={impacts.some(attention) ? "primary" : "quiet"}
                 onClick={() => inspect(true)}
               >
                 {impacts.some(attention) ? "Review update" : "Targets"}
-              </button>
+              </Button>
             ) : undefined
           }
           refresh={refresh}
@@ -1121,6 +1134,6 @@ function Workspace({
           book={book}
         />
       )}
-    </Modal>
+    </Screen>
   );
 }

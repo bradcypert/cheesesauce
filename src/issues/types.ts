@@ -105,7 +105,12 @@ export type Requests = {
     { user: Identity; projects: Page<Project> },
   ];
   connect: [
-    { provider: string; project: string; issue?: { key: string; id: string } },
+    {
+      provider: string;
+      project: string;
+      link?: import("../projects/model").Link;
+      issue?: { key: string; id: string };
+    },
     DeskState,
   ];
   search: [Query, Page<Issue>];

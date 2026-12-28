@@ -1,3 +1,5 @@
+import { Button, Modal, Note } from "../design/Controls";
+import { Screen } from "../workspace/Screen";
 import { DependencyPanel } from "../dependencies/view";
 import type {
   Plan,
@@ -23,9 +25,8 @@ import {
   ArrowDown,
   ArrowUp,
   Link2,
-  LoaderCircle,
 } from "lucide-react";
-import { message, Modal, Note, ProjectPicker } from "../issues/components";
+import { message, ProjectPicker } from "../issues/components";
 import type { Scope, TrackerInfo } from "../issues/types";
 import type { Repository } from "../tasks/types";
 import type { Audience } from "../workspace/model";
@@ -88,19 +89,25 @@ function useProjects() {
   }, [o]);
   return { o, list, error, warn };
 }
-export function ProjectsButton() {
+export function ProjectsButton({ label }: { label?: string }) {
   const [open, show] = useState(false);
   return (
     <>
-      <button className="i-draftlink" onClick={() => show(true)}>
-        <FolderGit2 />
-        Projects
+      <button
+        aria-label={label ?? "Projects"}
+        title="Manage projects"
+        onClick={() => show(true)}
+      >
+        <Settings2 />
+        {label}
       </button>
-      {open && <Editor close={() => show(false)} />}
+      {open && <Editor standalone close={() => show(false)} />}
     </>
   );
 }
+export const CurrentProject = createContext<Project | undefined>(undefined);
 export function ProjectSelect({
+  preferCurrent,
   scope,
   use,
   choose,
@@ -108,6 +115,7 @@ export function ProjectSelect({
   compact,
   selected,
 }: {
+  preferCurrent?: boolean;
   scope?: Scope;
   use?: (repo: Repository, p: Project) => void;
   choose?: (p: Project) => void;
@@ -119,6 +127,7 @@ export function ProjectSelect({
   const [open, show] = useState(false),
     [pending, wait] = useState(false);
   const tried = useRef(false);
+  const current = useContext(CurrentProject);
   const linked = scope
     ? list.filter((p) => p.links.some((l) => matches(l, scope)))
     : [];
@@ -144,14 +153,13 @@ export function ProjectSelect({
     }
   }
   useEffect(() => {
-    if (
-      !tried.current &&
-      linked.length === 1 &&
-      !disabled &&
-      !selected &&
-      !open
-    )
-      void pick(linked[0]);
+    const preferred =
+      preferCurrent &&
+      list.find((p) => p.id === current?.id && (!scope || linked.includes(p)));
+    const candidate =
+      preferred || (linked.length === 1 ? linked[0] : undefined);
+    if (!tried.current && candidate && !disabled && !selected && !open)
+      void pick(candidate);
   }, [list]);
   const active = list.find((p) => p.root === selected);
   if (!o.account || (compact && !list.length)) return null;
@@ -203,7 +211,7 @@ export function ProjectSelect({
             .join(" / ")}
         </small>
       )}
-      {error && <Note>{error}</Note>}
+      {error && <Note tone="danger">{error}</Note>}
       {open && (
         <Editor
           initial={active ?? "new"}
@@ -217,10 +225,12 @@ export function ProjectSelect({
   );
 }
 function Editor({
+  standalone,
   close,
   initial,
   override,
 }: {
+  standalone?: boolean;
   override?: { project: Snapshot; checks: string[] };
   close: (p?: Project) => void;
   initial?: Project | "new";
@@ -320,8 +330,9 @@ function Editor({
       });
   }, []);
   const updating = busy === "trial";
+  const Surface = standalone ? Screen : Modal;
   return (
-    <Modal
+    <Surface
       title={v ? "Project settings" : "Projects"}
       close={busy ? undefined : () => close()}
     >
@@ -680,7 +691,7 @@ function Editor({
                 </div>
               </div>
             </fieldset>
-            {error && <Note>{error}</Note>}
+            {error && <Note tone="danger">{error}</Note>}
             <footer>
               <small>
                 Trials run this directory in a disposable copy.
@@ -714,15 +725,15 @@ function Editor({
                   Try setup
                 </button>
               )}
-              <button
+              <Button
                 disabled={!!busy}
-                className="i-primary"
+
                 onClick={() =>
                   run({ type: "save", ticket: v.ticket, settings: s })
                 }
               >
                 Save locally
-              </button>
+              </Button>
             </footer>
           </>
         ) : (
@@ -752,7 +763,8 @@ function Editor({
                 >
                   Reconnect
                 </button>
-                <button
+                <Button
+                  kind={forget === p.id ? "danger" : "quiet"}
                   disabled={!!busy}
                   onClick={() =>
                     forget === p.id
@@ -761,18 +773,13 @@ function Editor({
                   }
                 >
                   {forget === p.id ? "Confirm forget settings" : "Forget"}
-                </button>
+                </Button>
               </div>
             ))}
-            {error && <Note>{error}</Note>}
-            <button
-              className="i-primary"
-              disabled={!!busy}
-              onClick={() => run({ type: "inspect" })}
-            >
-              {busy ? <LoaderCircle className="spin" /> : <Plus />}Set up
-              project
-            </button>
+            {error && <Note tone="danger">{error}</Note>}
+            <Button busy={!!busy} onClick={() => run({ type: "inspect" })}>
+              {!busy && <Plus />}Set up project
+            </Button>
           </>
         )}
       </div>
@@ -803,7 +810,7 @@ function Editor({
           }}
         />
       )}
-    </Modal>
+    </Surface>
   );
 }
 
@@ -1002,7 +1009,7 @@ export function PlanSettings({
           close={() => open(false)}
         />
       )}
-      {error && <Note>{error}</Note>}
+      {error && <Note tone="danger">{error}</Note>}
     </details>
   );
 }

@@ -304,6 +304,8 @@ async function start() {
         (repo) => tasks.selectProject(repo),
       );
       if (!authorized(owner)) throw Error("Account changed.");
+      if (request.type === "list")
+        value.sessionProjects = sessions.projectSessions(owner, value.projects);
       return { value };
     } catch (error) {
       return { error: describe(error) };

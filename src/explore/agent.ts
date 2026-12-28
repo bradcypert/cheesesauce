@@ -1,3 +1,4 @@
+import { snapshotHistory } from "./history";
 import { randomUUID } from "node:crypto";
 import type { AgentProvider } from "../provider";
 import type { Attachment, Message } from "../shared";
@@ -104,13 +105,7 @@ export async function investigate(
     warnings.add(
       "The checkout is at another commit. Open the repository picker to switch snapshots.",
     );
-  const history = messages
-    .filter((m) => m.role !== "notice")
-    .slice(-12)
-    .map((m) => ({
-      role: m.role,
-      text: m === messages.at(-1) ? m.text : m.text.slice(-6000),
-    }));
+  const history = snapshotHistory(messages);
   const paths: string[] = [];
   let length = 0,
     budget = 190000;

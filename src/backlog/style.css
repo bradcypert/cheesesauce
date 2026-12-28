@@ -1,4 +1,4 @@
-.i-dialog:has(> .bl) {
+.ds-dialog:has(> .bl) {
   margin: auto;
   width: min(996px, 96vw);
   height: min(825px, 94vh);
@@ -19,15 +19,15 @@
   padding: 14px 22px;
 }
 .bl-head {
-  border-bottom: 1px solid var(--edge);
+  border-bottom: 1px solid var(--line);
 }
 .bl-head button[aria-pressed="true"],
 .bl-rail button[aria-pressed="true"] {
-  background: #373347;
-  color: #e6deff;
+  background: var(--selection);
+  color: var(--accent);
 }
 .bl-foot {
-  border-top: 1px solid var(--edge);
+  border-top: 1px solid var(--line);
   background: #22232c;
 }
 .bl-content,
@@ -49,7 +49,7 @@
 }
 .bl-rail {
   background: var(--rail);
-  border-right: 1px solid var(--edge);
+  border-right: 1px solid var(--line);
   padding: 14px;
 }
 .bl-rail > .i-line {
@@ -60,13 +60,13 @@
   width: 100%;
   padding: 11px 12px;
   margin: 0 0 5px;
-  font-size: 14px;
+  font-size: var(--body);
   line-height: 1.45;
 }
 .bl-rail button b {
   display: block;
   font: 500 12px Jet;
-  color: var(--lav);
+  color: var(--agent);
   margin-bottom: 3px;
 }
 .bl-rail button small {
@@ -75,7 +75,7 @@
 .bl .bl-find,
 .bl .bl-tab {
   display: flex;
-  color: var(--lav);
+  color: var(--agent);
   margin-top: 12px;
 }
 .bl .bl-tab {
@@ -84,14 +84,14 @@
 }
 .bl small,
 .bl-page small {
-  font-size: 12px;
+  font-size: var(--caption);
   line-height: 1.55;
   font-weight: 450;
   display: block;
-  color: var(--soft);
+  color: var(--muted);
 }
 .bl-page h2 {
-  font-size: 21px;
+  font-size: var(--heading);
   line-height: 1.25;
   letter-spacing: -0.4px;
   margin: 10px 0 14px;
@@ -104,7 +104,7 @@
 .bl-page p,
 .bl-saved p {
   white-space: pre-wrap;
-  font-size: 14px;
+  font-size: var(--body);
   line-height: 1.6;
   color: #cdcedc;
   margin: 9px 0 14px;
@@ -118,17 +118,17 @@
 .bl summary,
 .bl-page summary {
   cursor: pointer;
-  color: var(--lav);
+  color: var(--agent);
   line-height: 1.5;
 }
 .bl-questions {
   background: #bbabea0e;
   padding: 10px 15px;
-  border-left: 2px solid var(--lav);
+  border-left: 2px solid var(--agent);
   margin: 18px 0;
 }
 .bl-item {
-  border-bottom: 1px solid var(--edge);
+  border-bottom: 1px solid var(--line);
   padding: 14px 0;
 }
 .bl-item strong {
@@ -137,7 +137,7 @@
 }
 .bl-item button {
   flex: none;
-  color: var(--lav);
+  color: var(--agent);
 }
 .bl-page code {
   display: block;
@@ -148,7 +148,7 @@
 }
 .bl-page .bl-warn,
 .bl-rail .bl-warn {
-  color: var(--amber);
+  color: var(--accent);
 }
 .bl input:not([type="checkbox"]),
 .bl select,
@@ -156,8 +156,8 @@
   width: 100%;
   padding: 10px 12px;
   background: var(--rail);
-  border: 1px solid #41424c;
-  border-radius: 8px;
+  border: 1px solid var(--outline);
+  border-radius: var(--radius-control);
   resize: vertical;
   line-height: 1.5;
   min-width: 0;
@@ -180,7 +180,7 @@
 .bl-map > label {
   display: block;
   margin: 13px 0;
-  font-size: 13px;
+  font-size: var(--control);
   font-weight: 600;
 }
 .bl-map > label textarea,
@@ -191,28 +191,28 @@
 }
 .bl-map .bl-tasks label {
   margin: 0;
-  border-bottom: 1px solid var(--edge);
+  border-bottom: 1px solid var(--line);
 }
 .bl-compare {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 24px;
+  gap: var(--space-6);
 }
 .bl-compare > div {
   min-width: 0;
 }
 .bl-compare > div:nth-child(even) {
-  border-left: 1px solid var(--edge);
+  border-left: 1px solid var(--line);
   padding-left: 18px;
 }
-.bl .i-note {
+.bl .ds-note {
   flex: none;
 }
 .bl-saved {
   padding: 0 0 12px;
 }
 .bl-page blockquote {
-  border-left: 2px solid var(--lav);
+  border-left: 2px solid var(--agent);
   padding-left: 12px;
   margin: 10px 0;
   white-space: pre-wrap;

@@ -1,3 +1,5 @@
+import { Button, Modal, Note } from "../design/Controls";
+import { Screen } from "../workspace/Screen";
 import { SavedCoverage } from "../backlog/coverage";
 import { useEffect, useState, useRef } from "react";
 import {
@@ -11,13 +13,7 @@ import {
   Search,
   Sparkles,
 } from "lucide-react";
-import {
-  Modal,
-  Note,
-  ProjectPicker,
-  message,
-  shortTime,
-} from "../issues/components";
+import { ProjectPicker, message, shortTime } from "../issues/components";
 import {
   sameScope,
   type TrackerInfo,
@@ -239,7 +235,7 @@ function Match({
         >
           Search by proposed title
         </button>
-        {error && <Note>{error}</Note>}
+        {error && <Note tone="danger">{error}</Note>}
         {matches?.length === 0 && <p>No matches. Try the issue key.</p>}
         {matches?.map((i) => (
           <button key={i.id} onClick={() => choose(i)}>
@@ -464,7 +460,7 @@ export function SharePanel({
       preview.actions.reduce((n, a) => n + a.done.length, 0) + " links",
     ].join(" · ");
   return (
-    <Modal title={header} close={busy ? undefined : close}>
+    <Screen title={header} close={busy ? undefined : close}>
       <div className="sh">
         <div className="sh-top i-line">
           <div>
@@ -477,14 +473,14 @@ export function SharePanel({
           </div>
           <div className="spacer" />
           {!preview && result && !result.error && !started && (
-            <button
-              className={scope ? "" : "i-primary"}
+            <Button
+              kind={scope ? "quiet" : "primary"}
               disabled={busy}
               onClick={picker}
             >
               <Link2 />
               {scope ? "Change destination" : "Choose destination"}
-            </button>
+            </Button>
           )}
           {started && !preview && (
             <button disabled={busy} onClick={() => run({ type: "read" })}>
@@ -493,7 +489,11 @@ export function SharePanel({
             </button>
           )}
         </div>
-        {error && <Note clear={() => warn("")}>{error}</Note>}
+        {error && (
+          <Note tone="danger" clear={() => warn("")}>
+            {error}
+          </Note>
+        )}
         <div className="sh-scroll" ref={scroll} inert={busy}>
           {!result ? (
             <p>Opening plan…</p>
@@ -547,8 +547,7 @@ export function SharePanel({
                 </div>
               ) : (
                 !!remaining && (
-                  <button
-                    className="i-primary"
+                  <Button
                     onClick={() =>
                       run({
                         type: "preview",
@@ -558,7 +557,7 @@ export function SharePanel({
                     }
                   >
                     Preview {remaining} remaining
-                  </button>
+                  </Button>
                 )
               )}
               <div className="i-line">
@@ -914,7 +913,8 @@ export function SharePanel({
                 <div className="i-line">
                   <b>OUTGOING PREVIEW</b>
                   <div className="spacer" />
-                  <button
+                  <Button
+                    kind="agent"
                     disabled={busy}
                     onClick={() =>
                       run({ type: "draft", keys: selected.map((r) => r.key) })
@@ -922,7 +922,7 @@ export function SharePanel({
                   >
                     <Sparkles />
                     Draft public copy
-                  </button>
+                  </Button>
                 </div>
                 {!linked ? (
                   <>
@@ -1002,30 +1002,29 @@ export function SharePanel({
               >
                 Back
               </button>
-              <button
-                className="i-primary"
+              <Button
                 disabled={busy}
                 onClick={() => run({ type: "approve", token: preview.token })}
               >
                 <Check />
                 Approve {preview.actions.length}{" "}
                 {preview.actions.length === 1 ? "action" : "actions"}
-              </button>
+              </Button>
             </>
           ) : started ? (
             <>
               <button disabled={busy} onClick={close}>
                 Done
               </button>
-              <button
+              <Button
                 disabled={busy || !chosen.length || !!pending}
-                className="i-primary"
+
                 onClick={() =>
                   run({ type: "batch", choices: chosen, version: f.version })
                 }
               >
                 Preview selected ({chosen.length})<ArrowRight />
-              </button>
+              </Button>
             </>
           ) : (
             !result?.error && (
@@ -1038,16 +1037,16 @@ export function SharePanel({
                 >
                   Save for later
                 </button>
-                <button
+                <Button
                   disabled={!plan || busy || selected.length < 2}
-                  className="i-primary"
+
                   onClick={() =>
                     run({ type: "preview", plan: plan!, version: f.version })
                   }
                 >
                   Review actions
                   <ArrowRight />
-                </button>
+                </Button>
               </>
             )
           )}
@@ -1092,6 +1091,6 @@ export function SharePanel({
           }}
         />
       )}
-    </Modal>
+    </Screen>
   );
 }

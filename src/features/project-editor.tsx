@@ -1,6 +1,7 @@
+import { Button, Modal, Note } from "../design/Controls";
 import { useState, useEffect } from "react";
 import { ArrowUp, GitBranch, Plus } from "lucide-react";
-import { Modal, Note, message } from "../issues/components";
+import { message } from "../issues/components";
 import type { Project } from "../projects/model";
 import type { Branch } from "../tasks/types";
 import type { Draft } from "./view";
@@ -295,7 +296,7 @@ export function ProjectEditor({
           </fieldset>
         </section>
         <footer>
-          {error && <Note>{error}</Note>}
+          {error && <Note tone="danger">{error}</Note>}
           <div className="i-line">
             <small>
               {busy
@@ -307,14 +308,10 @@ export function ProjectEditor({
               Keep my tasks
             </button>
             {proposal && (
-              <button
-                className="i-primary"
-                disabled={busy}
-                onClick={() => apply(proposal)}
-              >
+              <Button disabled={busy} onClick={() => apply(proposal)}>
                 <Plus />
                 Use suggestion
-              </button>
+              </Button>
             )}
           </div>
         </footer>

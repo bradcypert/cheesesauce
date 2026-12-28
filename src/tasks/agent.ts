@@ -1,3 +1,4 @@
+import { taskContext } from "./context";
 import { projectChecks, mergeChecks } from "../projects/model";
 import {
   lstat,
@@ -90,16 +91,7 @@ export async function work(
   };
   if (implement) await load(t.plan.files, true);
   const data = {
-    issue: t.fix
-      ? { title: t.fix.title, findings: t.fix.items }
-      : { title: t.issue.title, body: t.issue.body, labels: t.issue.labels },
-    externalReferences: t.feature?.references?.map(({ path, text }) => ({
-      path,
-      text,
-    })),
-    discussion: t.messages.slice(-16),
-    plan: t.plan,
-    projectChecks: t.project ? projectChecks(t.project) : undefined,
+    ...taskContext(t),
     paths: inventory.join("\n").slice(0, 90000),
     system: process.platform,
     feedback,

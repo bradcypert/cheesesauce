@@ -6,21 +6,6 @@ aside,
 aside {
   overflow: auto;
 }
-.w-resume .i-primary {
-  background: var(--amber);
-  color: #25212a;
-  font-size: 13px;
-  font-weight: 650;
-  padding: 9px 15px;
-}
-.w-resume .i-primary:hover:enabled {
-  background: #ffda87;
-}
-.w-nav button span {
-  background: #ffcc6312;
-  border-radius: 5px;
-  padding: 2px 6px;
-}
 .w-health summary:hover {
   color: var(--ink);
 }
@@ -28,14 +13,11 @@ aside {
   margin-left: auto;
 }
 .w-page .w-entry:focus-within {
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: #ffffff05;
 }
 aside > * {
   flex-shrink: 0;
-}
-aside .recents {
-  min-height: 85px;
 }
 .w-nav {
   display: grid;
@@ -44,16 +26,12 @@ aside .recents {
 }
 .w-nav button {
   padding: 9px 13px;
-  color: #cccdd9;
+  color: var(--text);
 }
 .w-nav .chosen,
 .w-pin.on {
-  color: var(--amber);
-  background: #ffcc6312;
-}
-.w-nav button span {
-  font-size: 12px;
-  color: var(--amber);
+  color: var(--accent);
+  background: var(--selection);
 }
 .w-page {
   flex: 1;
@@ -66,15 +44,12 @@ aside .recents {
   padding: 24px clamp(24px, 4vw, 62px) 54px;
 }
 .w-head,
-.w-resume,
-.w-resume small,
 .w-filters,
 .w-filters label,
 .w-entry,
 .w-action,
 .w-group h2,
-.w-empty div,
-.w-switch label {
+.w-empty div {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -91,20 +66,17 @@ aside .recents {
 }
 .w-page small,
 .w-page p,
-.w-switch small,
 .w-health {
-  font-size: 13px;
+  font-size: var(--control);
   color: var(--muted);
 }
-.w-head .w-open-pr,
-.w-head .w-refresh,
 .w-filters label,
 .w-filters select {
-  border: 1px solid #41424c;
-  border-radius: 7px;
+  border: 1px solid var(--outline);
+  border-radius: var(--radius-control);
   font: 500 13px DM;
   padding: 7px 11px;
-  color: #dedee8;
+  color: var(--text);
 }
 .w-filters {
   margin: 18px 0 12px;
@@ -114,8 +86,7 @@ aside .recents {
   flex: 1;
   min-width: 150px;
 }
-.w-filters input:not([type="checkbox"]),
-.w-switch input {
+.w-filters input:not([type="checkbox"]) {
   flex: 1;
   min-width: 0;
   width: 100%;
@@ -126,7 +97,7 @@ aside .recents {
   background: var(--bg);
 }
 .w-health {
-  font-size: 12px;
+  font-size: var(--caption);
   margin-bottom: 16px;
 }
 .w-health summary {
@@ -135,27 +106,6 @@ aside .recents {
 }
 .w-health p {
   margin: 7px 0;
-}
-.w-resume {
-  background: #292933;
-  border: 1px solid #42414e;
-  border-left: 3px solid var(--amber);
-  padding: 15px 19px;
-  border-radius: 10px;
-  justify-content: space-between;
-  gap: 16px;
-  overflow-wrap: anywhere;
-}
-.w-resume h2 {
-  margin: 7px 0 4px;
-  font-size: 18px;
-  letter-spacing: -0.3px;
-}
-.w-resume small {
-  color: #cccbd7;
-}
-.w-resume button {
-  flex: none;
 }
 .w-group {
   margin-top: 24px;
@@ -169,7 +119,7 @@ aside .recents {
 }
 .w-group h2 small,
 .w-group h2 span {
-  font-size: 12px;
+  font-size: var(--caption);
   color: var(--muted);
   font-weight: 500;
 }
@@ -178,7 +128,7 @@ aside .recents {
 }
 .w-entry {
   gap: 2px;
-  border-bottom: 1px solid #ffffff0c;
+  border-bottom: 1px solid var(--hover);
 }
 .w-entry:last-child {
   border: 0;
@@ -192,8 +142,7 @@ aside .recents {
   gap: 10px;
   white-space: normal;
 }
-.w-item > span,
-.w-resume > div {
+.w-item > span {
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -201,43 +150,41 @@ aside .recents {
   font-weight: 580;
   line-height: 1.4;
 }
-.w-item small,
-.w-switch small {
+.w-item small {
   display: block;
   margin-top: 3px;
-  font-size: 12px;
+  font-size: var(--caption);
   font-weight: 440;
   line-height: 1.4;
 }
 .w-item > svg {
-  color: var(--lilac);
+  color: var(--agent);
   width: 18px;
   height: 18px;
 }
-.w-error > svg,
-.w-page .w-warning {
-  color: #ffa29a;
+.w-error > svg {
+  color: var(--danger);
 }
 .w-run > svg {
-  color: #8ad8ba;
+  color: var(--agent);
 }
 .w-plan > svg,
 .w-pause > svg {
-  color: var(--amber);
+  color: var(--accent);
 }
 .w-issue > svg,
 .w-session > svg {
-  color: #8ecafb;
+  color: var(--info);
 }
 .w-project {
   color: #bcbccd;
-  font-size: 12px;
+  font-size: var(--caption);
 }
 .w-action {
   justify-self: end;
-  font-size: 13px;
-  color: #dedee8;
-  gap: 4px;
+  font-size: var(--control);
+  color: var(--text);
+  gap: var(--space-1);
 }
 .w-action svg,
 .w-pin svg {
@@ -254,11 +201,11 @@ aside .recents {
 .w-empty > svg {
   width: 34px;
   height: 34px;
-  color: var(--amber);
+  color: var(--accent);
   margin-bottom: 16px;
 }
 .w-empty h2 {
-  font-size: 20px;
+  font-size: var(--heading);
 }
 .w-empty p,
 .w-preview p,
@@ -275,35 +222,12 @@ aside .recents {
 }
 .w-empty div button {
   margin: 6px 0;
-  background: #ffffff08;
+  background: var(--hover);
 }
-.w-switch,
 .w-preview {
   padding: 16px 23px;
   min-height: 0;
   overflow: auto;
-}
-.w-switch label {
-  padding: 10px;
-  border: 1px solid #50505e;
-  border-radius: 8px;
-}
-.w-results {
-  margin-top: 12px;
-  max-height: 49vh;
-  overflow: auto;
-}
-.w-results button {
-  padding: 11px;
-  width: 100%;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-.w-results button > svg:last-child {
-  margin-left: auto;
-}
-.w-results button.chosen {
-  background: #ffffff0d;
 }
 .w-preview > div {
   padding: 10px 0;
@@ -354,7 +278,7 @@ aside .recents {
 }
 .w-own-title svg {
   align-self: flex-start;
-  color: var(--lilac);
+  color: var(--agent);
   width: 18px;
   height: 20px;
   flex-shrink: 0;
@@ -365,7 +289,7 @@ aside .recents {
 .w-own-title small {
   margin-left: auto;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--caption);
 }
 .w-signals {
   display: flex;
@@ -377,7 +301,7 @@ aside .recents {
 .w-signals button {
   display: inline-flex;
   align-items: center;
-  font-size: 12px;
+  font-size: var(--caption);
   color: #bebdd0;
   padding: 2px 0;
   gap: 5px;
@@ -394,18 +318,18 @@ aside .recents {
   height: 13px;
 }
 .w-signals .bad {
-  color: #ffa29a;
+  color: var(--danger);
 }
 .w-signals .ask {
-  color: var(--amber);
+  color: var(--accent);
 }
 .w-signals .ok {
-  color: var(--green);
+  color: var(--success);
 }
 .w-paste {
   padding: 20px;
   display: grid;
-  gap: 16px;
+  gap: var(--space-4);
 }
 .w-paste input {
   width: 100%;
