@@ -29,6 +29,7 @@ export type Breakdown = {
 export type Feature = Breakdown & {
   bindings?: Binding[];
   history?: Receipt[];
+  merge?: import("./merges").MergeBatch;
   id: string;
   version: number;
   updated: number;

@@ -3037,7 +3037,31 @@ test("multi-repository feature pins checkouts, passes approved context, catches 
   let writes = 0,
     moved = false;
   let apiTarget: string | undefined;
+  const mergeWrites: string[] = [];
+  const targets = new Map<string, string>();
   const host: CodeHost = {
+    merges: {
+      async readiness({ destination: d }) {
+        return {
+          node: d.repository,
+          head: pushed.get(d.repository)!,
+          base: targets.get(d.repository)!,
+          stage: "open",
+          title: "Publish",
+          methods: ["SQUASH"],
+          review: "Approved",
+          evidence: "approved",
+          checks: [],
+          blockers: [],
+          warnings: [],
+          canReady: false,
+        };
+      },
+      async submit(w) {
+        mergeWrites.push(w.node);
+        return {};
+      },
+    },
     async inspect(t) {
       return {
         baseHead: moved
@@ -3416,6 +3440,31 @@ test("multi-repository feature pins checkouts, passes approved context, catches 
   await publish(restart, restored[0].task!);
   assert.equal(writes, 4);
   assert.equal(drafts.size, 2);
+  // A separate desktop verifies both actual Git worktrees before the first
+  // simulated submission. Stopping leaves the second PR untouched.
+  const delivery = f.service();
+  const merge = { type: "featureMerges" as const, feature: request.feature };
+  const choices = restored.map(({ task, project }) => {
+    targets.set(task!.delivery!.destination!.repository, task!.base.sha);
+    return { project: project.id, method: "SQUASH" as const };
+  });
+  const sequence = (await delivery.handle({ ...merge, op: "preview", choices }))
+    .mergePreview!;
+  assert.equal(sequence.steps.length, 2);
+  assert.deepEqual(mergeWrites, []);
+  const approved = await delivery.handle({
+    ...merge,
+    op: "approve",
+    token: sequence.token,
+  });
+  assert.deepEqual(mergeWrites, [sequence.steps[0].node]);
+  await delivery.handle({
+    ...merge,
+    op: "stop",
+    batch: approved.merges!.batch!.id,
+  });
+  delivery.close();
+  assert.equal(mergeWrites.length, 1);
   // Move just the API in the restored session. Its new candidate keeps both
   // PRs and requires another isolated fixture run, without rerunning the client.
   const oldClient = structuredClone(restored[0].task!);

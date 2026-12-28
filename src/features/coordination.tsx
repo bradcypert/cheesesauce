@@ -1,3 +1,4 @@
+import { MergePanel, type MergeProps } from "./merge-view";
 import { useState } from "react";
 import {
   ArrowUp,
@@ -117,6 +118,8 @@ export function ReferencePicker({
   );
 }
 export function Coordination({
+  report,
+  setReport,
   targets,
   outstanding,
   f,
@@ -137,7 +140,8 @@ export function Coordination({
   refresh: () => Promise<void>;
   targets?: React.ReactNode;
   outstanding: boolean;
-} & Props) {
+} & Props &
+  MergeProps) {
   const rows = candidates(f, tasks),
     steps = progress(f, tasks);
   const key = "feature:integration:" + f.id;
@@ -203,7 +207,11 @@ export function Coordination({
         </section>
         <section className="i-scroll i-pad ft-projects">
           <div className="i-line">
-            <h3>Proposed merge order</h3>
+            <h3>
+              {rows.some((r) => r.task?.delivery?.pull)
+                ? "Merge order"
+                : "Proposed merge order"}
+            </h3>
             {targets}
             <div className="spacer" />
             {rows.some((r) => r.task?.delivery?.pull) && (
@@ -215,10 +223,25 @@ export function Coordination({
               </button>
             )}
           </div>
-          <p>
-            Review and open all drafts before merging. Each commit, push and
-            draft needs your approval in its review.
-          </p>
+          {rows.some((r) => r.task?.delivery?.pull) ? (
+            <>
+              <MergePanel
+                f={f}
+                tasks={tasks}
+                act={act}
+                open={open}
+                disabled={!!busy}
+                report={report}
+                setReport={setReport}
+              />
+              <h3>Repository reviews</h3>
+            </>
+          ) : (
+            <p>
+              Review and open all drafts before merging. Each commit, push and
+              draft needs your approval in its review.
+            </p>
+          )}
           {previous.map((t) => (
             <div key={t.id} className="ft-need">
               Published work has different inputs. Check the existing branch
@@ -295,8 +318,8 @@ export function Coordination({
                     <pre className="ft-diff">{t.revision!.patch}</pre>
                   </details>
                 )}
-                {p.reason && <p>{p.reason}</p>}
-                {d?.pull && !merged && (
+                {p.reason && !report && <p>{p.reason}</p>}
+                {d?.pull && !merged && !report && (
                   <small>
                     {d.lifecycle?.stage === "closed"
                       ? "Closed without merge"

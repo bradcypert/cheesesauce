@@ -1,3 +1,4 @@
+import { GitHubMerges } from "./github-merges";
 import { execFile } from "node:child_process";
 import {
   profileApi,
@@ -112,6 +113,9 @@ export function failedLog(
   });
 }
 export class GitHubHost implements CodeHost {
+  get merges() {
+    return new GitHubMerges(this.api);
+  }
   constructor(
     private external: (url: string) => Promise<void>,
     private api: Api = profileApi,

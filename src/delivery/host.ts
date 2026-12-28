@@ -16,6 +16,7 @@ export type Remote = {
   existing?: Pull;
 };
 export interface CodeHost {
+  merges?: import("../features/merges").MergeHost;
   author?(key: PullKey, head: string, base: string): Promise<AuthorDetails>;
   fetchHead?(target: Target, root: string): Promise<void>;
   inspect(target: Target): Promise<Remote>;

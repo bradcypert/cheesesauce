@@ -1020,3 +1020,47 @@ Use disposable Git repositories, a simulated agent and a simulated GitHub host o
 3. Pass the updated API suite, reuse the unchanged storefront suite and fail the shared check on a missing date. Fix the failure, review the changed contribution and rerun the affected checks. In a separate case, change a shared schema and verify that only dependent queued tasks pause.
 4. Confirm the merge commit has exactly the two reviewed parents and the tested tree. Interrupt the separately approved push after the host accepts it. On restart recover the same PR and new head, with one merge commit, one push and no replacement PR. Track fresh CI while preserving the storefront PR.
 5. Advance the target again during review, change the PR head independently and simulate lost access in separate runs. Confirm each blocks stale approval, explains the next action and preserves the last verified evidence.
+
+## Milestone 23 · Merge a feature’s PRs in order
+
+**Implementation status.** Home and Integration & delivery share a readiness report for multi-repository features. The desktop supports separate draft confirmation, ordered batch approval, direct GitHub merges, queue tracking, stopping and recovery. See [Merge a feature’s PRs in order](README.md#merge-a-features-prs-in-order).
+
+**Confirmed direction.** See what blocks each PR, approve an ordered batch once and let Cheesesauce carry it out one PR at a time. Pause if the approved conditions change. Where GitHub requires a merge queue, include joining it in the preview and wait for GitHub to confirm the merge before continuing.
+
+### The first five minutes
+
+The storefront can handle a missing delivery date, so it should ship before the orders API starts omitting that field. Both PRs passed the shared check. Home shows **Delivery dates · 1 review needed**. Open it to see the reason for the order and what can be fixed now, even on a later PR.
+
+| Order | Pull request | What’s left | Next action |
+| --- | --- | --- | --- |
+| 1 | Storefront #84 | Required review missing · GitHub merge queue | Open the review thread |
+| 2 | Orders API #127 | Checks passed and approved · Waiting for Storefront #84 | Inspect the tested diff |
+
+After the review arrives, Home offers **Review 2 merges**. The preview says **Join the queue for Storefront #84, wait for its merge, then squash Orders API #127 into main**. Show the account, destination, reviewed commits, checks and exact action for each step. One confirmation authorizes that sequence. The developer can leave the feature view and keep working.
+
+While the storefront waits, a teammate pushes to the API. Home shows **Paused · Orders API changed**. Open **What changed** to compare the approved and current revisions. The storefront remains in GitHub’s queue. If it merges, keep that result, reverify the revised API against the storefront and offer **Review 1 remaining merge**.
+
+### Build order
+
+1. **Explain readiness.** Expand **Integration & delivery** and give Home one actionable entry per feature. Use a shared read-only readiness report across both views. Separate local acceptance and shared verification, GitHub requirements, and waiting for an earlier PR. Distinguish missing approvals, required checks, conflicts, draft state, permissions and incomplete data from advisory feedback or optional check failures. Link directly to the relevant review, CI fix or Milestone 22 target update. Offer a separately confirmed **Mark ready for review** on drafts, then refresh requirements.
+2. **Preview the batch.** Start with the feature’s saved merge order. Let the developer select a consecutive set starting at the first unmerged PR. Require every selected PR to be ready apart from its place in the sequence. Explain why a blocked row limits the selection. Show allowed direct merge methods and any outgoing commit text, or the queue action and its implications. Changing the selection, order or method requires a fresh preview. Approval covers only the displayed steps.
+3. **Run one step at a time.** Keep sequencing in the desktop feature service. Extend the code host interface with readiness, direct merge, queue entry and observation capabilities. Before each write, refresh the entire remaining selection and verify earlier outcomes. Send the approved PR head with each [GitHub merge or enqueue request](https://docs.github.com/en/graphql/reference/pulls). Require host confirmation that the expected PR and head merged into the intended branch. Record the actual merge result, including squash or rebase outcomes, separately from the reviewed head.
+4. **Follow the queue.** Show position and check progress when available. Refresh active batches with bounded polling and provider backoff. Treat queue movement, queue checks progressing and confirmation of the expected merge as normal progress. A failed queue run, removal or unexpected entry pauses the batch. Surface GitHub’s reason when available. Never automatically rejoin. Keep **Queued**, **Partially merged**, **All merged** and **Released** distinct.
+
+### Approval and recovery
+
+- Bind approval to the account, feature version, order, repository and PR identities, exact heads and targets, accepted trees, verification results, review and check decisions, and chosen actions. A changed input, lost access, uncertain requirement or unexpected external merge stops further writes. Show the difference and require fresh approval for the remaining work. Preserve completed steps. Avoid invalidating approval for refresh timestamps alone.
+- Recheck target tips immediately before submission. GitHub’s head check cannot lock the target branch. Explain that [GitHub’s queue](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue) can test and merge against a newer base. If a target changes while queued, pause subsequent submissions and reconcile the actual result before reusing shared verification.
+- **Stop remaining merges** prevents further submissions. Clearly identify any request already sent and link to GitHub to manage a queued entry. GitHub can finish it even with the desktop closed. Never imply that stopping undoes an earlier merge.
+- Save each intent before sending it. Prevent competing batches for the same PR. After interruption, timeout or restart, recover by reading GitHub first. Track any existing queue entry, reconcile confirmed merges and hold ambiguous results for inspection. Never replay a write on startup. Require a new approval for unsent steps after restart.
+- Start with GitHub features using one combined PR per repository. Preserve manual delivery and existing separate-task workflows. Exclude protection bypasses, queue jumping, automatic branch deletion by Cheesesauce, rollbacks, releases and deployments. Keep tracker updates under their existing approval flow.
+
+### Exit demo
+
+Use disposable repositories and a simulated GitHub host on Linux, macOS and Windows. No live merges or queue entries.
+
+1. Show a draft, a missing approval and an optional check failure. Confirm marking the draft ready separately. Verify that read-only refresh never submits a merge and that incomplete required-check data blocks approval.
+2. Approve the storefront queue entry and API squash together. Advance the queue and navigate away. Confirm one enqueue, no early API write and exactly one squash after GitHub confirms the storefront merge. Show both merge results and an outstanding release.
+3. Change the API head while the storefront waits. Confirm the pause, preserve the storefront merge, compare the new API diff and require fresh verification and approval for only the remaining PR.
+4. In separate runs, change a target, withdraw an approval, fail a required check, remove a queue entry and stop the batch manually. Confirm no further submissions and an actionable explanation in each case.
+5. Lose the response after GitHub accepts an enqueue and again after a direct merge. Restart and reconcile both outcomes without duplicates. Simulate an external merge of a different revision and verify it cannot silently advance the sequence.

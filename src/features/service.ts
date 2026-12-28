@@ -76,6 +76,13 @@ export class Features {
     if (!f) throw Error("Reopen the feature with its original account.");
     return f;
   }
+  recordMerge(id: string, merge: import("./merges").MergeBatch) {
+    const f = this.get(id);
+    if (!this.store.saveFeature) throw Error("Feature storage is unavailable.");
+    this.store.saveFeature({ ...f, merge });
+    // Recording progress does not change the plan or invalidate a running check.
+    f.merge = merge;
+  }
   private async bind(f: Feature): Promise<Feature> {
     if (!f.projects) return { ...f, bindings: undefined };
     const projects = this.projects;

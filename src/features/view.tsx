@@ -1,3 +1,5 @@
+import { useMergeReports, type MergeProps } from "./merge-view";
+import { mergeSummary, pendingStep } from "./merges";
 import { TargetReview, useTargets } from "./update-view";
 import { attention, type Impact } from "./updates";
 import { Coordination, ReferencePicker } from "./coordination";
@@ -121,6 +123,11 @@ export function useFeatures(props: Props) {
     (f) => f.account === owner.account && f.provider === owner.provider,
   );
   const targets = useTargets(features, tasks, props.homeVisible, view);
+  const merges = useMergeReports(features, tasks, props.homeVisible, view);
+  const refreshTargets = () => {
+    targets.refresh();
+    merges.refresh();
+  };
   const [inspectTargets, inspect] = useState(false);
   const sharing = useSharing(features, props.homeVisible, view, tasks);
   function visit(id: string, review = false, targets = false) {
@@ -250,6 +257,9 @@ export function useFeatures(props: Props) {
     const rows = progress(f, tasks),
       next = nextRow(rows);
     const tracker = sharing.state.get(f.id);
+    const report = merges.reports.get(f.id);
+    const merging = report && mergeSummary(report);
+    const executing = pendingStep(report?.batch) && !report?.batch?.paused;
     const change = targets.state.get(f.id)?.find(attention);
     const deliveries = candidates(f, tasks);
     const target = f.projects
@@ -293,22 +303,28 @@ export function useFeatures(props: Props) {
           ? tracker.offline
             ? "Feature · Tracker unavailable"
             : "Feature · Review tracker changes"
-          : "Feature · " + summary(f, tasks),
+          : "Feature · " + (merging ?? summary(f, tasks)),
       action: change
         ? "Review update"
         : tracker?.attention
           ? "Review changes"
-          : "Open feature",
+          : merging
+            ? "View merges"
+            : "Open feature",
       group:
         change || tracker?.attention
           ? "Needs you"
-          : done
-            ? "Recent"
-            : running
-              ? "Running"
-              : queued
-                ? "Queued"
-                : "Needs you",
+          : executing
+            ? "Running"
+            : merging
+              ? "Needs you"
+              : done
+                ? "Recent"
+                : running
+                  ? "Running"
+                  : queued
+                    ? "Queued"
+                    : "Needs you",
       priority: focus?.queue?.order ?? 2,
       icon: running ? "run" : "plan",
       updated: Math.max(
@@ -347,7 +363,7 @@ export function useFeatures(props: Props) {
     visit(id, !changed && sharing.state.get(id)?.attention, changed);
   }
   return {
-    refreshTargets: targets.refresh,
+    refreshTargets,
     reviewTarget: (t: Task) =>
       t.combined?.feature
         ? () => visit(t.combined!.feature!, false, true)
@@ -386,7 +402,9 @@ export function useFeatures(props: Props) {
         key={feature.id}
         reload={set}
         impacts={targets.state.get(feature.id) ?? []}
-        refreshTargets={targets.refresh}
+        refreshTargets={refreshTargets}
+        report={merges.reports.get(feature.id)}
+        setReport={(r) => merges.change(feature.id, r)}
         inspectTargets={inspectTargets}
         inspect={inspect}
         {...props}
@@ -450,6 +468,8 @@ function rowsReady(f: Feature, tasks: Task[]) {
   return progress(f, tasks).every((r) => r.ok);
 }
 function Workspace({
+  report,
+  setReport,
   impacts,
   refreshTargets,
   inspectTargets,
@@ -470,6 +490,8 @@ function Workspace({
   capacity,
 }: Props & {
   impacts: Impact[];
+  report?: MergeProps["report"];
+  setReport: MergeProps["setReport"];
   refreshTargets: () => void;
   inspectTargets: boolean;
   inspect: (show: boolean) => void;
@@ -1026,6 +1048,8 @@ function Workspace({
       )}
       {coord && (
         <Coordination
+          report={report}
+          setReport={setReport}
           outstanding={impacts.some(attention)}
           f={f}
           act={act}

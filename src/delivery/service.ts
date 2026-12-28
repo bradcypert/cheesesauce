@@ -25,6 +25,9 @@ export class Deliveries {
     { preview: Preview; serial: number; tree: string }
   >();
   constructor(private host: CodeHost) {}
+  get merges() {
+    return this.host.merges;
+  }
   private backoff = 0;
   async observe(target: Target, root: string) {
     if (Date.now() < this.backoff)

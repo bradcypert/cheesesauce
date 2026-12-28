@@ -67,6 +67,7 @@ export type Delivery = {
   pendingPush?: string;
   mergeParent?: string;
   pendingDraft?: boolean;
+  pendingReady?: string;
   selected?: Signal[];
   replies?: { item: Signal; text: string; revision: number }[];
 };

@@ -162,6 +162,7 @@ export function currentChecks(t: Task) {
   return t.changed || t.combined?.stale ? [] : t.checks;
 }
 export type TaskAction =
+  | import("../features/merges").MergeAction
   | import("../features/updates").UpdateAction
   | {
       type: "dependencies" | "cancelDependencies";
@@ -247,6 +248,8 @@ export type TaskAction =
   | { type: "stop"; id: string; operation: string }
   | { type: "refresh" | "open"; id: string };
 export type Result = {
+  merges?: import("../features/merges").MergeReport;
+  mergePreview?: import("../features/merges").MergePreview;
   impacts?: import("../features/updates").Impact[];
   comparison?: import("../features/updates").Comparison;
   reference?: import("../features/repositories").Reference;

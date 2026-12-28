@@ -534,7 +534,10 @@ async function start() {
       )
         throw Error("Stop running tasks before switching accounts.");
       const changing = a.type === "login" || a.type === "logout";
-      if (changing) phone?.close();
+      if (changing) {
+        tasks.changeAccount();
+        phone?.close();
+      }
       const connecting =
         a.type === "login"
           ? agents.find((p) => p.info().id === a.provider)

@@ -1,3 +1,5 @@
+import { FeatureMerges } from "../features/merge-service";
+import { verifyLocal } from "../delivery/git";
 import { TargetUpdates } from "../features/target-service";
 import { distribute } from "../features/planning";
 import { taskDependencies } from "../dependencies/task";
@@ -75,6 +77,7 @@ export class Tasks {
   private queue: CodingQueue;
   private groups: Combinations;
   private updates: TargetUpdates;
+  private merges: FeatureMerges;
   private publishing = new Set<string>();
   get limit() {
     return this.queue.limit;
@@ -151,6 +154,18 @@ export class Tasks {
       this.tools,
       (t) => this.agent(t),
       (t) => this.store.save(t),
+    );
+    this.merges = new FeatureMerges(
+      this.features,
+      () => this.list(),
+      deliveries?.merges,
+      async (t) => {
+        if (this.checking.has(t.id) || this.runs.has(t.id))
+          throw Error("Wait for the current task operation.");
+        await this.features.verify(t, true);
+        await verifyLocal(t);
+      },
+      (t) => this.persist(t),
     );
     this.groups = new Combinations(
       () => this.list(),
@@ -241,8 +256,12 @@ export class Tasks {
       store.save(t);
     }
   }
+  changeAccount() {
+    this.merges.changeAccount();
+  }
   async recover() {
     this.queue.open();
+    this.merges.recover();
     // Do not open another account's worktrees or hold the account switch
     // lock for background Git operations while signed out.
     for (const t of this.list().filter((t) => t.phase === "review"))
@@ -275,6 +294,7 @@ export class Tasks {
   }
   close() {
     try {
+      this.merges.close();
       this.groups.close();
       this.updates.close();
       this.queue.close();
@@ -789,6 +809,7 @@ export class Tasks {
     a: TaskAction,
     open?: (folder: string) => Promise<string>,
   ): Promise<Result> {
+    if (a.type === "featureMerges") return this.merges.handle(a);
     if (
       a.type === "integration" ||
       a.type === "stopIntegration" ||
