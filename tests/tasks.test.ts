@@ -4172,7 +4172,8 @@ async function memoryFixture(
 ) {
   const saved: Project[] = [];
   const f = fixture(t, false, undefined, undefined, providers, saved);
-  const { root } = f;
+  // The system temp path can be an alias. Save the same canonical root as the picker.
+  const { root } = await f.tasks.choose(f.root);
   const identity = await repositoryIdentity(root);
   saved.push({
     id: "desktop",
@@ -4187,7 +4188,7 @@ async function memoryFixture(
     links: [],
     updated: 0,
   });
-  return { ...f, identity, memories: f.memories! };
+  return { ...f, root, identity, memories: f.memories! };
 }
 
 test("a queued approval holds when a selected memory changes without sending either revision", async (t) => {
