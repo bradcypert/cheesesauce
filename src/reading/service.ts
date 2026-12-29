@@ -109,6 +109,7 @@ export class Reading {
     private agents: AgentProvider[] = [],
     private authorized: (owner: Audience) => boolean = () => true,
     private fixTasks?: Tasks,
+    private memories?: import("../memory/service").ProjectMemory,
   ) {
     this.recent = new RecentReviews(book, hosts);
   }
@@ -192,6 +193,7 @@ export class Reading {
           this.agents,
           this.runner,
           this.temp,
+          this.memories,
         ),
         owner: actor,
         store,

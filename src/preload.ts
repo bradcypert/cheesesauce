@@ -10,6 +10,15 @@ const api: Bridge = {
       ipcRenderer.removeListener("dependency-progress", handler);
     };
   },
+  memory: (o, id, identity, a) =>
+    ipcRenderer.invoke("memory", o, id, identity, a),
+  onMemory(fn) {
+    const handler = (_: unknown, error?: string) => fn(error);
+    ipcRenderer.on("memory-changed", handler);
+    return () => {
+      ipcRenderer.removeListener("memory-changed", handler);
+    };
+  },
   projects: (owner, request) =>
     ipcRenderer.invoke("projects", owner, request).then((result) => {
       if (result.error) throw Error(result.error);

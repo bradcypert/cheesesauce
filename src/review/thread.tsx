@@ -61,6 +61,7 @@ export function Editor({
 
 export function ThreadCard({
   th,
+  citation,
   send,
   selected,
   toggle,
@@ -69,6 +70,7 @@ export function ThreadCard({
   outdated,
 }: {
   th: Thread;
+  citation?: React.ReactNode;
   send: (a: Action) => Promise<boolean>;
   selected: boolean;
   toggle: () => void;
@@ -117,6 +119,7 @@ export function ThreadCard({
         </>
       )}
       <p>{th.text}</p>
+      {citation}
       {th.replies.map((r, i) => (
         <div className="r-reply" key={i}>
           <strong>

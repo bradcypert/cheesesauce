@@ -1,6 +1,7 @@
 import type { Anchor, Point } from "./diff";
 import type { Check, Revision, Assignment } from "../tasks/types";
 export type Thread = {
+  citation?: import("../memory/model").Citation;
   id: string;
   anchor: Anchor;
   text: string;
@@ -34,7 +35,12 @@ export type ReviewState = {
   reviewing?: boolean;
   serial: number;
 };
-export type ReviewAction = { id: string; tree: string; serial: number } & (
+export type ReviewAction = {
+  memory?: import("../memory/model").Selection;
+  id: string;
+  tree: string;
+  serial: number;
+} & (
   | { type: "comment"; point: Point; text: string }
   | { type: "reply" | "editComment"; thread: string; text: string }
   | { type: "resolve"; thread: string; resolved: boolean }

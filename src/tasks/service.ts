@@ -1,3 +1,5 @@
+import type { ProjectMemory, Turn } from "../memory/service";
+import type { Selection } from "../memory/model";
 import { FeatureMerges } from "../features/merge-service";
 import { verifyLocal } from "../delivery/git";
 import { TargetUpdates } from "../features/target-service";
@@ -97,6 +99,7 @@ export class Tasks {
     private tools: Toolchain = new NpmToolchain(),
     private projects?: import("../projects/service").Projects,
     private taskProviders: AgentProvider[] = [],
+    private memories?: ProjectMemory,
   ) {
     this.tasks = store.list();
     this.features = new Features(
@@ -203,6 +206,7 @@ export class Tasks {
       () => this.list(),
       this.notify,
       async (t) => {
+        this.memories?.resolve(t, this.memories.task(t), t.queue?.memory);
         await this.agent(t).verify?.(AbortSignal.timeout(20000));
         await verifyProject(t);
         await this.features.verify(t);
@@ -216,7 +220,7 @@ export class Tasks {
             identity: t.sourceSession.identity,
           });
       },
-      (t, policy) => this.startPlan(t, policy),
+      (t, policy, memory) => this.startPlan(t, policy, memory),
     );
     for (const t of this.tasks) {
       this.queue.recover(t);
@@ -411,7 +415,21 @@ export class Tasks {
         }
         verify(t, a);
         if (a.type === "revise") {
+          const feedback = t
+            .review!.threads.filter((th) => a.threads.includes(th.id))
+            .flatMap((th) => [
+              ...(th.author === "you" && !th.sent.length ? [th.text] : []),
+              ...th.replies
+                .filter(
+                  (x) =>
+                    x.author === "you" && x.revision > (th.sent.at(-1) ?? 0),
+                )
+                .map((x) => x.text),
+            ])
+            .join(" ");
           this.begin(t, true, {
+            memory: a.memory,
+            feedback,
             prepare: (next) => startRound(next, a.threads),
           });
           return;
@@ -419,9 +437,14 @@ export class Tasks {
         if (a.type === "analyze") {
           const reviewer = a.reviewer ? assigned(a.reviewer) : assigned(t);
           const provider = this.agent(t, reviewer);
+          const items = this.memories?.resolve(
+            t,
+            this.memories.task(t),
+            a.memory,
+          );
           if (
-            (a.reviewer || a.preview) &&
-            reviewPreview(t, reviewer).stamp !== a.preview
+            (a.reviewer || a.preview || a.memory) &&
+            reviewPreview(t, reviewer, items).stamp !== a.preview
           )
             throw Error(
               "Review the current recipient and diff before sending.",
@@ -429,7 +452,7 @@ export class Tasks {
           const ctrl = this.register(t, (next) => {
             next.review!.reviewing = true;
           });
-          void analyze(t, provider, ctrl.signal, reviewer)
+          void analyze(t, provider, ctrl.signal, reviewer, items)
             .catch((e) => {
               t.error = ctrl.signal.aborted ? "Review stopped." : describe(e);
             })
@@ -772,6 +795,7 @@ export class Tasks {
       return { tasks: this.list(), id };
     }
     this.begin(t, false, {
+      memory: a.memory,
       instruction:
         a.instruction ||
         "Inspect the repository and propose a plan for this task.",
@@ -792,8 +816,9 @@ export class Tasks {
         "The linked worktree changed. Review the checkout before continuing.",
       );
   }
-  private startPlan(t: Task, policy: RunOptions) {
+  private startPlan(t: Task, policy: RunOptions, memory?: Selection) {
     this.begin(t, true, {
+      memory,
       mode: t.combined ? "rerun" : "start",
       policy: options(t, policy),
       prepare: (next) => {
@@ -1063,6 +1088,22 @@ export class Tasks {
       const key = JSON.stringify([t.provider, t.account, t.id, a.key]);
       return { tasks: [], draft: this.store.resolution?.(key, a.value) };
     }
+    if (a.type === "reapproveMemory") {
+      if (
+        !t.memory ||
+        !["paused", "review"].includes(t.phase) ||
+        this.runs.has(t.id) ||
+        this.checking.has(t.id) ||
+        JSON.stringify(a.previous) !== JSON.stringify(t.memory)
+      )
+        throw Error("Review the current run first.");
+      this.memories?.resolve(t, this.memories.task(t), a.memory);
+      const next = { ...t, memory: a.memory, updated: Date.now() };
+      this.store.save(next);
+      Object.assign(t, next);
+      this.notify();
+      return { tasks: this.list() };
+    }
     if (a.type === "queue") {
       this.queue.act(t, a);
       if (t.combined && a.operation === "remove") await this.refresh(t);
@@ -1305,7 +1346,14 @@ export class Tasks {
       verify(t, a);
       const reviewer = assigned(a.reviewer);
       this.agent(t, reviewer);
-      return { tasks: this.list(), reviewPreview: reviewPreview(t, reviewer) };
+      return {
+        tasks: this.list(),
+        reviewPreview: reviewPreview(
+          t,
+          reviewer,
+          this.memories?.resolve(t, this.memories.task(t), a.memory),
+        ),
+      };
     } else if ("serial" in a) {
       await this.reviewAction(t, a);
     } else if (a.type === "linkIssue" || a.type === "unlinkIssue") {
@@ -1361,10 +1409,12 @@ export class Tasks {
             t.version !== a.version
           )
             throw Error("The task changed. Review the plan again.");
+          this.memories?.resolve(t, this.memories.task(t), a.memory);
           await this.queue.approve(
             t,
             options(t, a.options),
             a.queueIfBusy ?? true,
+            a.memory?.refs.length ? a.memory : undefined,
           );
         } finally {
           this.checking.delete(t.id);
@@ -1405,7 +1455,10 @@ export class Tasks {
           this.persist(t);
         }
         if (a.type === "discuss" && a.instruction?.trim())
-          this.begin(t, false, { instruction: a.instruction.trim() });
+          this.begin(t, false, {
+            memory: a.memory,
+            instruction: a.instruction.trim(),
+          });
       }
     }
     return { tasks: this.list() };
@@ -1431,11 +1484,15 @@ export class Tasks {
     implement: boolean,
     {
       instruction,
+      feedback,
+      memory = implement && feedback === undefined ? t.memory : undefined,
       policy = { repairs: 0 },
       mode = "start",
       prepare,
     }: {
       instruction?: string;
+      memory?: Selection;
+      feedback?: string;
       policy?: RunOptions;
       mode?: "start" | "resume" | "fix" | "rerun";
       prepare?: (next: Task) => void;
@@ -1447,9 +1504,17 @@ export class Tasks {
         "All coding slots are busy. Retry when a run finishes or pauses.",
       );
     const p = this.agent(t);
+    const turn = this.memories?.turn(
+      t,
+      this.memories.task(t),
+      memory,
+      implement ? (feedback ?? "") : (instruction ?? ""),
+      { kind: feedback ? "review" : "task", id: t.id },
+    );
     const ctrl = this.register(t, (next) => {
       prepare?.(next);
       if (implement) {
+        next.memory = memory?.refs.length ? memory : undefined;
         next.approved = next.version;
         if (mode !== "resume") beginRun(next, policy, mode, instruction);
         next.phase =
@@ -1465,13 +1530,14 @@ export class Tasks {
       }
       next.updated = Date.now();
     });
-    void this.run(t, p, ctrl.signal, implement);
+    void this.run(t, p, ctrl.signal, implement, turn);
   }
   private async run(
     t: Task,
     p: AgentProvider,
     signal: AbortSignal,
     implement: boolean,
+    turn: Turn,
   ) {
     const log = (line: string) => {
       t.events.push(line);
@@ -1480,6 +1546,7 @@ export class Tasks {
     try {
       if (implement) {
         await executeRun(t, p, this.runner, this.tools, signal, {
+          turn,
           save: () => this.persist(t),
           notify: this.notify,
           log,
@@ -1501,7 +1568,7 @@ export class Tasks {
             t.setupIssue = describe(e);
           }
         }
-        await work(t, p, signal, log, false);
+        await work(t, p, signal, log, false, undefined, turn);
         signal.throwIfAborted();
         t.version++;
       }

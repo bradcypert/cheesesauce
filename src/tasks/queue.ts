@@ -7,12 +7,13 @@ import type { Task, TaskAction, QueueEntry, RunOptions } from "./types";
 
 const digest = (value: unknown) =>
   createHash("sha256").update(JSON.stringify(value)).digest("hex");
-function approval(t: Task, policy: RunOptions) {
+function approval(t: Task, policy: RunOptions, memory = t.queue?.memory) {
   return digest([
     t.id,
     t.provider,
     t.account,
     t.model,
+    ...(memory ? [memory] : []),
     ...(t.executor ? [t.executor] : []),
     t.version,
     t.plan,
@@ -98,7 +99,11 @@ export class CodingQueue {
     private list: () => Task[],
     private notify: () => void,
     private verify: (t: Task) => Promise<void>,
-    private start: (t: Task, policy: RunOptions) => void,
+    private start: (
+      t: Task,
+      policy: RunOptions,
+      memory?: Task["memory"],
+    ) => void,
   ) {
     this.maximum = store.limit?.() === 1 ? 1 : 2;
   }
@@ -162,25 +167,30 @@ export class CodingQueue {
   open() {
     this.suspended = false;
   }
-  async approve(t: Task, policy: RunOptions, queueIfBusy: boolean) {
+  async approve(
+    t: Task,
+    policy: RunOptions,
+    queueIfBusy: boolean,
+    memory?: Task["memory"],
+  ) {
     if (this.suspended) throw Error("Reopen the desktop to start work.");
     const initial = conflict(t, this.list());
     if (!initial && !this.full && !this.waiting().length) {
-      this.start(t, policy);
+      this.start(t, policy, memory);
       return;
     }
     if (!initial && !queueIfBusy)
       throw Error(
         "All coding slots are busy. Review the plan again to queue it.",
       );
-    const stamp = approval(t, policy);
+    const stamp = approval(t, policy, memory);
     const identity = t.checkoutIdentity ?? (await repositoryIdentity(t.root));
     const branchTip = await tip(t);
     if (
       this.suspended ||
       t.phase !== "draft" ||
       !this.list().includes(t) ||
-      stamp !== approval(t, policy)
+      stamp !== approval(t, policy, memory)
     )
       throw Error("The task changed. Review the plan again.");
     const entry: QueueEntry = {
@@ -191,6 +201,7 @@ export class CodingQueue {
       identity,
       tip: branchTip,
       approval: stamp,
+      memory,
     };
     if (initial) Object.assign(entry, initial, { hold: "conflict" });
     this.save(t, entry);
@@ -291,7 +302,7 @@ export class CodingQueue {
           });
           continue;
         }
-        this.start(t, q.options);
+        this.start(t, q.options, q.memory);
       } catch (e) {
         if (q !== t.queue || this.suspended) continue;
         const held: QueueEntry = {

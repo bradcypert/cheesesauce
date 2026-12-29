@@ -1,3 +1,12 @@
+import {
+  MemoryPicker,
+  MemoryCitation,
+  useGuidance,
+  useLibrary,
+  BoundMemory,
+  MemoryNotice,
+} from "../memory/view";
+import { forTask } from "../memory/model";
 import { AgentTimeline } from "../design/Agent";
 import { Button, Modal, Note, Status } from "../design/Controls";
 import { TaskHeader, type TaskNavigation } from "../workspace/TaskHeader";
@@ -143,7 +152,19 @@ export function Review({
     }
   }, [report]);
   const reviewer = useAgentChoice(assigned(t));
-  const selection = JSON.stringify(reviewer.selected);
+  const library = useLibrary();
+  const changedPaths = useMemo(
+    () => parsePatch(t.revision!.patch).flatMap((f) => [f.path, f.oldPath]),
+    [t.revision!.patch],
+  );
+  const memory = useGuidance(
+    library.owner,
+    forTask(library.projects, t),
+    t.issue.title,
+    changedPaths,
+    JSON.stringify([t.id, number, r.serial, modal]),
+  );
+  const selection = JSON.stringify([reviewer.selected, memory.selection]);
   const [preview, setPreview] = useState<{
     selection: string;
     input: string;
@@ -164,10 +185,11 @@ export function Review({
     setPreviewError("");
     if (modal !== "analyze" || !reviewer.ready) return;
     let current = true;
-    const chosen: Assignment = JSON.parse(selection);
+    const [chosen]: [Assignment] = JSON.parse(selection);
     void window.desktop.tasks
       .act({
         type: "previewReview",
+        memory: memory.selection,
         id: t.id,
         tree,
         serial: r.serial,
@@ -317,6 +339,7 @@ export function Review({
           <strong>{label(th.anchor)}</strong>
           {th.reviewer && <small>{agentLabel(th.reviewer)}</small>}
           <p>{th.text}</p>
+          <MemoryCitation choice={memory} citation={th.citation} />
           {th.replies
             .filter((x) => x.revision <= current)
             .map((x, i) => (
@@ -330,6 +353,7 @@ export function Review({
       <ThreadCard
         key={th.id}
         th={th}
+        citation={<MemoryCitation choice={memory} citation={th.citation} />}
         send={send}
         busy={locked}
         selected={selected.includes(th.id)}
@@ -384,6 +408,7 @@ export function Review({
           Open folder
         </button>
       </TaskHeader>
+      <MemoryNotice choice={memory} source={t.id} />
       <div className={"r-title" + (focusMode[0] ? " reading-title" : "")}>
         <h2 title={t.fix?.title ?? t.issue.title}>
           {t.fix?.title ?? t.issue.title}
@@ -853,6 +878,18 @@ export function Review({
                       <p>Agent · {reply.text}</p>
                     </div>
                   ))}
+                  <BoundMemory
+                    choice={memory}
+                    bound={t.memory}
+                    approve={(s) =>
+                      void act({
+                        type: "reapproveMemory",
+                        id: t.id,
+                        previous: t.memory!,
+                        memory: s,
+                      }).catch((e) => warn(String(e)))
+                    }
+                  />
                   <h3>Plan</h3>
                   <Rich text={t.plan.body} />
                   <h3>Folder</h3>
@@ -879,6 +916,15 @@ export function Review({
                     {agentLabel(assigned(t))}
                   </p>
                   <AgentPicker value={reviewer} disabled={busy} review />
+                  <MemoryPicker
+                    choice={memory}
+                    agent={
+                      reviewer.selected &&
+                      agentLabel(reviewer.selected) +
+                        " · " +
+                        reviewer.selected.account
+                    }
+                  />
                   <p>
                     Read-only review of the full eligible diff, plan and check
                     status. No logs, private comments or other reviews are
@@ -894,6 +940,12 @@ export function Review({
                     revision {number}. Only the selected threads go to the
                     agent, along with the plan and relevant source files.
                   </p>
+                  <MemoryPicker
+                    choice={memory}
+                    agent={
+                      agentLabel(assigned(t)) + " · " + assigned(t).account
+                    }
+                  />
                   {chosen.map((th) => (
                     <div className="r-preview" key={th.id}>
                       <code>{label(th.anchor)}</code>
@@ -939,15 +991,25 @@ export function Review({
                 <button onClick={() => show(undefined)}>Cancel</button>
                 <div className="spacer" />
                 <Button
-                  disabled={locked || (modal === "analyze" && !ready)}
+                  disabled={
+                    locked ||
+                    ((modal === "analyze" || modal === "send") &&
+                      memory.blocked) ||
+                    (modal === "analyze" && !ready)
+                  }
 
                   onClick={() =>
                     send(
                       modal === "send"
-                        ? { type: "revise", threads: chosen.map((x) => x.id) }
+                        ? {
+                            type: "revise",
+                            memory: memory.selection,
+                            threads: chosen.map((x) => x.id),
+                          }
                         : modal === "analyze"
                           ? {
                               type: "analyze",
+                              memory: memory.selection,
                               reviewer: reviewer.selected,
                               preview: preview?.stamp,
                             }

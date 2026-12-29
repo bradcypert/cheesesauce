@@ -1,3 +1,4 @@
+import { LibraryButton } from "../memory/view";
 import { useRowMenu } from "../design/Desktop";
 import { Mascot } from "../art";
 import { Button, Modal, Note } from "../design/Controls";
@@ -477,6 +478,9 @@ export function Home({
               <kbd>/</kbd>
             )}
           </label>
+          {page?.section === "Overview" && page.projectId && (
+            <LibraryButton id={page.projectId} />
+          )}
           {!page && (
             <select
               aria-label="Filter by project"

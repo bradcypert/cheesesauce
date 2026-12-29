@@ -1,0 +1,156 @@
+.mem-body {
+  padding: var(--space-6);
+  color: var(--text);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.mem-body p,
+.mem-body small {
+  color: var(--muted);
+}
+.mem-body small {
+  font-size: var(--caption);
+}
+.mem-body code {
+  color: var(--agent);
+  font: var(--caption) var(--mono);
+}
+.mem-body input:not([type="checkbox"]),
+.mem-body textarea,
+.mem-body select {
+  display: block;
+  width: 100%;
+  margin: 6px 0 12px;
+  padding: 10px;
+  background: var(--rail);
+  border: 1px solid var(--outline);
+  border-radius: var(--radius-control);
+  color: var(--ink);
+}
+.mem-edit label {
+  display: block;
+}
+.mem-bar,
+.mem-notice,
+.mem-switch,
+.mem-option,
+button.mem-button {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.mem-bar,
+.mem-notice {
+  flex-wrap: wrap;
+  margin: 12px 0;
+}
+.mem-bottom {
+  margin: 0;
+  padding: var(--space-4);
+  border-top: 1px solid var(--line);
+}
+.mem-notice,
+button.mem-button {
+  font-size: var(--caption);
+  color: var(--agent);
+  width: fit-content;
+  min-height: 28px;
+  padding: 4px 8px;
+  background: var(--agent-wash);
+  border-radius: var(--radius-control);
+}
+.mem-notice {
+  color: var(--success);
+}
+.mem-notice svg,
+button.mem-button svg {
+  width: 15px;
+  height: 15px;
+}
+.mem-notice button {
+  color: var(--ink);
+  text-decoration: underline;
+}
+button.mem-button:hover,
+.mem-option:hover {
+  background: var(--hover);
+}
+.mem-option,
+.mem-entry {
+  border-top: 1px solid var(--line);
+  padding: 14px 0;
+}
+.mem-option {
+  align-items: baseline;
+  cursor: pointer;
+}
+.mem-option input,
+.mem-switch input {
+  accent-color: var(--agent);
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+.mem-entry strong,
+.mem-option > div > small {
+  color: var(--success);
+}
+.mem-description,
+.mem-before {
+  margin: 6px 0;
+}
+.mem-before {
+  border-left: 2px solid var(--accent);
+  padding-left: 10px;
+  color: var(--muted);
+}
+.mem-alert {
+  position: fixed;
+  bottom: 24px;
+  right: 24px;
+  background: var(--slab);
+  padding: 16px;
+  z-index: 1000;
+  color: var(--danger);
+}
+.mem-bound,
+.mem-citation {
+  padding: 8px 12px;
+  color: var(--text);
+  font-size: var(--control);
+  overflow-wrap: anywhere;
+  max-height: 35vh;
+  overflow: auto;
+}
+.mem-bound summary,
+.mem-citation summary {
+  color: var(--agent);
+  cursor: pointer;
+}
+.mem-source {
+  display: block;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: var(--caption);
+  color: var(--info);
+  margin-top: 4px;
+}
+.mem-source:hover {
+  text-decoration: underline;
+}
+.mem-associate {
+  max-width: 100%;
+  color: var(--muted);
+  font-size: var(--caption);
+  background: var(--field);
+  padding: 6px;
+  border-radius: var(--radius-control);
+}
+.mem-body p {
+  margin: 6px 0 14px;
+}
+.mem-entry[data-focus="true"] {
+  border-top-color: var(--agent);
+}

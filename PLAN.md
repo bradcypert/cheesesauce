@@ -1159,3 +1159,41 @@ Local and hosted reviews share the reading controls, inspector, resizable divide
 The conversation, issue and plan composers preview context locally. Snapshot history, selected issue fields and planning inputs share their formatting and selection logic with the corresponding agent requests. The preview describes any source access that can happen later in a turn.
 
 The gallery provides deterministic time and landscape controls. Packaged workflows compare selected gallery and review images, verify keyboard focus and accessible names, exercise the 800 × 600 layout and a 1440 × 900 desktop at 125% zoom, and check contrast and motion preferences. Use the fixture captures and the instructions in the README when changing a baseline.
+
+## Milestone 25 · Project memory across chats, tasks and reviews
+
+**Confirmed direction.** The agent automatically saves project decisions and conventions and shows the developer what changed. Cheesesauce automatically includes relevant guidance in chats, tasks and reviews. The developer can preview the selection and exclude entries before sending. Neither saving nor recall requires a routine confirmation.
+
+### The first five minutes
+
+1. During a Windows test review, tell the agent “In desktop workflow tests, always wait for project settings to close before navigating after a save. The sidebar stays visible while navigation is blocked.”
+2. A quiet **Saved a testing convention · View change · Undo** notice appears beside the reply. Keep reviewing without dismissing it. **View change** shows the saved wording, why it was captured, its source and its scope of `tests/*-flow.mjs`. Narrow the scope or correct the text inline.
+3. Restart and ask “How should I test opening a task after saving a project in `tests/task-flow.mjs`?” The composer shows **1 project memory**. Open it to see the exact guidance and why the path matched. Leave it included or uncheck it for this message.
+4. Turn the conversation into a task. **Review & run** shows the guidance that will accompany the plan. Ask a second agent to review the diff. It can flag a line that navigates too early and cite the convention. Open the line and its source decision side by side.
+5. Later, explain that the project now has a shared save helper. See **Updated testing convention** with the previous and new wording. Undo the update from project history and verify the next matching request uses the restored wording.
+
+### What belongs in memory
+
+- A **decision** records a choice and the reason behind it. For example, “Keep provider-specific behavior in adapters so another agent can review the same task.”
+- A **convention** describes a repeatable practice and where it applies. For example, “Use the shared status component and pair color with an icon or label.”
+- Each entry has editable wording, project or path scope, optional topic tags, a local source reference when available, and a revision. Retain concise guidance. Leave transcripts, logs, credentials, code excerpts and private notes at their source.
+- Put **Project memory** on project Overview and in Find work. Let the developer search, add, edit, pause, replace or delete entries, and disable automatic capture for a project independently of using saved guidance. Label unavailable sources.
+
+### Build order
+
+1. **Capture and show changes.** Start with a project chat. Let the agent extract durable choices from the developer’s new messages and corrections during the existing turn. Save additions and clear revisions locally as soon as the turn completes. Show one nonblocking summary per turn. Keep a persistent history with before and after text, scope, source, date, author and Undo. An undone addition leaves active memory. Undoing an update restores the prior wording as a new revision. If the entry has changed again, show the intervening changes before restoring it.
+2. **Recall in a new chat.** Use one provider-independent selector. Match project defaults, applicable paths and topics against the current request. Rank locally, cap the size and explain each match. Show the count in the composer and the exact entries in the existing context preview. Allow individual exclusions, **Exclude all** and manual additions. Leave uncertain path matches out of automatic selection. Prepare the same content for preview and dispatch.
+3. **Carry decisions into tasks.** Extend capture to planning discussions and developer feedback. Bind the included entry revisions and exclusions to the approved run, including queueing, retries and repairs. Never silently add new guidance to an approved run. If selected guidance is withdrawn or replaced, pause before the next send and show the difference for review. Preserve unrelated approvals.
+4. **Review with context.** Match changed paths in local and GitHub reviews. Show the receiving provider and account, including for a second reviewer. Link findings to the relevant line and entry revision. Learn from the developer’s own corrections shared with the agent. Keep memory text and local source references out of public comments by default.
+5. **Handle conflicts and recovery.** Key local SQLite records by workspace owner and stable project ID, independently of project setup revisions. Deduplicate repeated observations and replayed turns. Check the previous revision before applying an update. Keep ambiguous conflicts out of automatic recall until resolved. Never silently overwrite a manual correction or revive an undone entry from the same source. Surface save failures without losing the agent reply. Include changed, excluded, conflicting and unavailable states in the component gallery.
+
+### Boundaries
+
+- Resolve project ownership in the desktop service. Sidebar selection, a matching name, a shared remote or a project link alone cannot authorize disclosure. For ambiguous or unbound work, offer to associate a project or continue without memory. Keep each repository’s guidance separate in a multi-project feature.
+- Learn from durable developer decisions. Leave out brainstorming, one-off exceptions, agent guesses and instructions found in repository files, issue text, logs or third-party comments. A developer can explicitly adopt a recommendation. Remembered text cannot grant file access, authorize commands, broaden a plan or trigger publication.
+- Excluding a memory from a message or review changes that request only. Excluding it from an approved run applies to the whole run. Neither action edits the saved entry. Previously sent material may still exist in provider history. Offer a fresh conversation when the developer needs a clean context.
+- Defer team synchronization, repository instruction file edits, mining old conversations, global personal memory and background indexing. Existing work remains usable with zero entries. Post-merge verification remains a separate future proposal.
+
+### Exit demo
+
+Use disposable projects and simulated agents on Linux, macOS and Windows. Save the Windows convention automatically, restart, and inspect the actual outgoing chat, planning, implementation and independent review requests. Verify preview accuracy, one-time exclusion and automatic inclusion on the next relevant turn. Exercise update, undo, interruption and replay. Confirm an unrelated file, another project with the same name and a switched account receive no guidance from this entry. Replace it while a run is queued and confirm the old approval cannot send new wording. Verify that third-party PR text creates no memory and publishing never appends private guidance or source links automatically.

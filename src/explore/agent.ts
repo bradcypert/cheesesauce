@@ -1,3 +1,5 @@
+import { advisory } from "../memory/model";
+import { suggest } from "../memory/capture";
 import { snapshotHistory } from "./history";
 import { randomUUID } from "node:crypto";
 import type { AgentProvider } from "../provider";
@@ -98,6 +100,7 @@ export async function investigate(
   messages: Message[],
   files: Attachment[],
   progress: (text: string) => void,
+  memory?: import("../memory/service").Turn,
 ) {
   const excerpts: Excerpt[] = [];
   const warnings = new Set<string>();
@@ -118,15 +121,19 @@ export async function investigate(
   for (let round = 0; round < 10; round++) {
     c.signal.throwIfAborted();
     progress(round ? "Checking evidence…" : "Exploring " + context.name + "…");
+    memory?.verify();
     const result = await request(
       c,
-      protocol,
+      protocol +
+        (memory?.items.length ? " " + advisory : "") +
+        (memory?.capture ? " " + suggest : ""),
       {
         commit: context.base.sha,
         localEdits: context.edits,
         paths,
         morePaths: paths.length < repo.paths.length,
         history,
+        ...(memory?.items.length ? { projectMemory: memory.items } : {}),
         searches,
         excerpts,
         remainingRequests: 9 - round,
@@ -152,6 +159,7 @@ export async function investigate(
         references,
         warnings: [...warnings],
       };
+      memory?.finish(result.remember);
       return {
         role: "assistant" as const,
         text: result.answer.slice(0, 32000),

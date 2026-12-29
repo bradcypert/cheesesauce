@@ -312,6 +312,13 @@ function Agent() {
 function States() {
   return (
     <>
+      <h3>Project memory</h3>
+      <Note tone="success">Updated testing convention · Revision 2</Note>
+      <Note tone="info">Excluded from this request · tests/*-flow.mjs</Note>
+      <Note tone="attention">Similar guidance held for review.</Note>
+      <Note>
+        Source unavailable. The saved revision is still on this device.
+      </Note>
       <h3>Loading</h3>
       <Skeleton label="Checking for review requests…" />
       <h3>Empty inbox</h3>

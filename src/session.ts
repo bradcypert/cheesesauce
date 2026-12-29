@@ -1,3 +1,5 @@
+import { advisory } from "./memory/model";
+import type { ProjectMemory, Turn } from "./memory/service";
 import { runId, interrupt } from "./phone/runs";
 import type { RemoteTask } from "./phone/types";
 import { randomUUID } from "node:crypto";
@@ -31,6 +33,7 @@ export class Sessions {
     private db: Journal,
     private notify: () => void,
     private taskProviders: AgentProvider[] = [],
+    private memories?: ProjectMemory,
   ) {
     this.records = db.list();
     for (const record of this.records)
@@ -121,8 +124,9 @@ export class Sessions {
   bind(owner: Owner, repository: RepositoryContext) {
     const { record } = this.access(owner);
     if (
-      record?.repository &&
-      record.repository.identity !== repository.identity
+      (record?.memoryProject &&
+        this.memories?.chat(owner, repository)?.id !== record.memoryProject) ||
+      (record?.repository && record.repository.identity !== repository.identity)
     )
       throw Error("Use a new session for another repository.");
     // Attaching a repository to ordinary chat keeps that discussion available.
@@ -142,6 +146,7 @@ export class Sessions {
         model: owner.model,
         title: repository.info.name,
       }),
+      memoryProject: undefined,
       messages: boundMessages ?? [],
       updated: Date.now(),
       context: repository.info,
@@ -341,6 +346,20 @@ export class Sessions {
           updated: 0,
           model: a.model,
         };
+    const associate =
+      !s.repository && !s.memoryProject && (!previous || a.associate === true);
+    const project = this.memories?.chat(
+      s,
+      s.repository,
+      associate ? a.memory?.project : s.memoryProject,
+    );
+    const memory = this.memories?.turn(s, project, a.memory, a.text, {
+      kind: "chat",
+      id: s.id,
+      message: s.messages.length + 1,
+      turn: s.id + ":" + s.messages.length,
+    });
+    if (associate && memory) s.memoryProject = project?.id;
     if (!s.messages.length)
       s.title = a.text.trim().replace(/\s+/g, " ").slice(0, 72);
     s.model = a.model;
@@ -356,13 +375,14 @@ export class Sessions {
     this.records = [s, ...this.records.filter((r) => r.id !== s.id)];
     const control = new AbortController();
     this.running = { id: s.id, control };
-    void this.execute(p, s, a, control.signal);
+    void this.execute(p, s, a, control.signal, memory);
   }
   private async execute(
     p: AgentProvider,
     s: RecordData,
     a: Extract<Action, { type: "send" }>,
     signal: AbortSignal,
+    memory: Turn,
   ) {
     const reply = { role: "assistant" as const, text: "" };
     try {
@@ -378,12 +398,22 @@ export class Sessions {
             s.progress = progress;
             this.notify();
           },
+          memory,
         );
         s.messages.push({ ...message, version: s.context?.version });
         return;
       }
+      memory?.verify();
+      const context = memory?.items.length
+        ? "\n" + advisory + "\n" + JSON.stringify(memory.items)
+        : "";
+      const instruction = memory?.capture
+        ? "\nIf my message sets a durable project convention or decision, optionally append <remember>one exact sentence from my message</remember> at the end."
+        : "";
+      let hint: string | undefined;
+      let started = false;
       await p.run({
-        text: a.text,
+        text: a.text + context + instruction,
         files: a.files,
         signal,
         model: s.model,
@@ -393,13 +423,25 @@ export class Sessions {
           this.db.save(s);
         },
         onText: (text) => {
-          if (!reply.text) s.messages.push(reply);
-          reply.text = text;
+          if (!started) {
+            s.messages.push(reply);
+            started = true;
+          }
+          hint = memory?.capture
+            ? text.match(/<remember>(.*?)<\/remember>\s*$/s)?.[1]
+            : undefined;
+          reply.text = memory?.capture
+            ? text
+                .replace(/<remember>[^<]*(?:<\/remember>)?\s*$/s, "")
+                .trimEnd()
+            : text;
           this.notify();
         },
       });
       if (!reply.text)
         throw Error("The agent returned no text. Try a different prompt.");
+      if (!signal.aborted && p.info().active === s.account)
+        memory?.finish(hint);
     } catch (e) {
       s.messages.push({
         role: "notice",

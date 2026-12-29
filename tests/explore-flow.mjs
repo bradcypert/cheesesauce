@@ -216,10 +216,71 @@ export async function testExplore(app, win, requests) {
   await jump.getByRole("button", { name: "Actions", exact: true }).click();
   await jump.getByRole("textbox").fill("new conversation");
   await jump.getByRole("textbox").press("Enter");
+  const convention =
+    "In desktop workflow tests, always wait for project settings to close before navigating after a save.";
+  await button("Project memory").waitFor();
+  await messageBox.fill(convention);
+  await win.getByLabel("Send message").click();
+  await button("View change").click({ timeout: 18000 });
+  const library = win.getByRole("dialog", { name: "Project memory" });
+  await library.getByText(convention, { exact: true }).waitFor();
+  await library.getByText("tests/*-flow.mjs").waitFor();
+  await library.getByRole("button", { name: "Edit", exact: true }).click();
+  await library
+    .getByRole("textbox", { name: "Guidance", exact: true })
+    .fill("Use the shared helper after saving settings.");
+  await library.getByRole("button", { name: "Save memory" }).click();
+  await library
+    .getByText("Use the shared helper after saving settings.", { exact: true })
+    .waitFor();
+  await win.screenshot({ path: "release/memory-history.png", scale: "css" });
+  await library.getByRole("button", { name: "Undo", exact: true }).click();
+  await library.getByText("Undid revision 2").waitFor();
+  await library.getByRole("button", { name: "Guidance", exact: true }).click();
+  await library.getByText(convention, { exact: true }).waitFor();
+  await win.keyboard.press("Escape");
+  await button("New session").click();
+  await messageBox.fill("How should I test tests/task-flow.mjs?");
+  await button("1 project memory").click();
+  await library.getByText(convention, { exact: true }).waitFor();
+  await win.screenshot({ path: "release/memory-picker.png", scale: "css" });
+  await button("Exclude all").click();
+  await button("Done").click();
+  await win.getByLabel("Send message").click();
+  await win
+    .getByText("The answer is", { exact: false })
+    .last()
+    .waitFor({ timeout: 18000 });
+  assert.doesNotMatch(
+    JSON.stringify(requests.at(-1).input),
+    /always wait for project settings/,
+  );
+  await messageBox.fill("What else in tests/task-flow.mjs?");
+  await button("1 project memory").waitFor();
+  await win.getByLabel("Send message").click();
+  await win
+    .getByText("The answer is", { exact: false })
+    .nth(1)
+    .waitFor({ timeout: 18000 });
+  assert.match(
+    JSON.stringify(requests.at(-1).input),
+    /always wait for project settings/,
+  );
+  await button("New session").click();
+  await messageBox.fill("What else in tests/task-flow.mjs?");
+  await button("1 project memory").waitFor();
   await messageBox.fill("Counter question");
   await selectProject("Report CLI");
   await button("New session").click();
   assert.equal(await messageBox.inputValue(), "");
+  await messageBox.fill("How to test tests/task-flow.mjs?");
+  await button("Project memory").click();
+  await library.getByText("No active guidance.").waitFor();
+  await win.keyboard.press("Escape");
+  await messageBox.fill("");
+  console.log(
+    "Automatic project capture, history, edit, undo, one-message exclusion, recall and project isolation passed.",
+  );
   await selectProject("Counter");
   assert.equal(await messageBox.inputValue(), "Counter question");
   await button("Conversations").click();

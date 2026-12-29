@@ -1,3 +1,11 @@
+import {
+  MemoryPicker,
+  MemoryNotice,
+  MemoryCitation,
+  useGuidance,
+  useLibrary,
+} from "../memory/view";
+import { forPull } from "../memory/model";
 import { AgentText } from "../design/Agent";
 import { Button, Modal, Note } from "../design/Controls";
 import { useState } from "react";
@@ -31,6 +39,11 @@ function EvidencePreview({ data }: { data: Evidence }) {
   return (
     <>
       <p>{data.question}</p>
+      {data.projectMemory?.map((x) => (
+        <p key={x.reference}>
+          {x.kind} · {x.path} — {x.text}
+        </p>
+      ))}
       <small>
         {data.evidence.length} source{" "}
         {data.evidence.length === 1 ? "line" : "lines"} ·{" "}
@@ -116,6 +129,19 @@ export function useReviewActions({
   const [results, save] = useState<Investigation[]>(() =>
     book.get("investigations", []),
   );
+  const library = useLibrary();
+  const memory = useGuidance(
+    owner,
+    forPull(library.projects, pull.key),
+    question,
+    [
+      ...(target
+        ? [target.path]
+        : pull.files.flatMap((f) => [f.path, f.oldPath])),
+      ...extras.map((e) => e.path),
+    ],
+    version + ":" + results.length,
+  );
   const [reports, record] = useState<CheckReport[]>(() =>
     book.get("reports", []),
   );
@@ -195,6 +221,7 @@ export function useReviewActions({
             rows.pop();
           book.put("investigations", rows);
           save(rows);
+          memory.reset();
           write("");
           book.removeItem("question:" + version);
           add([]);
@@ -292,7 +319,7 @@ export function useReviewActions({
             {plan.kind === "ask" ? (
               <>
                 <h3>
-                  Share with {agent?.name} · {plan.model}
+                  Share with {agent?.name} · {plan.model} · {owner.account}
                 </h3>
                 <p>
                   Only this question and the evidence below will be sent.
@@ -397,6 +424,17 @@ export function useReviewActions({
                 you select.
               </p>
             )}
+            {memory.project ? (
+              <MemoryPicker
+                choice={memory}
+                agent={agent?.name + " · " + owner.account}
+              />
+            ) : (
+              <small>
+                No project memory. To use it, link this GitHub repository to one
+                saved project with a matching origin.
+              </small>
+            )}
             <AgentText
               aria-label="Review question"
               rows={4}
@@ -463,11 +501,13 @@ export function useReviewActions({
               <Note>Connect your agent and choose a model first.</Note>
             ) : (
               <Button
+                disabled={memory.blocked}
                 onClick={() =>
                   act({
                     source,
                     type: "prepareQuestion",
                     input: {
+                      memory: memory.selection,
                       model: agent.model,
                       question:
                         question.trim() ||
@@ -549,6 +589,10 @@ export function useReviewActions({
                 ))}
               </details>
             ))}
+            <MemoryNotice
+              choice={memory}
+              source={pull.key.repository + "#" + pull.key.number}
+            />
             {results.map((result, i) => (
               <article key={i}>
                 <h3>{result.question}</h3>
@@ -586,6 +630,10 @@ export function useReviewActions({
                             l.line
                           : "No verified line"}
                       </small>
+                      <MemoryCitation
+                        choice={memory}
+                        citation={item.citation}
+                      />
                       {l && <pre>{l.text}</pre>}
                       {l && result.version === version && (
                         <button

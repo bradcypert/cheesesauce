@@ -1,4 +1,10 @@
 import {
+  MemoryProvider,
+  MemoryPicker,
+  MemoryNotice,
+  useGuidance,
+} from "./memory/view";
+import {
   DesktopSettings,
   useDisplay,
   type DesktopPanel,
@@ -185,7 +191,8 @@ function App() {
       session.provider === owner.provider &&
       session.account === owner.account
     )
-      sessionProjects[session.id] = book.get("chat-project:" + session.id, "");
+      sessionProjects[session.id] =
+        session.memoryProject ?? book.get("chat-project:" + session.id, "");
   const index = projectIndex(
     owner,
     projects,
@@ -206,6 +213,36 @@ function App() {
     (place.kind === "session" && place.project
       ? "project:" + place.project
       : "");
+  const [association, associate] = useState<{
+    session: string;
+    project: string;
+  }>();
+  const unbound =
+    selectedSession &&
+    !selectedSession.context &&
+    !selectedSession.memoryProject;
+  const associated =
+    unbound && association?.session === selectedSession.id
+      ? association.project
+      : undefined;
+  const chatProject = selectedSession
+    ? projects.find(
+        (p) =>
+          p.id ===
+          (selectedSession.context
+            ? catalog?.sessions[selectedSession.id]
+            : (selectedSession.memoryProject ?? associated)),
+      )
+    : place.kind === "session"
+      ? project
+      : undefined;
+  const chatMemory = useGuidance(
+    owner,
+    chatProject,
+    draft,
+    [...(selectedSession?.context?.edits ?? []), ...files.map((f) => f.name)],
+    composeKey + ":" + selectedSession?.messages.length,
+  );
   function clearNavigation() {
     navigation.current++;
     previousActivity.current = undefined;
@@ -700,11 +737,13 @@ function App() {
         attach([]);
       }
       if (action.type === "send") {
+        chatMemory.reset();
         book.removeItem("compose:" + composeKey);
         const next = r.state.running ?? r.state.sessions[0]?.id;
         if (next) {
           ws.worked("session:" + next);
-          if (project) book.put("chat-project:" + next, project.id);
+          if (chatProject) book.put("chat-project:" + next, chatProject.id);
+          associate(undefined);
         }
         saved.current.delete(composeKey);
         follow.current = true;
@@ -848,10 +887,19 @@ function App() {
       );
       return;
     }
-    if (!locked && !settings && !provider.welcome && model && draft.trim())
+    if (
+      !chatMemory.blocked &&
+      !locked &&
+      !settings &&
+      !provider.welcome &&
+      model &&
+      draft.trim()
+    )
       void act({
         type: "send",
         session: selectedSession?.id,
+        associate: !!associated,
+        memory: chatMemory.selection,
         provider: provider.id,
         model: model.id,
         text: draft.trim(),
@@ -1093,6 +1141,13 @@ function App() {
                         {m.text}
                       </Markdown>
                       {m.evidence && <Sources evidence={m.evidence} />}
+                      {chatProject && (
+                        <MemoryNotice
+                          choice={chatMemory}
+                          source={selectedSession.id}
+                          message={i}
+                        />
+                      )}
                     </>
                   ) : (
                     <>
@@ -1258,6 +1313,32 @@ function App() {
                   ))}
                 </div>
               )}
+              {!issueIntent && unbound && projects.length > 0 && (
+                <select
+                  className="mem-associate"
+                  aria-label="Associate chat with project on send"
+                  value={associated ?? ""}
+                  onChange={(e) =>
+                    associate({
+                      session: selectedSession.id,
+                      project: e.target.value,
+                    })
+                  }
+                >
+                  <option value="">No project memory</option>
+                  {projects.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      Link on send · {p.name} · {p.root}
+                    </option>
+                  ))}
+                </select>
+              )}
+              {!issueIntent && chatProject && (
+                <MemoryPicker
+                  choice={chatMemory}
+                  agent={provider.name + " · " + active?.label}
+                />
+              )}
               <AgentText
                 submit={send}
                 ref={box}
@@ -1298,6 +1379,7 @@ function App() {
                 </button>
                 {model && active && !issueIntent && (
                   <ChatContext
+                    memory={chatMemory.items}
                     session={selectedSession}
                     files={files}
                     message={draft}
@@ -1368,7 +1450,11 @@ function App() {
                     kind="agent"
                     className="send"
                     aria-label="Send message"
-                    disabled={!draft.trim() || locked}
+                    disabled={
+                      !draft.trim() ||
+                      locked ||
+                      (!issueIntent && chatMemory.blocked)
+                    }
                     onClick={send}
                   >
                     <ArrowUp />
@@ -1898,12 +1984,45 @@ function App() {
         }}
       >
         <ProjectContext.Provider value={owner}>
-          <CurrentProject.Provider value={project}>
-            {!panel && activityControl}
-            <ScreenContext.Provider value={screens}>
-              {shell}
-            </ScreenContext.Provider>
-          </CurrentProject.Provider>
+          <MemoryProvider
+            key={JSON.stringify(owner)}
+            owner={owner}
+            projects={projects}
+            link={(source) => {
+              if (source.pull) {
+                const key = source.pull;
+                return {
+                  label: key.repository + "#" + key.number,
+                  go: () => openPull(key),
+                };
+              }
+              if (source.kind === "chat") {
+                const session = state.sessions.find(
+                  (s) =>
+                    s.id === source.id &&
+                    s.account === owner.account &&
+                    s.provider === owner.provider,
+                );
+                if (session)
+                  return { label: session.title, go: () => go(session.id) };
+              }
+              if (source.kind === "review" || source.kind === "task") {
+                const task = tasks.list.find((t) => t.id === source.id);
+                if (task)
+                  return {
+                    label: task.issue.title,
+                    go: () => openTask(task.id),
+                  };
+              }
+            }}
+          >
+            <CurrentProject.Provider value={project}>
+              {!panel && activityControl}
+              <ScreenContext.Provider value={screens}>
+                {shell}
+              </ScreenContext.Provider>
+            </CurrentProject.Provider>
+          </MemoryProvider>
         </ProjectContext.Provider>
       </AgentContext.Provider>
     </>

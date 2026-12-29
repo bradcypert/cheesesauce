@@ -1,3 +1,4 @@
+import { MemoryChanged } from "../memory/service";
 import {
   projectCheck,
   verifyProject,
@@ -103,6 +104,7 @@ export function steer(run: Run, instruction?: string) {
   run.guidance.push(instruction.trim());
 }
 type Hooks = {
+  turn?: import("../memory/service").Turn;
   save: () => void;
   notify: () => void;
   log: (s: string) => void;
@@ -113,7 +115,7 @@ export async function executeRun(
   runner: CheckRunner,
   tools: Toolchain,
   signal: AbortSignal,
-  { save, notify, log }: Hooks,
+  { save, notify, log, turn }: Hooks,
 ) {
   const r = t.run!;
   function pause(reason: string) {
@@ -205,13 +207,22 @@ export async function executeRun(
             : "Implementing the approved plan",
       );
       try {
-        await work(t, p, signal, log, true, {
-          tree: r.tree!,
-          guidance,
-          autoRepair: repair,
-          failures: prior ? failures(prior) : undefined,
-        });
+        await work(
+          t,
+          p,
+          signal,
+          log,
+          true,
+          {
+            tree: r.tree!,
+            guidance,
+            autoRepair: repair,
+            failures: prior ? failures(prior) : undefined,
+          },
+          turn,
+        );
       } catch (e) {
+        if (e instanceof MemoryChanged) return pause(e.message);
         if (e instanceof SteeringChanged) {
           log("Discarded the pending edit to use your new guidance.");
           continue;

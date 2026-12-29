@@ -1,3 +1,11 @@
+import {
+  MemoryPicker,
+  MemoryNotice,
+  BoundMemory,
+  useGuidance,
+  useLibrary,
+} from "../memory/view";
+import { forTask } from "../memory/model";
 import { PlanContext } from "../design/ContextPreview";
 import { Resize } from "../design/Resize";
 import {
@@ -150,6 +158,15 @@ export function Setup({
     if (parent) void run(false);
   }, [parent]);
   const base = repo?.branches[index];
+  const library = useLibrary();
+  const matches = library.projects.filter((p) => p.root === repo?.root);
+  const memory = useGuidance(
+    library.owner,
+    matches.length === 1 ? matches[0] : undefined,
+    (source === "local" ? title : source.issue.title) + " " + text,
+    [],
+    repo?.ticket ?? "",
+  );
   const mismatch =
     source !== "local" &&
     source.scope.provider === "github" &&
@@ -174,6 +191,7 @@ export function Setup({
                 key: source.issue.key,
               }),
           ticket: repo.ticket,
+          memory: memory.selection,
           base,
           provider: agent.provider,
           model: agent.model,
@@ -316,6 +334,13 @@ export function Setup({
           />
         )}
         {agent && <AgentPicker value={choice} disabled={busy} />}
+        <MemoryPicker
+          choice={memory}
+          agent={
+            choice.selected &&
+            agentLabel(choice.selected) + " · " + choice.selected.account
+          }
+        />
         <p>
           Choose a trusted repository. The selected agent will receive{" "}
           {source === "local" ? "your task" : "the issue"}, tracked file names
@@ -333,6 +358,7 @@ export function Setup({
           <Button
             kind="agent"
             disabled={
+              memory.blocked ||
               !choice.ready ||
               !base ||
               busy ||
@@ -450,6 +476,30 @@ export function TaskView({
     (t.sourceSession && !t.version
       ? "Inspect the pinned commit and draft an implementation plan for this task."
       : "");
+  const library = useLibrary(),
+    project = forTask(library.projects, t);
+  const recipient = choosing && choice.selected ? choice.selected : assigned(t);
+  const memory = useGuidance(
+    library.owner,
+    project,
+    t.issue.title + " " + plan.body + " " + planningMessage,
+    plan.files,
+    t.id + ":" + t.messages.length,
+  );
+  const runMemory = useGuidance(
+    library.owner,
+    project,
+    t.issue.title + " " + plan.body,
+    plan.files,
+    t.id + ":" + t.version,
+  );
+  const approveMemory = (s?: import("../memory/model").Selection) =>
+    void act({
+      type: "reapproveMemory",
+      id: t.id,
+      previous: t.memory!,
+      memory: s,
+    }).catch((e) => warn(message(e)));
   const dirty = JSON.stringify(plan) !== JSON.stringify(t.plan);
   const success = t.checks.filter((c) => c.status === "passed").length;
   const failed = t.checks.some((c) => c.status === "failed");
@@ -481,6 +531,12 @@ export function TaskView({
         await act({
           type,
           confirmedBase,
+          memory:
+            type === "approve"
+              ? runMemory.selection
+              : type === "discuss"
+                ? memory.selection
+                : undefined,
           executor:
             choosing && type !== "approve" ? choice.selected : undefined,
           id: t.id,
@@ -724,6 +780,14 @@ export function TaskView({
               </div>
             )}
           </div>
+          <MemoryNotice choice={memory} source={t.id} />
+          {(approved || queued) && (
+            <BoundMemory
+              choice={runMemory}
+              bound={t.queue?.memory ?? t.memory}
+              approve={t.phase === "paused" || done ? approveMemory : undefined}
+            />
+          )}
           {t.queue && (
             <div className="t-queued">
               <strong>{t.queue.reason ?? "Waiting for a coding slot"}</strong>
@@ -738,9 +802,16 @@ export function TaskView({
             </div>
           )}
           {!approved && !queued && (
+            <MemoryPicker
+              choice={memory}
+              agent={agentLabel(recipient) + " · " + recipient.account}
+            />
+          )}
+          {!approved && !queued && (
             <AgentComposer
               context={
                 <PlanContext
+                  memory={memory.items}
                   task={t}
                   plan={plan}
                   message={planningMessage}
@@ -757,7 +828,7 @@ export function TaskView({
               sendLabel="Send feedback"
               value={text}
               change={write}
-              disabled={busy || running}
+              disabled={busy || running || memory.blocked}
               send={() => void run("discuss")}
             />
           )}
@@ -992,6 +1063,15 @@ export function TaskView({
             <p>
               Implement with <strong>{agentLabel(assigned(t))}</strong>
             </p>
+            <MemoryPicker
+              choice={runMemory}
+              agent={agentLabel(assigned(t)) + " · " + assigned(t).account}
+            />
+            {runMemory.items.map((x) => (
+              <p key={x.reference}>
+                {x.kind} · {x.path} — {x.text}
+              </p>
+            ))}
             <p>{t.root}</p>
             <code className="t-path">
               <GitCommitHorizontal />
@@ -1031,7 +1111,10 @@ export function TaskView({
               Back
             </button>
             <div className="spacer" />
-            <Button disabled={busy} onClick={() => run("approve")}>
+            <Button
+              disabled={busy || runMemory.blocked}
+              onClick={() => run("approve")}
+            >
               <ShieldCheck />
               {capacity ? "Approve & implement" : "Approve & queue"}
             </Button>

@@ -1,3 +1,4 @@
+import type { Selection } from "../memory/model";
 import type { Issue, Scope } from "../issues/types";
 
 export type Branch = { name: string; sha: string };
@@ -72,6 +73,7 @@ export type TaskLink = Pick<Issue, "id" | "display" | "title"> & {
   key?: string;
 };
 export type QueueEntry = {
+  memory?: Selection;
   id: string;
   order: number;
   since: number;
@@ -101,6 +103,7 @@ export function agentLabel(a: Assignment) {
   return name + " · " + a.model;
 }
 export type Task = {
+  memory?: Selection;
   // provider/account remain the workspace owner, even when another agent runs.
   executor?: Assignment;
   feature?: import("../features/model").Membership;
@@ -163,6 +166,12 @@ export function currentChecks(t: Task) {
   return t.changed || t.combined?.stale ? [] : t.checks;
 }
 export type TaskAction =
+  | {
+      type: "reapproveMemory";
+      id: string;
+      previous: Selection;
+      memory?: Selection;
+    }
   | import("../features/merges").MergeAction
   | import("../features/updates").UpdateAction
   | {
@@ -219,10 +228,12 @@ export type TaskAction =
       provider: string;
       model: string;
       instruction: string;
+      memory?: Selection;
       executor?: Assignment;
     })
   | {
       type: "discuss" | "save" | "approve";
+      memory?: Selection;
       executor?: Assignment;
       confirmedBase?: string;
       queueIfBusy?: boolean;

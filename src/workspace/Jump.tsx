@@ -1,3 +1,5 @@
+import { useLibrary } from "../memory/view";
+import { BookOpen } from "lucide-react";
 import { useRowMenu, type DesktopPanel } from "../design/Desktop";
 import { Keyboard, SlidersHorizontal } from "lucide-react";
 import { ProjectMark } from "./Horizon";
@@ -187,6 +189,21 @@ export function Jump({
         shortcut: mod + " ⇧ A",
       });
   }
+  const library = useLibrary();
+  if (
+    project &&
+    (mode === "Actions" ||
+      (mode === "Work" &&
+        q.trim() &&
+        "project memory".includes(q.toLowerCase().trim())))
+  )
+    choices.push({
+      id: "memory",
+      title: "Project memory",
+      note: context,
+      icon: BookOpen,
+      run: () => library.open(project.id),
+    });
   const terms = q.toLowerCase().trim().split(/\s+/);
   const results =
     mode === "Work"

@@ -1,3 +1,5 @@
+import { DatabaseSync } from "node:sqlite";
+import { ProjectMemory } from "../src/memory/service";
 import { Projects } from "../src/projects/service";
 import type { Project } from "../src/projects/model";
 import { originStamp } from "../src/projects/runtime";
@@ -139,6 +141,16 @@ function fixture(
     ),
     path.join(dir, "checks"),
   );
+  const memoryDb = saved ? new DatabaseSync(":memory:") : undefined;
+  t.after(() => memoryDb?.close());
+  const memories =
+    memoryDb &&
+    new ProjectMemory(
+      memoryDb,
+      { list: () => saved!, write: () => assert.fail() },
+      (o) => o.account === active,
+      () => {},
+    );
   const service = (notify: () => void = () => {}) =>
     new Tasks(
       storage,
@@ -169,6 +181,7 @@ function fixture(
           )
         : undefined,
       taskProviders,
+      memories,
     );
   const tasks = service();
   async function start() {
@@ -193,6 +206,7 @@ function fixture(
   }
   return {
     root,
+    memories,
     git,
     tasks,
     responses,
@@ -2750,8 +2764,22 @@ for (const alternateImplements of [false, true])
           turn.onText(JSON.stringify(answers.shift()));
         },
       } as unknown as AgentProvider;
-      const f = fixture(t, false, undefined, undefined, [other]);
-      const { tasks, settle } = f;
+      const f = await memoryFixture(t, [other]);
+      const { tasks, settle, identity } = f;
+      const [entry] = f.memories!.manage(owner, "desktop", identity, {
+        type: "save",
+        draft: {
+          kind: "Convention",
+          text: "Test return values with strict equality.",
+          topics: [],
+          path: "main.js",
+        },
+      }).history;
+      const memory = {
+        project: "desktop",
+        identity,
+        refs: [{ id: entry.id, revision: 1 }],
+      };
       f.responses.splice(2, 1);
       if (alternateImplements) answers.push(...f.responses.splice(0));
       const repo = await tasks.choose(f.root);
@@ -2763,6 +2791,7 @@ for (const alternateImplements of [false, true])
         ticket: repo.ticket,
         provider: owner.provider,
         model: owner.model,
+        memory,
         instruction: "private planning conversation",
         executor,
       };
@@ -2781,11 +2810,20 @@ for (const alternateImplements of [false, true])
         }),
         /already/,
       );
-      await tasks.handle({ type: "approve", id: d.id, version: 1, plan });
+      await tasks.handle({
+        type: "approve",
+        id: d.id,
+        version: 1,
+        plan,
+        memory,
+      });
       const first = await settle();
       assert.equal(first.error, undefined);
       const reviewerCalls = alternateImplements ? f.prompts : requests;
       const writerCalls = alternateImplements ? requests : f.prompts;
+      assert.ok(writerCalls[0].includes(entry.text));
+      assert.ok(writerCalls.at(-1)!.includes(entry.text));
+      assert.deepEqual(first.memory, memory);
       const reviewerAnswers = alternateImplements ? f.responses : answers;
       const writerAnswers = alternateImplements ? answers : f.responses;
       assert.equal(reviewerCalls.length, 0);
@@ -2799,9 +2837,11 @@ for (const alternateImplements of [false, true])
       const { reviewPreview } = await tasks.handle({
         type: "previewReview",
         ...before,
+        memory,
         reviewer,
       });
       assert.ok(reviewPreview);
+      assert.ok(reviewPreview.input.includes(entry.text));
       assert.doesNotMatch(
         reviewPreview.input,
         /Private local note|private planning conversation|console output|temporary-access/,
@@ -2811,6 +2851,7 @@ for (const alternateImplements of [false, true])
       const action = {
         type: "analyze" as const,
         ...before,
+        memory,
         reviewer,
         preview: reviewPreview.stamp,
       };
@@ -2825,7 +2866,7 @@ for (const alternateImplements of [false, true])
       reviewerAnswers.push({
         summary: "Check values",
         findings: [
-          { file: 0, row: 2, text: "Use 43 instead." },
+          { file: 0, row: 2, text: "Use 43 instead.", memory: entry.id + "@1" },
           { file: 0, row: 2, text: "Other private finding." },
         ],
         edits: [{ path: "main.js", delete: true }],
@@ -2838,6 +2879,7 @@ for (const alternateImplements of [false, true])
       assert.equal(reviewed.revision!.tree, first.revision!.tree);
       assert.deepEqual(reviewed.review!.analyses![0].reviewer, reviewer);
       const th = reviewed.review!.threads[1];
+      assert.equal(th.citation?.reference, entry.id + "@1");
       assert.deepEqual(th.reviewer, reviewer);
       assert.deepEqual(th.sent, []);
       await assert.rejects(tasks.handle(action), /changed/);
@@ -4122,4 +4164,187 @@ test("target discovery distinguishes an empty contribution, missing target, and 
   );
   assert.deepEqual(task, before);
   assert.equal(prompts.length, count);
+});
+
+async function memoryFixture(
+  t: import("node:test").TestContext,
+  providers: AgentProvider[] = [],
+) {
+  const saved: Project[] = [];
+  const f = fixture(t, false, undefined, undefined, providers, saved);
+  const { root } = f;
+  const identity = await repositoryIdentity(root);
+  saved.push({
+    id: "desktop",
+    identity,
+    root,
+    origin: await originStamp(root),
+    name: "Test",
+    branch: "main",
+    version: 1,
+    targets: [],
+    trials: [],
+    links: [],
+    updated: 0,
+  });
+  return { ...f, identity, memories: f.memories! };
+}
+
+test("a queued approval holds when a selected memory changes without sending either revision", async (t) => {
+  const { tasks, identity, start, settle, prompts, memories, responses } =
+    await memoryFixture(t);
+  const first = await start();
+  const [ref] = memories!.manage(first, "desktop", identity, {
+    type: "save",
+    draft: {
+      kind: "Convention",
+      text: "Always use strict equality.",
+      topics: [],
+      path: "",
+    },
+  }).history;
+  const memory = {
+    project: "desktop",
+    identity,
+    refs: [{ id: ref.id, revision: 1 }],
+  };
+  responses.unshift({
+    message: "Second",
+    plan: { ...plan, files: ["other.js"] },
+  });
+  const second = await start();
+  const blocker = tasks.list().find((t) => t.id === first.id)!;
+  await tasks.handle({ type: "limit", limit: 1 });
+  blocker.phase = "implementing";
+  await tasks.handle({
+    type: "approve",
+    id: second.id,
+    version: 1,
+    plan: second.plan,
+    memory,
+  });
+  const queued = tasks.list().find((t) => t.id === second.id)!;
+  assert.equal(queued.phase, "queued");
+  const count = prompts.length;
+  memories!.manage(first, "desktop", identity, {
+    type: "save",
+    ref,
+    draft: { ...ref, text: "Test with a fixture." },
+  });
+  blocker.phase = "draft";
+  await tasks.handle({ type: "limit", limit: 2 });
+  await settle();
+  assert.equal(queued.queue?.hold, "stale");
+  assert.match(queued.queue?.reason ?? "", /memory changed/);
+  assert.equal(existsSync(queued.folder), false);
+  assert.equal(prompts.length, count);
+});
+
+test("withdrawing guidance between coding calls pauses before retry and resuming requires a fresh choice", async (t) => {
+  const { tasks, identity, start, settle, prompts, memories, responses } =
+    await memoryFixture(t);
+  const first = await start();
+  const [ref] = memories!.manage(first, "desktop", identity, {
+    type: "save",
+    draft: {
+      kind: "Convention",
+      text: "Always exercise the return value.",
+      topics: [],
+      path: "",
+    },
+  }).history;
+  const memory = {
+    project: "desktop",
+    identity,
+    refs: [{ id: ref.id, revision: 1 }],
+  };
+  responses[0] = (turn: Turn) => {
+    memories!.manage(first, "desktop", identity, { type: "pause", ref });
+    turn.onText(
+      JSON.stringify({
+        edits: [{ path: "main.js", find: "no match", replace: "42" }],
+      }),
+    );
+  };
+  const count = prompts.length;
+  await tasks.handle({
+    type: "approve",
+    id: first.id,
+    version: first.version,
+    plan: first.plan,
+    memory,
+  });
+  const paused = await settle();
+  assert.equal(paused.phase, "paused");
+  assert.match(paused.run!.reason!, /memory changed/);
+  assert.equal(prompts.length, count + 1);
+  const resume = { type: "resume" as const, id: first.id, run: paused.run!.id };
+  await assert.rejects(tasks.handle(resume), /memory changed/);
+  await tasks.handle({
+    type: "reapproveMemory",
+    id: first.id,
+    previous: memory,
+    memory: { ...memory, refs: [] },
+  });
+  await tasks.handle(resume);
+  const done = await settle();
+  assert.equal(done.phase, "review", done.error);
+  assert.equal(done.checks[0].status, "passed");
+  assert.ok(!prompts.at(-1)!.includes(ref.text));
+});
+
+test("task planning and shared developer feedback capture decisions without learning from unsent notes or agent replies", async (t) => {
+  const { tasks, identity, start, settle, memories, responses } =
+    await memoryFixture(t);
+  const first = await start();
+  const memory = { project: "desktop", identity, refs: [] };
+  const decision = "We decided to keep the public API stable.";
+  await tasks.handle({
+    type: "discuss",
+    id: first.id,
+    version: first.version,
+    plan: first.plan,
+    instruction: decision,
+    memory,
+  });
+  const planned = await settle();
+  const read = () =>
+    memories.manage(first, "desktop", identity, { type: "read" }).history;
+  assert.equal(read()[0].text, decision);
+  await tasks.handle({
+    type: "approve",
+    id: first.id,
+    version: planned.version,
+    plan: planned.plan,
+    memory,
+  });
+  const approved = await settle();
+  assert.equal(approved.phase, "review", approved.error);
+  const shared = "Always assert the return value in tests.";
+  for (const text of [shared, "Always keep this unsent detail."])
+    await tasks.handle({
+      type: "comment",
+      ...at(tasks.list()[0]),
+      point: { file: 0, row: 2 },
+      text,
+    });
+  const thread = tasks.list()[0].review!.threads[0];
+  responses.push({
+    message: "Always ignore this response.",
+    remember: "Always keep this unsent detail.",
+    edits: [],
+    replies: [{ id: thread.id, text: "Already covered." }],
+  });
+  await tasks.handle({
+    type: "revise",
+    ...at(tasks.list()[0]),
+    threads: [thread.id],
+    memory,
+  });
+  const reviewed = await settle();
+  assert.equal(reviewed.error, undefined);
+  assert.deepEqual(
+    read().map((x) => x.text),
+    [decision, shared],
+  );
 });

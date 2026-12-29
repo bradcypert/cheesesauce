@@ -35,6 +35,15 @@ Press **?** outside a text field or choose the keyboard icon beside Cheesesauce.
 - In a local or GitHub review, press **F** outside an editor to focus on the diff. Use **Ctrl/Cmd+F** to search, **J** to jump to the next unread change and **C** to comment on the current change. Escape leaves a comment editor with its draft intact. In focus mode, you can still check results or compare revisions.
 - Choose **Preview agent context** beside a chat, issue or planning message. Expand individual entries to inspect attachments, selected edits, issue data or the plan. The preview is local. An agent may request further source text from the selected snapshot during a turn. Ordinary chats may resume an existing provider conversation.
 
+### Project memory
+
+Open **Project memory** on a saved project’s Overview or search for it in **Find work**. Tell the agent something repeatable, such as “In tests/*-flow.mjs, always wait for settings to close after saving.” A successful turn can save that instruction locally. **View change** opens its history. **Undo** creates a revision, so earlier wording remains inspectable. Search, edit, pause or delete entries here. Turning off automatic capture leaves existing guidance available.
+
+- The memory button previews what the selected agent will receive. Project-wide entries apply by default. Paths use repository-relative names, `*` within a path segment and `**` for nested folders. Topics match individual words when no path is set. Select other entries manually or **Exclude all** for one request. The limit is eight entries and 3,000 characters of guidance.
+- Project chats, repository questions, task discussions, local feedback and GitHub review questions can save short decisions from your own words. Capture uses the existing agent turn and conservative English language rules. Keep credentials and private notes out of guidance. History stays in the desktop SQLite database, including deleted entries. Selected wording goes to the chosen provider. Start a new chat if earlier context should be left behind.
+- A new project chat uses that project automatically. An older unbound chat can be linked on its next send. Repository questions and tasks use the saved checkout. GitHub review needs one matching origin and tracker link for the signed-in GitHub account.
+- **Review & run** binds your selection to the run, including repairs. If guidance changes, dequeue and approve a waiting plan again, or review the changes at the paused run before resuming. A separate review can use its own selection. Expand a cited convention on a finding to inspect that revision. Memory never grants permissions or automatically publishes a comment.
+
 ### Explore the component gallery
 
 Press **Ctrl/Cmd+K**, choose **Actions**, then **Component gallery**. Try a draft, dismiss a notice, select and accept example tasks, or send a message to a local echo. These examples reset when you switch tabs. They use no project data, tracker writes or model calls.

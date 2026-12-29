@@ -1,3 +1,6 @@
+import { advisory, citation } from "../memory/model";
+import { suggest } from "../memory/capture";
+import type { Turn, ProjectMemory } from "../memory/service";
 import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -24,12 +27,13 @@ const instructions =
 type Question = {
   lines: ReviewLine[];
 };
-type Prepared = { plan: WorkPlan; question?: Question };
+type Prepared = { memory?: Turn; plan: WorkPlan; question?: Question };
 
 async function questionPreview(
   pull: PullData,
   snapshot: Comparison,
   input: Inquiry,
+  memory?: Turn,
 ): Promise<Prepared> {
   const question = input.question.trim();
   if (
@@ -129,6 +133,7 @@ async function questionPreview(
     );
   });
   const payload = {
+    ...(memory?.items.length ? { projectMemory: memory.items } : {}),
     question,
     head: pull.head,
     mergeBase: pull.mergeBase,
@@ -151,6 +156,7 @@ async function questionPreview(
     );
   return {
     question: { lines },
+    memory,
     plan: {
       kind: "ask",
       head: pull.head,
@@ -175,6 +181,7 @@ export class ReviewWork {
     private agents: AgentProvider[],
     private runner: CheckRunner,
     private temp: string,
+    private memories?: ProjectMemory,
   ) {}
   close() {
     this.closed = true;
@@ -225,6 +232,17 @@ export class ReviewWork {
           this.pull,
           this.snapshot,
           req.input,
+          this.memories?.turn(
+            this.owner,
+            this.memories.pull(this.owner, this.pull.key),
+            req.input.memory,
+            req.input.question,
+            {
+              kind: "review",
+              pull: this.pull.key,
+              id: this.pull.key.repository + "#" + this.pull.key.number,
+            },
+          ),
         );
         signal.throwIfAborted();
         this.prepared = preview;
@@ -275,6 +293,13 @@ export class ReviewWork {
         throw Error("Preview again before confirming.");
       const { plan, question } = approved;
       if (plan.kind === "ask" && question) {
+        const memory = approved.memory;
+        memory?.verify();
+        if (
+          memory &&
+          this.memories?.pull(this.owner, this.pull.key)?.id !== memory.project
+        )
+          throw Error("Project link changed. Preview again.");
         const raw = await request(
           {
             provider: this.agent(plan.model),
@@ -282,7 +307,13 @@ export class ReviewWork {
             model: plan.model,
             signal,
           },
-          instructions,
+          instructions +
+            (memory?.capture ? " " + suggest : "") +
+            (memory?.items.length
+              ? " " +
+                advisory +
+                " Add an optional memory field with an exact reference ID per finding."
+              : ""),
           plan.payload,
         );
         await verify();
@@ -306,8 +337,15 @@ export class ReviewWork {
             const line = Number.isSafeInteger(f.id)
               ? question.lines[f.id - 1]
               : undefined;
-            result.findings.push({ text: f.text.slice(0, 4000), line });
+            result.findings.push({
+              text: f.text.slice(0, 4000),
+              line,
+              ...(citation(memory?.items, f.memory)
+                ? { citation: citation(memory?.items, f.memory) }
+                : {}),
+            });
           }
+        memory?.finish(raw.remember);
         return { result };
       }
       if (plan.kind !== "checks") throw Error("Invalid review action.");

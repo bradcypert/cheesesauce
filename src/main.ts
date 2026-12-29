@@ -1,3 +1,4 @@
+import { ProjectMemory } from "./memory/service";
 import { Dependencies } from "./dependencies/service";
 import { VerifiedStore } from "./dependencies/store";
 import { NpmToolchain } from "./tasks/toolchains";
@@ -112,6 +113,7 @@ async function start() {
     tasks: taskStore,
     sharing: shareStore,
     backlog: backlogStore,
+    memoryDb,
     projects: projectStore,
   } = storage(dir);
   const vault = openVault("codex", initial(), (data) => ({
@@ -146,7 +148,19 @@ async function start() {
   };
   const agents = [codex];
   const taskProviders = [new ClaudeProvider(undefined, update)];
-  const sessions = new Sessions(agents, journal, update, taskProviders);
+  const memories = new ProjectMemory(
+    memoryDb,
+    projectStore,
+    authorized,
+    (error) => win?.webContents.send("memory-changed", error),
+  );
+  const sessions = new Sessions(
+    agents,
+    journal,
+    update,
+    taskProviders,
+    memories,
+  );
   const trackers = [new GitHub(), new Linear(secret("linear"))];
   const discovery = new Discovery(trackers, () => issues.read().drafts);
   const desk = new IssueDesk(trackers, issues, agents, (url) =>
@@ -193,6 +207,7 @@ async function start() {
     npm,
     projects,
     taskProviders,
+    memories,
   );
   taskService = tasks;
   void tasks.recover();
@@ -223,6 +238,7 @@ async function start() {
     agents,
     authorized,
     tasks,
+    memories,
   );
   reader = reading;
   app.on("before-quit", () => reading.close());
@@ -285,6 +301,10 @@ async function start() {
   ipcMain.handle("phone", (e, a) => {
     trust(e);
     return phone!.handle(a);
+  });
+  ipcMain.handle("memory", (e, o, id, identity, a) => {
+    trust(e);
+    return memories.manage(o, id, identity, a);
   });
   ipcMain.handle("projects", async (e, owner, request) => {
     const w = trust(e);

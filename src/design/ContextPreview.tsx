@@ -51,11 +51,13 @@ export function ContextPreview({
   );
 }
 export function ChatContext({
+  memory = [],
   session,
   files,
   message,
   agent,
 }: {
+  memory?: import("../memory/model").Guidance;
   session?: Session;
   files: Attachment[];
   message: string;
@@ -86,6 +88,8 @@ export function ChatContext({
             ],
           );
         }
+        if (memory.length)
+          rows.push(["Project memory", JSON.stringify(memory, null, 2)]);
         for (const file of files) rows.push([file.name, file.text]);
         return rows;
       }}
@@ -93,11 +97,13 @@ export function ChatContext({
   );
 }
 export function PlanContext({
+  memory = [],
   task,
   plan,
   message,
   agent,
 }: {
+  memory?: import("../memory/model").Guidance;
   task: Task;
   plan: Task["plan"];
   message: string;
@@ -119,6 +125,14 @@ export function PlanContext({
         const { issue, discussion } = context;
         return [
           ["Your message", prompt],
+          ...(memory.length
+            ? [
+                ["Project memory", JSON.stringify(memory, null, 2)] as [
+                  string,
+                  string,
+                ],
+              ]
+            : []),
           [
             task.issue.display,
             "findings" in issue

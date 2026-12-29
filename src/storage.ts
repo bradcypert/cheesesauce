@@ -144,6 +144,7 @@ export function storage(dir: string) {
     };
   }
   return {
+    memoryDb: db,
     projects: {
       list(o) {
         const value = get(

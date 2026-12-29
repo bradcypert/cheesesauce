@@ -24,6 +24,7 @@ export type Message = {
   version?: string;
 };
 export type Session = {
+  memoryProject?: string;
   id: string;
   provider: string;
   account: string;
@@ -50,6 +51,8 @@ export type Action =
     }
   | {
       type: "send";
+      associate?: boolean;
+      memory?: import("./memory/model").Selection;
       session?: string;
       provider: string;
       model: string;
@@ -61,6 +64,8 @@ export type Bridge = {
     approval: string,
     listener: (count: number) => void,
   ) => () => void;
+  memory: import("./memory/model").MemoryBridge;
+  onMemory: (fn: (error?: string) => void) => () => void;
   projects: import("./projects/model").Bridge;
   reading: import("./reading/types").ReadingBridge;
   explore: import("./explore/types").ExploreBridge;

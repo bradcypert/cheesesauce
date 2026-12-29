@@ -164,6 +164,7 @@ export type ReviewExcerpt = {
   end: number;
 };
 export type Inquiry = {
+  memory?: import("../memory/model").Selection;
   question: string;
   model: string;
   point?: import("../review/diff").Point;
@@ -177,6 +178,7 @@ export type ReviewLine = Pick<Position, "line" | "path" | "side"> & {
   point?: import("../review/diff").Point;
 };
 export type Evidence = {
+  projectMemory?: import("../memory/model").Guidance;
   question: string;
   head: string;
   mergeBase: string;
@@ -192,7 +194,11 @@ export type Investigation = {
   answer: string;
   head: string;
   model: string;
-  findings: { text: string; line?: ReviewLine }[];
+  findings: {
+    text: string;
+    line?: ReviewLine;
+    citation?: import("../memory/model").Citation;
+  }[];
   coverage: string[];
   warnings: string[];
 };
