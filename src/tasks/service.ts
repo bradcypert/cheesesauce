@@ -1,3 +1,7 @@
+import { createHash, randomUUID } from "node:crypto";
+import { Routines } from "../schedules/service";
+import type { Routine, Recipe } from "../schedules/model";
+import { calendar } from "../schedules/time";
 import type { ProjectMemory, Turn } from "../memory/service";
 import type { Selection } from "../memory/model";
 import { FeatureMerges } from "../features/merge-service";
@@ -6,7 +10,7 @@ import { TargetUpdates } from "../features/target-service";
 import { distribute } from "../features/planning";
 import { taskDependencies } from "../dependencies/task";
 import { verifyProject } from "../projects/runner";
-import { mergeChecks, projectChecks } from "../projects/model";
+import { mergeChecks, projectChecks, setupCommands } from "../projects/model";
 import { Features } from "../features/service";
 import type { Feature } from "../features/model";
 import { Combinations, verifyCombined } from "../combine/service";
@@ -20,7 +24,6 @@ import { origin } from "../delivery/git";
 import { taskStatus } from "../delivery/status";
 import { Deliveries } from "../delivery/service";
 import path from "node:path";
-import { randomUUID } from "node:crypto";
 import type { AgentProvider } from "../provider";
 import { sameScope, type Issue, type Scope } from "../issues/types";
 import { CodingQueue } from "./queue";
@@ -62,6 +65,8 @@ import {
 } from "./types";
 
 export interface TaskStore {
+  routines?(): Routine[];
+  saveRoutine?(id: string, r?: Routine, t?: Task): void;
   features?(): Feature[];
   saveFeature?(
     f: Feature,
@@ -75,6 +80,11 @@ export interface TaskStore {
 }
 export class Tasks {
   readonly features: Features;
+  readonly routines: Routines;
+  private lastTick?: number;
+  private connected = () =>
+    this.agents.map((a) => [a.info().id, a.info().active]);
+  private accounts = "";
   private tasks: Task[];
   private queue: CodingQueue;
   private groups: Combinations;
@@ -100,6 +110,7 @@ export class Tasks {
     private projects?: import("../projects/service").Projects,
     private taskProviders: AgentProvider[] = [],
     private memories?: ProjectMemory,
+    private now: () => number = Date.now,
   ) {
     this.tasks = store.list();
     this.features = new Features(
@@ -206,6 +217,8 @@ export class Tasks {
       () => this.list(),
       this.notify,
       async (t) => {
+        if ((t.scheduled || t.routine) && t.project && this.projects)
+          await this.projects.checkout(t, t.project.id, t.project.version);
         this.memories?.resolve(t, this.memories.task(t), t.queue?.memory);
         await this.agent(t).verify?.(AbortSignal.timeout(20000));
         await verifyProject(t);
@@ -221,6 +234,31 @@ export class Tasks {
           });
       },
       (t, policy, memory) => this.startPlan(t, policy, memory),
+      this.now,
+    );
+    this.routines = new Routines(
+      store,
+      (o) =>
+        !!o.account &&
+        this.agents.some(
+          (p) => p.info().id === o.provider && p.info().active === o.account,
+        ),
+      () => this.tasks,
+      (o, r) => this.prepareRoutine(o, r),
+      (t, r) =>
+        this.queue.stageRoutine(
+          t,
+          options(t, { repairs: r.recipe.repairs }),
+          r.recipe.memory,
+        ),
+      (task) => {
+        if (task) {
+          this.tasks.unshift(task);
+          this.queue.dispatch();
+        }
+        this.notify();
+      },
+      this.now,
     );
     for (const t of this.tasks) {
       this.queue.recover(t);
@@ -260,11 +298,114 @@ export class Tasks {
       store.save(t);
     }
   }
+  private async prepareRoutine(owner: Audience, input: Recipe) {
+    calendar(input);
+    if (!this.projects || !input.executor || !Number.isInteger(input.version))
+      throw Error("Select a saved project and agent.");
+    const repo = await this.projects.checkout(
+      owner,
+      input.project,
+      input.version,
+    );
+    const base = repo.branches[0];
+    const executor = assigned(input.executor);
+    const t = await this.newTask(
+      {
+        type: "local",
+        provider: owner.provider,
+        model: executor.model,
+        executor,
+        base,
+        ticket: repo.ticket,
+        instruction: "",
+        title: input.title,
+        body: input.plan.body,
+      },
+      repo,
+    );
+    if (t.account !== owner.account) throw Error("Account changed.");
+    t.project = await this.projects.resolve(t);
+    if (t.project?.id !== input.project || t.project.version !== input.version)
+      throw Error("Review the project settings again.");
+    const plan = validate(input.plan);
+    if (!plan.body.trim() || !plan.files.length)
+      throw Error("Add an instruction and at least one editable file.");
+    t.plan = {
+      ...plan,
+      checks: mergeChecks(projectChecks(t.project), plan.checks),
+    };
+    t.version = 1;
+    await verifyProject(t);
+    this.agent(t);
+    const memory = input.memory?.refs.length ? input.memory : undefined;
+    if (memory && !this.memories) throw Error("Project memory unavailable.");
+    this.memories?.resolve(t, this.memories.task(t), memory);
+    const recipe: Recipe = {
+      project: t.project.id,
+      version: t.project.version,
+      title: t.issue.title,
+      executor,
+      plan,
+      repairs: options(t, { repairs: input.repairs }).repairs,
+      memory,
+      days: input.days,
+      time: input.time,
+      zone: input.zone,
+    };
+    const setup = t.project.targets.flatMap((x) =>
+      setupCommands(x, process.platform === "win32").map((c) =>
+        x.dir === "." ? c : x.dir + " · " + c,
+      ),
+    );
+    const stamp = createHash("sha256")
+      .update(
+        JSON.stringify([
+          t.account,
+          t.provider,
+          recipe,
+          t.root,
+          t.checkoutIdentity,
+          base.name,
+          t.project,
+          t.plan,
+          setup,
+        ]),
+      )
+      .digest("hex");
+    return {
+      task: t,
+      sample: {
+        recipe,
+        name: t.project.name,
+        branch: base.name,
+        sha: base.sha,
+        setup,
+        checks: t.plan.checks,
+        stamp,
+      },
+    };
+  }
+  async tick(wake = false) {
+    if (this.lastTick === undefined) return;
+    const now = this.now(),
+      accounts = JSON.stringify(this.connected());
+    const missed =
+      wake || accounts !== this.accounts || now - this.lastTick > 30000;
+    const previous = this.lastTick;
+    this.accounts = accounts;
+    this.lastTick = now;
+    this.queue.tick(now, missed);
+    await this.routines.tick(now, missed, previous);
+  }
   changeAccount() {
+    this.lastTick = undefined;
+    this.routines.suspend();
     this.merges.changeAccount();
   }
   async recover() {
     this.queue.open();
+    this.lastTick = this.now();
+    await this.tick(true);
     this.merges.recover();
     // Do not open another account's worktrees or hold the account switch
     // lock for background Git operations while signed out.
@@ -298,6 +439,8 @@ export class Tasks {
   }
   close() {
     try {
+      this.lastTick = undefined;
+      this.routines.suspend();
       this.merges.close();
       this.groups.close();
       this.updates.close();
@@ -834,6 +977,16 @@ export class Tasks {
     a: TaskAction,
     open?: (folder: string) => Promise<string>,
   ): Promise<Result> {
+    if (a.type === "routine") {
+      const sample = await this.routines.handle(a.owner, a.request);
+      return { tasks: this.list(), routines: this.routines.list(), sample };
+    }
+    if (a.type === "list")
+      return {
+        tasks: this.list(),
+        limit: this.limit,
+        routines: this.routines.list(),
+      };
     if (a.type === "featureMerges") return this.merges.handle(a);
     if (
       a.type === "integration" ||
@@ -1415,6 +1568,7 @@ export class Tasks {
             options(t, a.options),
             a.queueIfBusy ?? true,
             a.memory?.refs.length ? a.memory : undefined,
+            a.schedule,
           );
         } finally {
           this.checking.delete(t.id);

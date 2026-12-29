@@ -139,6 +139,7 @@ export function useGuidance(
   text: string,
   paths: string[],
   turn: string,
+  initial?: Selection["refs"],
 ) {
   const { key, book, error, change, index } = useBook(o, p);
   const scope = key + turn;
@@ -147,7 +148,15 @@ export function useGuidance(
     allOff?: boolean;
     overrides: Record<string, boolean>;
   }>();
-  const current = custom?.scope === scope ? custom : undefined;
+  const current =
+    custom?.scope === scope
+      ? custom
+      : initial
+        ? {
+            allOff: true,
+            overrides: Object.fromEntries(initial.map((r) => [r.id, true])),
+          }
+        : undefined;
   const choices = book ? rank(book, text, paths) : [];
   const entries = choices
     .filter(

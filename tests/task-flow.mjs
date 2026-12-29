@@ -20,6 +20,12 @@ export function taskResponse(input) {
   const backlog = backlogResponse(input);
   if (backlog) return backlog;
   const text = JSON.stringify(input);
+  if (text.includes("For a routine with nothing to change"))
+    return {
+      message: "Session coverage is current.",
+      noChange: true,
+      edits: [],
+    };
   if (text.includes("Draft a pull request reply")) {
     assert.ok(text.includes("Can an empty shortcut reach the lookup?"));
     assert.ok(text.includes("return key.trim()"));
@@ -556,7 +562,15 @@ export async function testTask(app, win) {
   await win.getByLabel("Automatic repairs").selectOption("1");
   await win.getByLabel("Automatic repairs").scrollIntoViewIfNeeded();
   await win.screenshot({ path: "release/guided-settings.png", scale: "css" });
-  await click("Approve & implement");
+  await click("Schedule once");
+  await click("Approve & schedule");
+  await win
+    .locator(".t-queued")
+    .getByText(/Scheduled/)
+    .waitFor();
+  await click("Reschedule");
+  await click("Save time");
+  await click("Run once now");
   await win
     .getByText("Implementing the approved plan", { exact: true })
     .first()

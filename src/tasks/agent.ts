@@ -135,6 +135,9 @@ export async function work(
         protocol +
         "\n" +
         (implement ? implementing : planning) +
+        (implement && t.routine
+          ? ' For a routine with nothing to change, return {"message":"Explain what you verified","edits":[],"noChange":true}. Never set noChange for a blocker.'
+          : "") +
         (memory?.items.length ? " " + advisory : "") +
         (memory?.capture ? " " + suggest : "") +
         (pass
@@ -230,7 +233,13 @@ export async function work(
         "An automatic repair proposed changing tests or dependency metadata. Review the failure and request the change explicitly.",
       );
     }
-    if (!answer.edits.length && !feedback)
+    if (t.routine && (answer.checks !== undefined || answer.plan !== undefined))
+      throw Error("Routine cannot change its approved plan or checks.");
+    if (
+      !answer.edits.length &&
+      !feedback &&
+      !(t.routine && answer.noChange === true && message && !pass?.autoRepair)
+    )
       throw Error(
         message || "The agent proposed no changes. Checks were skipped.",
       );

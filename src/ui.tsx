@@ -1,3 +1,4 @@
+import { ScheduleProvider } from "./schedules/view";
 import {
   MemoryProvider,
   MemoryPicker,
@@ -2016,12 +2017,23 @@ function App() {
               }
             }}
           >
-            <CurrentProject.Provider value={project}>
-              {!panel && activityControl}
-              <ScreenContext.Provider value={screens}>
-                {shell}
-              </ScreenContext.Provider>
-            </CurrentProject.Provider>
+            <ScheduleProvider
+              model={model?.id ?? ""}
+              tasks={tasks.list}
+              routines={tasks.routines}
+              act={tasks.act}
+              open={(id) => {
+                displayActivity(false);
+                openTask(id);
+              }}
+            >
+              <CurrentProject.Provider value={project}>
+                {!panel && activityControl}
+                <ScreenContext.Provider value={screens}>
+                  {shell}
+                </ScreenContext.Provider>
+              </CurrentProject.Provider>
+            </ScheduleProvider>
           </MemoryProvider>
         </ProjectContext.Provider>
       </AgentContext.Provider>

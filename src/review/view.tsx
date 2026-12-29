@@ -1,3 +1,5 @@
+import { SchedulesButton } from "../schedules/view";
+import { when } from "../schedules/time";
 import {
   MemoryPicker,
   MemoryCitation,
@@ -370,6 +372,7 @@ export function Review({
     );
   }
   const approval = r.accepted === t.revision!.tree;
+  const emptyRoutine = !!t.routine && !past && !t.revision!.patch;
   const status = (round ? round.changed : t.changed)
     ? "Checks outdated"
     : t.combined && !checks.length
@@ -421,7 +424,11 @@ export function Review({
         )}
         <div className="i-line">
           <Status tone={approval ? "success" : "attention"}>
-            {approval ? "Accepted locally" : "Awaiting review"}
+            {emptyRoutine
+              ? "No changes"
+              : approval
+                ? "Accepted locally"
+                : "Awaiting review"}
           </Status>
           <span className="t-model" title={agentLabel(assigned(t))}>
             {agentLabel(assigned(t))}
@@ -710,12 +717,12 @@ export function Review({
         )}
         <div className="r-tip">
           {(round ? round.summary : t.summary) && (
-            <details className="r-summary">
+            <details className="r-summary" open={emptyRoutine || undefined}>
               <summary>Agent summary</summary>
               <Rich text={(round ? round.summary : t.summary)!} />
             </details>
           )}
-          {!past && (
+          {!past && !emptyRoutine && (
             <small>
               Click a line number to comment · Shift-click to extend
             </small>
@@ -747,6 +754,10 @@ export function Review({
             <Square />
             Stop review
           </button>
+        ) : emptyRoutine ? (
+          <Button kind="secondary" onClick={() => show("report")}>
+            View run report
+          </Button>
         ) : (
           <button
             className="r-ai"
@@ -761,7 +772,7 @@ export function Review({
           </button>
         )}
         <div className="spacer" />
-        {past ? (
+        {emptyRoutine ? null : past ? (
           <Button
             onClick={() => {
               view(undefined);
@@ -847,6 +858,15 @@ export function Review({
                   <h3>
                     Revision {current} · {status}
                   </h3>
+                  {t.scheduled && (
+                    <p>
+                      {t.routine
+                        ? "Routine v" + t.routine.revision
+                        : "Scheduled start"}{" "}
+                      · {when(t.scheduled)}
+                    </p>
+                  )}
+                  {emptyRoutine && t.summary && <Rich text={t.summary} />}
                   <div className="t-checks">
                     {checks.map((c) => (
                       <details key={c.command} open>
@@ -892,6 +912,9 @@ export function Review({
                   />
                   <h3>Plan</h3>
                   <Rich text={t.plan.body} />
+                  {memory.project && !past && (
+                    <SchedulesButton project={memory.project.id} task={t} />
+                  )}
                   <h3>Folder</h3>
                   <p>{t.folder}</p>
                   <h3>Activity</h3>

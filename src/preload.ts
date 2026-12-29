@@ -50,7 +50,8 @@ const api: Bridge = {
         _: unknown,
         tasks: import("./tasks/types").Task[],
         limit: number,
-      ) => listener(tasks, limit);
+        routines: import("./schedules/model").Routine[],
+      ) => listener(tasks, limit, routines);
       ipcRenderer.on("tasks", cb);
       return () => {
         ipcRenderer.removeListener("tasks", cb);

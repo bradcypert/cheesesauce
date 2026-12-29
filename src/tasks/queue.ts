@@ -1,3 +1,4 @@
+import { future, when, type Start } from "../schedules/time";
 import { randomUUID, createHash } from "node:crypto";
 import { repositoryIdentity, verifyRepository } from "../explore/repository";
 import { describe } from "../session";
@@ -17,6 +18,7 @@ function approval(t: Task, policy: RunOptions, memory = t.queue?.memory) {
     ...(t.executor ? [t.executor] : []),
     t.version,
     t.plan,
+    ...(t.routine ? [t.routine] : []),
     t.base,
     t.root,
     t.checkoutIdentity,
@@ -104,6 +106,7 @@ export class CodingQueue {
       policy: RunOptions,
       memory?: Task["memory"],
     ) => void,
+    private now: () => number = Date.now,
   ) {
     this.maximum = store.limit?.() === 1 ? 1 : 2;
   }
@@ -123,7 +126,10 @@ export class CodingQueue {
   }
   private waiting() {
     return this.list()
-      .filter((t) => t.phase === "queued" && t.queue && !t.queue.hold)
+      .filter(
+        (t) =>
+          t.phase === "queued" && t.queue && !t.queue.schedule && !t.queue.hold,
+      )
       .sort((a, b) => a.queue!.order - b.queue!.order);
   }
   setLimit(n: number) {
@@ -138,6 +144,7 @@ export class CodingQueue {
       ...t,
       phase: entry ? "queued" : t.combined ? "review" : "draft",
       queue: entry,
+      scheduled: entry?.schedule ?? (entry ? t.scheduled : undefined),
       updated: Date.now(),
     };
     this.store.save(next);
@@ -150,7 +157,7 @@ export class CodingQueue {
       this.save(t);
       return;
     }
-    if (!t.queue.hold)
+    if (!t.queue.hold && !t.queue.schedule)
       this.save(t, {
         ...t.queue,
         id: randomUUID(),
@@ -158,6 +165,37 @@ export class CodingQueue {
         allowOverlap: undefined,
         reason: "Resume after restart",
       });
+  }
+  tick(now: number, missed: boolean) {
+    if (this.suspended) return;
+    let released = false;
+    for (const t of this.list()) {
+      const q = t.queue;
+      if (!q?.schedule || q.hold || q.schedule.at > now) continue;
+      if (missed)
+        this.save(t, {
+          ...q,
+          id: randomUUID(),
+          hold: "missed",
+          reason: "Missed · " + when(q.schedule),
+        });
+      else {
+        this.release(t, q);
+        released = true;
+      }
+    }
+    if (released) this.dispatch();
+  }
+  private release(t: Task, q: QueueEntry) {
+    this.save(t, {
+      ...q,
+      id: randomUUID(),
+      schedule: undefined,
+      order: this.position("last"),
+      since: this.now(),
+      hold: undefined,
+      reason: undefined,
+    });
   }
   close() {
     this.suspended = true;
@@ -172,14 +210,15 @@ export class CodingQueue {
     policy: RunOptions,
     queueIfBusy: boolean,
     memory?: Task["memory"],
+    schedule?: Start,
   ) {
     if (this.suspended) throw Error("Reopen the desktop to start work.");
-    const initial = conflict(t, this.list());
-    if (!initial && !this.full && !this.waiting().length) {
+    const initial = schedule ? undefined : conflict(t, this.list());
+    if (!schedule && !initial && !this.full && !this.waiting().length) {
       this.start(t, policy, memory);
       return;
     }
-    if (!initial && !queueIfBusy)
+    if (!schedule && !initial && !queueIfBusy)
       throw Error(
         "All coding slots are busy. Review the plan again to queue it.",
       );
@@ -197,7 +236,8 @@ export class CodingQueue {
       id: randomUUID(),
       options: policy,
       order: this.position("last"),
-      since: Date.now(),
+      since: this.now(),
+      schedule: schedule ? future(schedule, this.now()) : undefined,
       identity,
       tip: branchTip,
       approval: stamp,
@@ -206,6 +246,21 @@ export class CodingQueue {
     if (initial) Object.assign(entry, initial, { hold: "conflict" });
     this.save(t, entry);
     this.dispatch();
+  }
+  stageRoutine(t: Task, policy: RunOptions, memory?: Task["memory"]) {
+    if (this.suspended || !t.checkoutIdentity)
+      throw Error("Reopen the project.");
+    t.phase = "queued";
+    t.queue = {
+      id: randomUUID(),
+      options: policy,
+      order: this.position("last"),
+      since: this.now(),
+      identity: t.checkoutIdentity,
+      tip: t.base.sha,
+      memory,
+      approval: approval(t, policy, memory),
+    };
   }
   private position(op: "first" | "last") {
     const order = this.list().flatMap((t) => (t.queue ? [t.queue.order] : []));
@@ -218,6 +273,19 @@ export class CodingQueue {
     if (!q || t.phase !== "queued" || q.id !== a.entry)
       throw Error("This queue entry changed. Check its current state.");
     const next = { ...q, id: randomUUID() };
+    if (q.schedule && a.operation !== "remove") {
+      if (a.operation === "now") this.release(t, q);
+      else if (a.operation === "reschedule" && a.schedule)
+        this.save(t, {
+          ...next,
+          hold: undefined,
+          reason: undefined,
+          schedule: future(a.schedule, this.now()),
+        });
+      else throw Error("Choose how to handle the scheduled start.");
+      this.dispatch();
+      return;
+    }
     switch (a.operation) {
       case "remove":
         this.save(t);

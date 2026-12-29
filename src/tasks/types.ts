@@ -1,3 +1,4 @@
+import type { Routine, Sample, Request, RunSource } from "../schedules/model";
 import type { Selection } from "../memory/model";
 import type { Issue, Scope } from "../issues/types";
 
@@ -73,6 +74,7 @@ export type TaskLink = Pick<Issue, "id" | "display" | "title"> & {
   key?: string;
 };
 export type QueueEntry = {
+  schedule?: import("../schedules/time").Start;
   memory?: Selection;
   id: string;
   order: number;
@@ -81,7 +83,7 @@ export type QueueEntry = {
   approval: string;
   identity: string;
   tip?: string;
-  hold?: "manual" | "restart" | "conflict" | "stale";
+  hold?: "missed" | "manual" | "restart" | "conflict" | "stale";
   reason?: string;
   allowOverlap?: string;
   conflict?: string;
@@ -114,6 +116,8 @@ export type Task = {
   repositoryName?: string;
   checkoutIdentity?: string;
   queue?: QueueEntry;
+  routine?: RunSource;
+  scheduled?: import("../schedules/time").Start;
   id: string;
   provider: string;
   account: string;
@@ -167,6 +171,11 @@ export function currentChecks(t: Task) {
 }
 export type TaskAction =
   | {
+      type: "routine";
+      owner: import("../workspace/model").Audience;
+      request: Request;
+    }
+  | {
       type: "reapproveMemory";
       id: string;
       previous: Selection;
@@ -209,7 +218,16 @@ export type TaskAction =
       type: "queue";
       id: string;
       entry: string;
-      operation: "hold" | "resume" | "remove" | "first" | "last" | "separate";
+      schedule?: import("../schedules/time").Start;
+      operation:
+        | "reschedule"
+        | "now"
+        | "hold"
+        | "resume"
+        | "remove"
+        | "first"
+        | "last"
+        | "separate";
       conflict?: string;
     }
   | {
@@ -237,6 +255,7 @@ export type TaskAction =
       executor?: Assignment;
       confirmedBase?: string;
       queueIfBusy?: boolean;
+      schedule?: import("../schedules/time").Start;
       options?: RunOptions;
       id: string;
       version: number;
@@ -260,6 +279,8 @@ export type TaskAction =
   | { type: "stop"; id: string; operation: string }
   | { type: "refresh" | "open"; id: string };
 export type Result = {
+  routines?: Routine[];
+  sample?: Sample;
   merges?: import("../features/merges").MergeReport;
   mergePreview?: import("../features/merges").MergePreview;
   impacts?: import("../features/updates").Impact[];
@@ -284,7 +305,9 @@ export type Result = {
 };
 export type TaskBridge = {
   act: (action: TaskAction) => Promise<Result>;
-  subscribe: (fn: (tasks: Task[], limit?: number) => void) => () => void;
+  subscribe: (
+    fn: (tasks: Task[], limit?: number, routines?: Routine[]) => void,
+  ) => () => void;
 };
 export const runningTask = (p: Phase) =>
   p === "preparing" ||

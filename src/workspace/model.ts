@@ -1,3 +1,4 @@
+import { when } from "../schedules/time";
 import {
   assigned,
   agentLabel,
@@ -83,6 +84,7 @@ export type Item = {
   keywords: string;
   started?: number;
   latest?: string;
+  scheduled?: string;
   icon:
     | "error"
     | "plan"
@@ -121,6 +123,8 @@ export function taskItem(t: Task): Item {
     projectId: scopeId(t.scope),
     title: t.fix?.title ?? t.issue.title,
     agent: agentLabel(assigned(t)),
+    scheduled:
+      t.scheduled && !t.queue?.schedule ? when(t.scheduled) : undefined,
     updated: t.updated,
     icon: "diff",
     action: "Open task",
@@ -166,10 +170,12 @@ export function taskItem(t: Task): Item {
     return {
       ...item,
       group: "Queued",
-      priority: q.order,
+      priority: q.schedule?.at ?? q.order,
       icon: "pause",
-      started: q.since,
-      reason: "Waiting for a coding slot",
+      started: q.schedule ? undefined : q.since,
+      reason: q.schedule
+        ? "Scheduled · " + when(q.schedule)
+        : "Waiting for a coding slot",
       action: "Manage queue",
     };
   }
@@ -284,6 +290,19 @@ export function taskItem(t: Task): Item {
     if (last.sha !== t.delivery?.pushed)
       return decision(3, "diff", "Committed · Ready to push", "Review push");
   }
+  if (
+    t.routine &&
+    t.revision &&
+    !t.revision.patch &&
+    !t.checks.some((c) => c.status !== "passed")
+  )
+    return {
+      ...item,
+      group: "Recent",
+      reason: "No changes · " + (t.summary ?? "Routine complete"),
+      action: "View report",
+      view: { ...view, report: true },
+    };
   if (t.revision && t.review?.accepted !== t.revision.tree) {
     const failed = t.checks.filter((c) => c.status === "failed").length;
     if (failed)

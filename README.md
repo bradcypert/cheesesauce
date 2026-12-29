@@ -210,6 +210,18 @@ The desktop runs up to two coding tasks at once, each in its own Git worktree. C
 
 Each run stops for local review. Committing, pushing, publishing and sending replies still require separate confirmation.
 
+## Schedule work
+
+**Start an approved task later.** In **Review & run**, select **Schedule once** and choose a local date and time. Review the commit, agent, files, project memory, setup, checks and repair allowance, then choose **Approve & schedule**. The plan leaves coding slots free until its start time. Open **Task activity** to reschedule, run early or cancel the start and keep the plan. At the scheduled time, the normal queue checks the approval again and waits for capacity.
+
+**Repeat an assignment.** Open a saved project’s **Overview → Schedules → New routine**. You can also start with **New routine** on a task or in its review details. Give the agent an instruction and list individual editable files. For example, ask it to add missing CSV regression cases in `tests/csv.test.ts` and run `node --test tests/csv.test.ts`. Choose daily, weekdays or specific days of the week and a time zone.
+
+**Preview routine** shows three dates, a sample commit, the selected agent and guidance, allowed files, offline setup, checks and automatic repairs. Previewing makes no agent request. **Approve & enable** authorizes future local runs with those permissions. Each run uses the latest committed code on the saved local branch in a separate worktree. Uncommitted changes in your checkout stay out of the run. A changed project configuration or selected memory can block a start. Review the reason in **Schedules** or **Task activity**. New downloads still require approval.
+
+Open **Schedules** to see recent results, run now, skip a date, pause, edit or remove a routine. **Run now** leaves the next regular start in place. Pausing or removing a routine keeps existing tasks and worktrees. If a previous run is active or has unaccepted edits, review it before starting another. A run that needs no edits can still report check results.
+
+**While you’re away.** Keep Cheesesauce open, even if minimized. Closing the last window stops scheduling. When you return, Home and Activity show missed starts. Choose **Run once now** or **Skip** for the group. Cheesesauce never replays a backlog automatically. Recurring schedules stay at the chosen local time through daylight saving changes. A skipped time is marked missed and a repeated time fires only once.
+
 ## Test changes together
 
 Open **Test together** from **Task activity** or a task’s local review. Choose 2–12 completed tasks from the same checkout, base commit and agent account. Local commits are optional. You can include your own changes by first using **Review local diff**. The selection order determines which change appears first in a conflict.

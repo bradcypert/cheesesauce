@@ -1,18 +1,10 @@
+import { QueueActions } from "../tasks/QueueActions";
+import { Missed, useMissed } from "../schedules/view";
 import { Modal, Note } from "../design/Controls";
 import { useState } from "react";
-import {
-  Activity,
-  ArrowUpToLine,
-  ArrowDownToLine,
-  CirclePause,
-  ChevronRight,
-  CircleAlert,
-  ListOrdered,
-  Play,
-  X,
-} from "lucide-react";
+import { Activity, ChevronRight, CircleAlert, ListOrdered } from "lucide-react";
 import { message } from "../issues/components";
-import type { Task, TaskAction, TaskBridge } from "../tasks/types";
+import type { Task, TaskBridge } from "../tasks/types";
 import { taskItem, type Item } from "./model";
 import { Elapsed } from "./view";
 
@@ -35,11 +27,13 @@ export function ActivityButton({
   open: () => void;
   compact?: boolean;
 }) {
+  const pending = useMissed();
   const groups = ["Needs you", "Running", "Queued"].map((group) => ({
     group,
     titles: entries
       .filter((e) => e.item.group === group)
-      .map((e) => e.item.title),
+      .map((e) => e.item.title)
+      .concat(group === "Needs you" ? pending.map((r) => r.recipe.title) : []),
   }));
   return (
     <button
@@ -72,85 +66,6 @@ export function ActivityButton({
     </button>
   );
 }
-type Command = Extract<TaskAction, { type: "queue" }>["operation"];
-export function QueueActions({
-  task: t,
-  act,
-}: {
-  task: Task;
-  act: TaskBridge["act"];
-}) {
-  const [busy, wait] = useState(false),
-    [error, warn] = useState("");
-  const q = t.queue;
-  if (!q) return null;
-  async function send(operation: Command) {
-    wait(true);
-    warn("");
-    try {
-      await act({
-        type: "queue",
-        operation,
-        id: t.id,
-        entry: q!.id,
-        conflict: q!.conflict,
-      });
-    } catch (e) {
-      warn(message(e));
-    } finally {
-      wait(false);
-    }
-  }
-  return (
-    <div className="activity-actions">
-      {q.hold === "conflict" && q.conflict && (
-        <button disabled={busy} onClick={() => send("separate")}>
-          Allow overlap in separate worktrees
-        </button>
-      )}
-      {q.hold ? (
-        q.hold !== "stale" && (
-          <button disabled={busy} onClick={() => send("resume")}>
-            <Play />
-            {q.hold === "conflict" ? "Check again" : "Resume queue entry"}
-          </button>
-        )
-      ) : (
-        <>
-          <button disabled={busy} onClick={() => send("hold")}>
-            <CirclePause />
-            Hold
-          </button>
-          <button
-            disabled={busy}
-            title="Move to front"
-            onClick={() => send("first")}
-          >
-            <ArrowUpToLine />
-            First
-          </button>
-          <button
-            disabled={busy}
-            title="Move to end"
-            onClick={() => send("last")}
-          >
-            <ArrowDownToLine />
-            Last
-          </button>
-        </>
-      )}
-      <button disabled={busy} onClick={() => send("remove")}>
-        <X />
-        {q.hold === "stale"
-          ? t.combined
-            ? "Return to review"
-            : "Return to plan"
-          : "Dequeue"}
-      </button>
-      {error && <Note tone="danger">{error}</Note>}
-    </div>
-  );
-}
 export function ActivityPanel({
   entries,
   limit,
@@ -166,6 +81,7 @@ export function ActivityPanel({
   open: (item: Item) => void;
   close: () => void;
 }) {
+  const pending = useMissed();
   const [error, warn] = useState("");
   const [filter, select] = useState("All");
   const [origin] = useState(() => document.activeElement);
@@ -213,10 +129,9 @@ export function ActivityPanel({
             >
               {g}{" "}
               <b>
-                {
-                  entries.filter((e) => g === "All" || e.item.group === g)
-                    .length
-                }
+                {entries.filter((e) => g === "All" || e.item.group === g)
+                  .length +
+                  (g === "All" || g === "Needs you" ? pending.length : 0)}
               </b>
             </button>
           ))}
@@ -227,7 +142,8 @@ export function ActivityPanel({
         </nav>
       </div>
       <div className="i-scroll activity-rows" key={filter}>
-        {!entries.length && (
+        {(filter === "All" || filter === "Needs you") && <Missed />}
+        {!entries.length && !pending.length && (
           <p>
             No active tasks or pending decisions. Approved plans will appear
             here.
@@ -237,7 +153,9 @@ export function ActivityPanel({
           const rows = entries.filter((e) => e.item.group === g);
           if (filter !== "All" && g !== filter) return null;
           if (!rows.length)
-            return filter === g && entries.length ? (
+            return filter === g &&
+              entries.length &&
+              !(g === "Needs you" && pending.length) ? (
               <p key={g}>
                 {g === "Needs you"
                   ? "No tasks need your attention."
@@ -270,8 +188,11 @@ export function ActivityPanel({
                 <div key={t.id} className="activity-row">
                   <button className="activity-link" onClick={() => open(i)}>
                     <span className="activity-meta">
-                      {g === "Queued" && <b>{index + 1}.</b>}
+                      {g === "Queued" && !t.queue?.schedule && (
+                        <b>{index + 1}.</b>
+                      )}
                       {i.project} {i.agent && " · " + i.agent}
+                      {i.scheduled && " · " + i.scheduled}
                       <Elapsed since={i.started} />
                     </span>
                     <strong>{i.title}</strong>

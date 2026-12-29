@@ -93,7 +93,15 @@ function fixture(
   );
   writeFileSync(path.join(root, "main.js"), "Keep my edits");
   const db = new Map<string, Task>();
+  let now = Date.parse("2026-03-02T08:59:55Z");
+  const routines = new Map<string, import("../src/schedules/model").Routine>();
   const storage: TaskStore = {
+    routines: () => structuredClone([...routines.values()]),
+    saveRoutine: (id, r, task) => {
+      if (r) routines.set(id, structuredClone(r));
+      else routines.delete(id);
+      if (task) storage.save(task);
+    },
     save: (r) => db.set(r.id, structuredClone(r)),
     list: () => structuredClone([...db.values()]),
   };
@@ -182,6 +190,7 @@ function fixture(
         : undefined,
       taskProviders,
       memories,
+      () => now,
     );
   const tasks = service();
   async function start() {
@@ -206,6 +215,7 @@ function fixture(
   }
   return {
     root,
+    clock: (ms = 0) => (now += ms),
     memories,
     git,
     tasks,
@@ -4348,4 +4358,318 @@ test("task planning and shared developer feedback capture decisions without lear
     read().map((x) => x.text),
     [decision, shared],
   );
+});
+
+const workspace = { provider: "a", account: "test" };
+async function scheduledFixture(t: import("node:test").TestContext) {
+  const f = await memoryFixture(t);
+  const recipe = {
+    project: "desktop",
+    version: 1,
+    title: "Check return values",
+    plan,
+    days: [1, 2, 3, 4, 5],
+    zone: "UTC",
+    time: "09:00",
+    repairs: 0 as const,
+    executor: { ...workspace, model: "test" },
+  };
+  const request = (
+    request: import("../src/schedules/model").Request,
+    service = f.tasks,
+  ) => service.handle({ type: "routine", owner: workspace, request });
+  await f.tasks.recover();
+  const { sample } = await request({ op: "preview", recipe });
+  assert.ok(sample);
+  assert.equal(f.prompts.length, 0);
+  assert.equal(f.tasks.list().length, 0);
+  await assert.rejects(
+    request({
+      op: "enable",
+      recipe: { ...recipe, repairs: 1 },
+      stamp: sample.stamp,
+    }),
+    /Permissions changed/,
+  );
+  await request({ op: "enable", recipe, stamp: sample.stamp });
+  await assert.rejects(
+    request({ op: "enable", recipe, stamp: sample.stamp }),
+    /Permissions changed/,
+  );
+  f.responses.splice(0, 3);
+  return { ...f, request, recipe, sample };
+}
+test("routine follows the local branch, edits an isolated tree once, checks it and holds while awaiting review", async (t) => {
+  const { root, tasks, clock, settle, git, sample, prompts, request } =
+    await scheduledFixture(t);
+  git(
+    root,
+    "-c",
+    "user.name=Test",
+    "-c",
+    "user.email=test@example.invalid",
+    "commit",
+    "--allow-empty",
+    "-m",
+    "ahead",
+  );
+  clock(5000);
+  await Promise.all([tasks.tick(), tasks.tick()]);
+  const task = await settle();
+  assert.equal(task.phase, "review", task.queue?.reason ?? task.error);
+  assert.equal(task.base.sha, git(root, "rev-parse", "HEAD"));
+  assert.notEqual(task.base.sha, sample.sha);
+  assert.equal(task.checks[0].status, "passed");
+  assert.match(task.revision!.patch, /42/);
+  assert.equal(
+    readFileSync(path.join(root, "main.js"), "utf8"),
+    "Keep my edits",
+  );
+  assert.equal(prompts.length, 1);
+  const [r] = tasks.routines.list();
+  await assert.rejects(
+    request({ op: "run", id: r.id, token: r.token }),
+    /previous/,
+  );
+  clock(86400000);
+  await tasks.tick(true);
+  assert.equal(tasks.routines.list()[0].missed?.count, 1);
+  assert.equal(tasks.list().length, 1);
+});
+test("missed weekdays group across restarts and account switches, with a single explicit catch-up and no-change checks", async (t) => {
+  const { tasks, clock, request, service, responses, prompts, setAccount } =
+    await scheduledFixture(t);
+  tasks.close();
+  clock(5 * 86400000);
+  await tasks.tick();
+  const again = service();
+  setAccount("other");
+  await again.recover();
+  assert.equal(again.routines.list().length, 0);
+  setAccount("test");
+  await again.recover();
+  await again.recover();
+  const [r] = again.routines.list();
+  assert.equal(r.missed?.count, 5);
+  assert.equal(prompts.length, 0);
+  responses.splice(0, 1, {
+    edits: [],
+    noChange: true,
+    message: "Already covered.",
+  });
+  const run = { op: "run" as const, id: r.id, token: r.token };
+  const results = await Promise.allSettled([
+    request(run, again),
+    request(run, again),
+  ]);
+  assert.equal(results.filter((x) => x.status === "fulfilled").length, 1);
+  for (let i = 0; i < 1000 && again.busy; i++) await wait(20);
+  const [task] = again.list();
+  assert.equal(task.error, undefined);
+  assert.equal(task.summary, "Already covered.");
+  assert.equal(task.revision?.patch, "");
+  assert.equal(task.checks[0].status, "failed");
+  assert.equal(again.list().length, 1);
+  await assert.rejects(request(run, again), /changed/);
+  const restart = service();
+  await restart.recover();
+  assert.equal(restart.routines.list()[0].missed, undefined);
+  assert.equal(prompts.length, 1);
+});
+test("routine rejects an expanded file list and preserves work when paused, skipped and removed", async (t) => {
+  const { clock, tasks, request, responses, settle } =
+    await scheduledFixture(t);
+  responses.splice(0, 1, { edits: [{ path: "other.js", create: "outside" }] });
+  clock(5000);
+  await tasks.tick();
+  const task = await settle();
+  assert.match(task.error ?? "", /outside the approved/);
+  assert.equal(existsSync(path.join(task.folder, "other.js")), false);
+  const control = (op: "pause" | "resume" | "skip" | "remove") => {
+    const [r] = tasks.routines.list();
+    return request({ op, id: r.id, token: r.token });
+  };
+  await control("pause");
+  clock(86400000);
+  await tasks.tick();
+  assert.equal(tasks.routines.list()[0].missed, undefined);
+  await control("resume");
+  const next = tasks.routines.list()[0].next.at;
+  await control("skip");
+  assert.ok(tasks.routines.list()[0].next.at > next);
+  await control("remove");
+  assert.equal(tasks.routines.list().length, 0);
+  assert.equal(tasks.list()[0].id, task.id);
+});
+test("one-time memory approval expires before a scheduled send", async (t) => {
+  const { tasks, clock, memories, start, settle, identity, prompts } =
+    await memoryFixture(t);
+  await tasks.recover();
+  const { id, version } = await start();
+  const [ref] = memories.manage(workspace, "desktop", identity, {
+    type: "save",
+    draft: {
+      kind: "Decision",
+      text: "Use strict equality.",
+      topics: [],
+      path: "",
+    },
+  }).history;
+  const memory = {
+    project: "desktop",
+    identity,
+    refs: [{ id: ref.id, revision: 1 }],
+  };
+  await tasks.handle({
+    type: "approve",
+    id,
+    plan,
+    version,
+    memory,
+    schedule: { at: clock() + 5000, zone: "UTC" },
+  });
+  memories.manage(workspace, "desktop", identity, { type: "pause", ref });
+  clock(5000);
+  await tasks.tick();
+  const held = await settle();
+  assert.equal(held.queue?.hold, "stale");
+  assert.match(held.queue!.reason!, /memory changed/);
+  assert.equal(prompts.length, 2);
+});
+
+test("missed one-time starts require a choice and a restart after release never replays the dispatch", async (t) => {
+  const { tasks, clock, start, service, prompts, storage } =
+    await memoryFixture(t);
+  await tasks.recover();
+  const { id, version } = await start();
+  const schedule = { at: clock() + 5000, zone: "UTC" };
+  await tasks.handle({ type: "approve", id, version, plan, schedule });
+  tasks.close();
+  clock(6000);
+  const again = service();
+  await again.recover();
+  await again.recover();
+  const q = again.list()[0].queue!;
+  assert.equal(q.hold, "missed");
+  assert.equal(prompts.length, 2);
+  const saved = storage.save;
+  let released: Task | undefined;
+  storage.save = (t) => {
+    saved(t);
+    if (t.queue && !t.queue.schedule && !t.queue.hold)
+      released = structuredClone(t);
+  };
+  await again.handle({ type: "queue", operation: "now", entry: q.id, id });
+  again.close();
+  assert.ok(released);
+  saved(released);
+  const interrupted = service();
+  await interrupted.recover();
+  assert.equal(interrupted.list()[0].queue!.hold, "restart");
+  assert.equal(prompts.length, 2);
+});
+test("edits to a routine replace its approval, reject stale controls and run clean checks without a diff", async (t) => {
+  const { tasks, clock, recipe, request, responses, settle } =
+    await scheduledFixture(t);
+  const [before] = tasks.routines.list();
+  const edit = { id: before.id, token: before.token };
+  const revised = {
+    ...recipe,
+    plan: { ...recipe.plan, checks: ["node --check main.js"] },
+  };
+  const { sample } = await request({ op: "preview", recipe: revised });
+  await request({ op: "enable", recipe: revised, stamp: sample!.stamp, edit });
+  await assert.rejects(request({ op: "remove", ...edit }), /changed/);
+  responses.unshift({
+    noChange: true,
+    message: "Coverage is current.",
+    edits: [],
+  });
+  clock(5000);
+  await tasks.tick();
+  const task = await settle();
+  assert.equal(task.routine?.revision, 2);
+  assert.equal(task.error, undefined);
+  assert.equal(task.checks[0].status, "passed");
+  assert.equal(task.revision?.patch, "");
+  assert.equal(task.summary, "Coverage is current.");
+});
+test("an agent cannot expand routine checks", async (t) => {
+  const { tasks, clock, responses, settle } = await scheduledFixture(t);
+  responses.unshift({
+    message: "Add a check",
+    checks: ["node --version"],
+    edits: [],
+  });
+  clock(5000);
+  await tasks.tick();
+  const task = await settle();
+  assert.match(task.error ?? "", /cannot change/);
+  assert.ok(task.checks.every((c) => c.status === "skipped"));
+});
+
+test("a future start survives reopening, becomes runnable once and uses the saved approval", async (t) => {
+  const { tasks, service, clock, responses, start, prompts } =
+    await memoryFixture(t);
+  await tasks.recover();
+  const { id, version } = await start();
+  responses.shift();
+  const schedule = { at: clock() + 10000, zone: "UTC" };
+  await tasks.handle({ type: "approve", id, plan, version, schedule });
+  tasks.close();
+  clock(5000);
+  const again = service();
+  await again.recover();
+  await again.tick();
+  assert.deepEqual(again.list()[0].queue?.schedule, schedule);
+  clock(5000);
+  await Promise.all([again.tick(), again.tick()]);
+  for (let i = 0; i < 1000 && again.busy; i++) await wait(20);
+  const [task] = again.list();
+  assert.equal(task.phase, "review", task.queue?.reason ?? task.error);
+  assert.equal(task.approved, version);
+  assert.equal(task.checks[0].status, "passed");
+  assert.equal(prompts.length, 3);
+  assert.deepEqual(task.scheduled, schedule);
+  assert.equal(task.queue, undefined);
+});
+test("changed routine permissions block before creating a worktree and a missed group can be skipped", async (t) => {
+  const { clock, tasks, request, recipe, memories, identity, prompts } =
+    await scheduledFixture(t);
+  const [entry] = memories.manage(workspace, "desktop", identity, {
+    type: "save",
+    draft: {
+      kind: "Decision",
+      text: "Use strict equality.",
+      topics: [],
+      path: "",
+    },
+  }).history;
+  const memory = {
+    project: "desktop",
+    identity,
+    refs: [{ id: entry.id, revision: 1 }],
+  };
+  const revised = { ...recipe, memory };
+  const [first] = tasks.routines.list();
+  const { sample } = await request({ op: "preview", recipe: revised });
+  await request({
+    op: "enable",
+    recipe: revised,
+    stamp: sample!.stamp,
+    edit: { id: first.id, token: first.token },
+  });
+  memories.manage(workspace, "desktop", identity, {
+    type: "pause",
+    ref: entry,
+  });
+  clock(5000);
+  await tasks.tick();
+  const [blocked] = tasks.routines.list();
+  assert.match(blocked.missed?.reason ?? "", /memory changed/i);
+  assert.equal(prompts.length, 0);
+  assert.equal(tasks.list().length, 0);
+  await request({ op: "skip", id: first.id, token: blocked.token });
+  assert.equal(tasks.routines.list()[0].missed, undefined);
+  assert.deepEqual(tasks.routines.list()[0].next, blocked.next);
 });

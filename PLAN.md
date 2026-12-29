@@ -1197,3 +1197,30 @@ The gallery provides deterministic time and landscape controls. Packaged workflo
 ### Exit demo
 
 Use disposable projects and simulated agents on Linux, macOS and Windows. Save the Windows convention automatically, restart, and inspect the actual outgoing chat, planning, implementation and independent review requests. Verify preview accuracy, one-time exclusion and automatic inclusion on the next relevant turn. Exercise update, undo, interruption and replay. Confirm an unrelated file, another project with the same name and a switched account receive no guidance from this entry. Replace it while a run is queued and confirm the old approval cannot send new wording. Verify that third-party PR text creates no memory and publishing never appends private guidance or source links automatically.
+
+## Milestone 26 · Scheduled tasks and recurring agent routines
+
+**Confirmed direction.** Schedule an approved task once or give an agent a recurring assignment for a project. A routine can make scoped local edits and run approved checks, then wait for review. Run schedules while Cheesesauce is open. Show missed runs when the developer returns.
+
+### Two ways to schedule work
+
+- **Run tonight.** In **Review & run**, choose **Schedule once** beside the immediate start option. Pick a date and time. Review the exact plan, commit, agent, project memory, editable files, setup, checks and repair allowance. **Approve & schedule** shows the start time and leaves the coding slot free. When the time arrives, the task becomes eligible for the normal queue.
+- **Repeat on weekdays.** From project Overview or an existing task, choose **New routine**. For example, “Every weekday at 9 AM, check the CSV parser for missing regression cases. Add tests only in `tests/csv.test.ts` and run `node --test tests/csv.test.ts`.” Preview the next three dates, the branch and the exact permissions. Show a sample run without contacting an agent. Enabling the routine authorizes future runs within those limits.
+- **Review the result.** Home and Activity show the project, scheduled time, current state and one next action. Open the existing diff and test results, respond to a blocker, or inspect a no-change report. A project’s **Schedules** view shows the next run, recent outcomes and controls to run now, skip the next occurrence, pause, edit or remove a schedule. Keep previous tasks and worktrees available.
+
+### Build order and proposed defaults
+
+1. **One-time starts.** Persist the approved task and due time together. Keep future work separate from the runnable queue so it cannot delay immediate work. At dispatch, reuse checkout, account, model, plan, memory revision, dependency, overlap and PR freshness checks. If something changed, hold that task and show what needs approval. Rescheduling or cancelling a waiting start preserves the plan.
+2. **Recurring routines.** Start with daily, weekday and selected-day weekly schedules in a named time zone. Save a versioned instruction and explicit limits per project and workspace account. Bind the provider, model, local branch, editable paths, approved commands, offline setup, memory selection and maximum repairs. Preview which data goes to the agent. Changing the scope requires fresh approval.
+3. **Local execution.** For each occurrence, resolve the approved local branch to its current commit and record it before starting. Create an independent task and isolated worktree. An agent may narrow the approved plan. Validate any proposed edits and checks against the saved limits in the desktop service. Stop for missing access, downloads, changed settings or guidance, or additional permissions. A clean run can report no changes. Keep commits, pushes, PRs, replies, merges and tracker writes behind their existing approvals.
+4. **Missed runs and recovery.** A minimized window counts as open. Closing the last window ends scheduling on all platforms, including macOS. On reopen or wake, group missed occurrences per schedule and offer **Run once now** or **Skip**. Never replay a backlog automatically. If the previous run is still active or has unreviewed edits, show the pending occurrence alongside it. Keep unrelated work moving.
+
+### Timing and reliability
+
+Use a desktop-owned scheduler with an injectable clock and a local SQLite record for each occurrence. Key it by schedule, version and intended time. Claim an occurrence and associate its task durably before starting work. Repeated timer ticks, waking, reopening and account changes must never create two tasks for the same occurrence. Reconcile interrupted work with the existing task record. Never blindly replay a command. Preserve ordinary queue recovery rules.
+
+Show the time zone and next dates before saving. Keep recurring work at the chosen wall-clock time across daylight saving changes. For a skipped local time, show the occurrence as missed. For a repeated local time, run once. Defer background services, OS wake timers, remote runners and new phone permissions.
+
+### Exit demo
+
+Use a fake clock, simulated agents and disposable repositories on Linux, macOS and Windows. Schedule a one-time plan while both slots are occupied. Show that immediate work can still start before it is due. Change a selected memory and confirm the scheduled task holds before sending. Run a weekday routine against a newer local commit, inspect its isolated test changes and reject an edit outside the approved file. Sleep through several occurrences, reopen twice, run one missed occurrence and verify exactly one task was created. Exercise both daylight saving transitions, account switches, cancellation, interrupted dispatch and a no-change outcome. Confirm no public writes or extra downloads occurred.

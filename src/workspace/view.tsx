@@ -1,3 +1,4 @@
+import { SchedulesButton, Missed } from "../schedules/view";
 import { LibraryButton } from "../memory/view";
 import { useRowMenu } from "../design/Desktop";
 import { Mascot } from "../art";
@@ -101,7 +102,11 @@ export function Elapsed({ since }: { since?: number }) {
   );
 }
 function meta(i: Item) {
-  return i.reason + (i.group === "Recent" ? " · " + shortTime(i.updated) : "");
+  return (
+    i.reason +
+    (i.scheduled ? " · " + i.scheduled : "") +
+    (i.group === "Recent" ? " · " + shortTime(i.updated) : "")
+  );
 }
 export function Home({
   records,
@@ -479,7 +484,10 @@ export function Home({
             )}
           </label>
           {page?.section === "Overview" && page.projectId && (
-            <LibraryButton id={page.projectId} />
+            <>
+              <SchedulesButton project={page.projectId} />
+              <LibraryButton id={page.projectId} />
+            </>
           )}
           {!page && (
             <select
@@ -515,6 +523,9 @@ export function Home({
           <div className="w-warning">
             <Note tone="danger">{error}</Note>
           </div>
+        )}
+        {(!page || page.section === "Overview") && (
+          <Missed project={page?.projectId} />
         )}
         <div className="w-sync">
           {!!sources.length &&

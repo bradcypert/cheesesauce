@@ -1,3 +1,6 @@
+import { SchedulesButton } from "../schedules/view";
+import { useStart } from "../schedules/Once";
+import { when } from "../schedules/time";
 import {
   MemoryPicker,
   MemoryNotice,
@@ -49,7 +52,7 @@ import {
   type TaskAction,
   type Result,
 } from "./types";
-import { QueueActions } from "../workspace/Activity";
+import { QueueActions } from "./QueueActions";
 import { Policy, RunControls, History } from "./controls";
 import type { RunOptions } from "./types";
 import { SharePlan } from "../phone/share";
@@ -64,6 +67,9 @@ type LocalDraft = { version: number; edit?: Plan; text: string };
 export function useTasks(account?: string, provider?: string) {
   const [limit, setLimit] = useState(2);
   const [list, set] = useState<Task[]>([]);
+  const [routines, setRoutines] = useState<
+    import("../schedules/model").Routine[]
+  >([]);
   const [loaded, loadedFor] = useState<string>();
   const [id, select] = useState("");
   const [setup, prepare] = useState<Start>();
@@ -72,11 +78,13 @@ export function useTasks(account?: string, provider?: string) {
     void window.desktop.tasks.act({ type: "list" }).then((r) => {
       if (current) {
         set(r.tasks);
+        setRoutines(r.routines ?? []);
         setLimit(r.limit ?? 2);
         loadedFor(account);
       }
     });
-    const off = window.desktop.tasks.subscribe((tasks, n) => {
+    const off = window.desktop.tasks.subscribe((tasks, n, r) => {
+      if (r) setRoutines(r);
       if (n) setLimit(n);
       current = false;
       set(tasks);
@@ -90,6 +98,7 @@ export function useTasks(account?: string, provider?: string) {
   async function act(action: TaskAction) {
     const result = await window.desktop.tasks.act(action);
     set(result.tasks);
+    if (result.routines) setRoutines(result.routines);
     if (result.limit) setLimit(result.limit);
     if (result.error) throw Error(result.error);
     if (result.id) {
@@ -105,10 +114,14 @@ export function useTasks(account?: string, provider?: string) {
   return {
     id,
     limit,
+    routines: routines.filter(
+      (r) => r.provider === provider && r.account === account,
+    ),
     capacity:
       list.filter((t) =>
         ["implementing", "testing", "preparing"].includes(t.phase),
-      ).length < limit && !list.some((t) => t.queue && !t.queue.hold),
+      ).length < limit &&
+      !list.some((t) => t.queue && !t.queue.schedule && !t.queue.hold),
     ready: loaded === account,
     list: visible,
     task: visible.find((t) => t.id === id),
@@ -461,6 +474,8 @@ export function TaskView({
   );
   useEffect(() => book.put("tab:" + t.id, page), [book, t.id, page]);
   const log = useRef<HTMLDivElement>(null);
+  const timing = useStart(),
+    [later, setLater] = useState(false);
   const queued = t.phase === "queued",
     running = runningTask(t.phase),
     approved = !!t.approved,
@@ -544,6 +559,7 @@ export function TaskView({
           plan,
           instruction: type === "discuss" ? planningMessage : text,
           queueIfBusy: !capacity,
+          schedule: type === "approve" && later ? timing.start : undefined,
           options: type === "approve" ? policy : undefined,
         });
         set(undefined);
@@ -620,13 +636,20 @@ export function TaskView({
               ? "Unplanned"
               : t.phase === "draft" && t.awaitingInput
                 ? "Needs input"
-                : phaseName[t.phase]}
+                : t.queue?.schedule
+                  ? t.queue.hold
+                    ? "Missed start"
+                    : "Scheduled"
+                  : phaseName[t.phase]}
           </Status>
           <span title={t.root} className="t-branch">
             <GitBranch />
             {t.base.name}
           </span>
           <code title={t.base.sha}>{t.base.sha.slice(0, 10)}</code>
+          {project && t.version > 0 && !running && (
+            <SchedulesButton project={project.id} task={t} />
+          )}
           {t.feature?.start && (
             <button
               onClick={() =>
@@ -780,6 +803,12 @@ export function TaskView({
               </div>
             )}
           </div>
+          {t.scheduled && !t.queue?.schedule && (
+            <small>
+              {t.routine ? "Routine v" + t.routine.revision : "Scheduled"} ·{" "}
+              {when(t.scheduled)}
+            </small>
+          )}
           <MemoryNotice choice={memory} source={t.id} />
           {(approved || queued) && (
             <BoundMemory
@@ -790,7 +819,12 @@ export function TaskView({
           )}
           {t.queue && (
             <div className="t-queued">
-              <strong>{t.queue.reason ?? "Waiting for a coding slot"}</strong>
+              <strong>
+                {t.queue.reason ??
+                  (t.queue.schedule
+                    ? "Scheduled · " + when(t.queue.schedule)
+                    : "Waiting for a coding slot")}
+              </strong>
               <p>
                 Plan v{t.version} · {t.queue.options.repairs} repairs ·{" "}
                 {t.project?.targets.some((x) => x.restore) ||
@@ -1083,7 +1117,26 @@ export function TaskView({
                 </p>
               )}
             </code>
-            {!capacity && (
+            <div className="s-timing">
+              <div role="group" aria-label="Start plan">
+                <button aria-pressed={!later} onClick={() => setLater(false)}>
+                  {capacity ? "Start now" : "Queue now"}
+                </button>
+                <button aria-pressed={later} onClick={() => setLater(true)}>
+                  Schedule once
+                </button>
+              </div>
+              {later && (
+                <>
+                  {timing.control}
+                  <small>
+                    Keep Cheesesauce open. If you miss this start, choose
+                    whether to run it when you return.
+                  </small>
+                </>
+              )}
+            </div>
+            {!later && !capacity && (
               <Note>
                 The queue will start this plan when a coding slot is free. You
                 can hold or dequeue it before it starts.
@@ -1091,7 +1144,8 @@ export function TaskView({
             )}
             <Policy task={t} value={policy} change={configure} />
             {details}
-            {!policy.repairs &&
+            {!later &&
+              !policy.repairs &&
               !policy.setup &&
               !t.project?.targets.some((x) => x.restore) && (
                 <SharePlan task={t} />
@@ -1112,11 +1166,15 @@ export function TaskView({
             </button>
             <div className="spacer" />
             <Button
-              disabled={busy || runMemory.blocked}
+              disabled={busy || runMemory.blocked || (later && !timing.start)}
               onClick={() => run("approve")}
             >
               <ShieldCheck />
-              {capacity ? "Approve & implement" : "Approve & queue"}
+              {later
+                ? "Approve & schedule"
+                : capacity
+                  ? "Approve & implement"
+                  : "Approve & queue"}
             </Button>
           </div>
         </Modal>

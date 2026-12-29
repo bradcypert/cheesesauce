@@ -3,7 +3,15 @@ import { Dependencies } from "./dependencies/service";
 import { VerifiedStore } from "./dependencies/store";
 import { NpmToolchain } from "./tasks/toolchains";
 import { Projects } from "./projects/service";
-import { app, BrowserWindow, dialog, ipcMain, shell, Menu } from "electron";
+import {
+  powerMonitor,
+  app,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  shell,
+  Menu,
+} from "electron";
 import { RepositoryPicker, verifyRepository } from "./explore/repository";
 import type {
   Owner,
@@ -199,7 +207,12 @@ async function start() {
         queued = true;
         setTimeout(() => {
           queued = false;
-          win?.webContents.send("tasks", tasks.list(), tasks.limit);
+          win?.webContents.send(
+            "tasks",
+            tasks.list(),
+            tasks.limit,
+            tasks.routines.list(),
+          );
         }, 60);
       }
     },
@@ -210,6 +223,22 @@ async function start() {
     memories,
   );
   taskService = tasks;
+  let sleeping = false;
+  const poll = (wake = false) => {
+    if (win && !sleeping)
+      void tasks
+        .tick(wake)
+        .catch(() => console.error("Could not update scheduled tasks."));
+  };
+  const timer = setInterval(() => poll(), 5000);
+  powerMonitor.on("suspend", () => {
+    sleeping = true;
+  });
+  powerMonitor.on("resume", () => {
+    sleeping = false;
+    poll(true);
+  });
+  app.on("before-quit", () => clearInterval(timer));
   void tasks.recover();
   issueDesk = desk;
   service = sessions;
@@ -560,11 +589,7 @@ async function start() {
         tasks.changeAccount();
         phone?.close();
       }
-      const connecting =
-        a.type === "login"
-          ? agents.find((p) => p.info().id === a.provider)
-          : undefined;
-      const previous = connecting?.info().active;
+
       try {
         await sessions.act(a);
       } finally {
@@ -573,8 +598,7 @@ async function start() {
           discovery.invalidate();
         }
         // A connection may be saved even if loading the model list fails.
-        const active = connecting?.info().active;
-        if (active && active !== previous) void tasks.recover();
+        if (changing && win) void tasks.recover();
       }
       if (a.type === "login") win?.focus();
       return { state: sessions.snapshot() };

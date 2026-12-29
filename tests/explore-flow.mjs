@@ -139,6 +139,39 @@ export async function testExplore(app, win, requests) {
     .first()
     .waitFor();
   await win.screenshot({ path: "release/project-overview.png", scale: "css" });
+  const beforeRoutine = requests.length;
+  await button("Schedules").click();
+  await button("New routine").click();
+  await win.getByLabel("Routine name").fill("Check session coverage");
+  await win
+    .getByLabel("Agent instruction")
+    .fill("Add tests for any missing session restoration cases.");
+  await win.getByLabel("Editable files").fill("session.test.js");
+  await win.getByLabel("Time", { exact: true }).fill("09:00");
+  await win.screenshot({ path: "release/routine-editor.png", scale: "css" });
+  await button("Preview routine").click();
+  await win
+    .getByRole("dialog")
+    .getByText("node --check session.js", { exact: false })
+    .waitFor();
+  await win.screenshot({ path: "release/routine-sample.png", scale: "css" });
+  await button("Approve & enable").click();
+  const schedules = win.getByRole("dialog", { name: "Schedules", exact: true });
+  await schedules.getByRole("button", { name: "Pause", exact: true }).click();
+  await schedules
+    .getByRole("button", { name: "Resume", exact: true })
+    .waitFor();
+  assert.equal(requests.length, beforeRoutine);
+  await schedules.getByRole("button", { name: "Run now", exact: true }).click();
+  await schedules
+    .getByText("No changes", { exact: true })
+    .waitFor({ timeout: 60000 });
+  assert.equal(requests.length, beforeRoutine + 1);
+  await win.screenshot({ path: "release/schedules.png", scale: "css" });
+  await schedules.getByRole("button", { name: "Remove", exact: true }).click();
+  await button("Confirm removal").click();
+  await win.getByText("No scheduled work").waitFor();
+  await button("Close panel").click();
   await rows.first().click({ button: "right" });
   await win.getByRole("menuitem", { name: "Quick look" }).waitFor();
   await win.keyboard.press("Escape");

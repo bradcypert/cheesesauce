@@ -529,3 +529,56 @@ test("changing the assigned agent invalidates a queued approval even with the sa
   assert.equal(f.alternateCalls.length, 0);
   assert.deepEqual(f.started, ["alpha"]);
 });
+
+test("future approvals never occupy a slot or displace immediate work, and survive cancellation and restart", async (t) => {
+  const { tasks, started, plan, approve, task, release, make } =
+    await fixture(t);
+  const [a, b, c, d] = [
+    await plan("a"),
+    await plan("b"),
+    await plan("later"),
+    await plan("now"),
+  ];
+  await Promise.all([approve(a), approve(b)]);
+  await until(() => started.length === 2);
+  const set = () =>
+    tasks.handle({
+      type: "approve",
+      id: c,
+      version: 1,
+      plan: task(c).plan,
+      schedule: { at: Date.now() + 3600000, zone: "UTC" },
+    });
+  await set();
+  const entry = task(c).queue!.id;
+  await tasks.handle({
+    type: "queue",
+    id: c,
+    entry,
+    operation: "reschedule",
+    schedule: { at: Date.now() + 7200000, zone: "UTC" },
+  });
+  await assert.rejects(
+    tasks.handle({ type: "queue", id: c, entry, operation: "now" }),
+  );
+  release.get("a")!();
+  await until(() => task(a).phase === "review");
+  await approve(d);
+  await until(() => started.includes("now"));
+  assert.equal(started.includes("later"), false);
+  release.get("b")!();
+  release.get("now")!();
+  await until(() => !tasks.busy);
+  const restart = make();
+  await restart.recover();
+  assert.equal(restart.list().find((x) => x.id === c)?.queue?.hold, undefined);
+  const cancel = task(c).queue!.id;
+  await tasks.handle({
+    type: "queue",
+    id: c,
+    entry: cancel,
+    operation: "remove",
+  });
+  assert.equal(task(c).phase, "draft");
+  assert.equal(task(c).version, 1);
+});

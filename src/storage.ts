@@ -1,3 +1,4 @@
+import { routineStore } from "./schedules/store";
 import { journal as workspaceJournal } from "./workspace/journal";
 import type { IssueStorage } from "./issues/desk";
 import { safeStorage } from "electron";
@@ -79,6 +80,7 @@ export function storage(dir: string) {
     },
   };
   const tasks: import("./tasks/service").TaskStore = {
+    ...routineStore(db),
     features: () =>
       db
         .prepare("SELECT data FROM state WHERE key LIKE 'feature:%'")
