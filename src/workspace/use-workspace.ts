@@ -26,7 +26,7 @@ export function useWorkspace(
   const [seen, mark] = useState<Record<string, string>>({}),
     [last, resume] = useState<string>();
   const [preview, inspect] = useState<string>(),
-    [search, find] = useState<"Work" | "Projects" | "Actions">();
+    [search, find] = useState<"Work" | "Projects" | "Actions" | "Archived">();
   const sequence = useRef(0);
   useLayoutEffect(() => {
     setSources([]);

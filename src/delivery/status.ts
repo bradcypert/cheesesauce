@@ -23,6 +23,7 @@ export function matchesPull(t: Task) {
   );
 }
 export function taskStatus(t: Task) {
+  if (t.archived) return "Archived";
   if (t.phase === "draft" && t.awaitingInput) return "Needs input";
   if (t.queue?.schedule) return t.queue.hold ? "Missed start" : "Scheduled";
   if (t.queue) return t.queue.hold ? "Queue on hold" : "Queued";

@@ -1,3 +1,4 @@
+import { StorageButton } from "../archive/Storage";
 import { SchedulesButton, Missed } from "../schedules/view";
 import { LibraryButton } from "../memory/view";
 import { useRowMenu } from "../design/Desktop";
@@ -109,6 +110,7 @@ function meta(i: Item) {
   );
 }
 export function Home({
+  archived = [],
   records,
   items,
   open,
@@ -131,6 +133,7 @@ export function Home({
   preview,
   close,
 }: Props & {
+  archived?: Item[];
   records: LocalRecords;
   page?: ReturnType<typeof import("./ProjectRail").sectionPage>;
   book: Memory;
@@ -155,6 +158,8 @@ export function Home({
     [url, setUrl] = useState(""),
     [problem, setProblem] = useState(""),
     [resolving, setResolving] = useState(false);
+  const [history, showHistory] = useState(false);
+  if (history) items = archived;
   const prefix = page ? page.key + ":" : "";
   const [project, pick] = useState(() => (page ? "" : book.get("project", ""))),
     [pins, pin] = useState<string[]>(() => book.get("pins", [])),
@@ -179,14 +184,19 @@ export function Home({
     ),
     q,
   );
-  const resume = visible.find((i) => i.id === last);
+  const resume = history ? undefined : visible.find((i) => i.id === last);
   const activePins = new Set(pins);
   const [collapsed, fold] = useState<string[]>(() =>
     book.get(prefix + "collapsed", []),
   );
   const [peek, inspect] = useState<string>();
   const filter = useRef<HTMLInputElement>(null);
-  const grouped = outline(visible, pins, q ? [] : collapsed, resume?.id);
+  const grouped = outline(
+    visible,
+    history ? [] : pins,
+    q ? [] : collapsed,
+    resume?.id,
+  );
   const ordered = grouped.flatMap((g) => (g.folded ? [] : g.list));
   const at = peek ? ordered.findIndex((i) => i.id === peek) : -1;
   const scenic = !page || page.section === "Overview";
@@ -282,7 +292,9 @@ export function Home({
         {...actions.handlers([
           { name: "Open", run: () => enter(i) },
           { name: "Quick look", run: () => inspect(i.id) },
-          { name: pinned ? "Unpin" : "Pin to Home", run: togglePin },
+          ...(history
+            ? []
+            : [{ name: pinned ? "Unpin" : "Pin to Home", run: togglePin }]),
           {
             name: "Copy title",
             run: () => void navigator.clipboard.writeText(i.title),
@@ -408,14 +420,16 @@ export function Home({
         >
           <Eye />
         </button>
-        <button
-          aria-label={(pinned ? "Unpin " : "Pin ") + i.title}
-          title={pinned ? "Unpin" : "Pin to Home"}
-          className={"w-pin " + (pinned ? "on" : "")}
-          onClick={togglePin}
-        >
-          {pinned ? <PinOff /> : <Pin />}
-        </button>
+        {!history && (
+          <button
+            aria-label={(pinned ? "Unpin " : "Pin ") + i.title}
+            title={pinned ? "Unpin" : "Pin to Home"}
+            className={"w-pin " + (pinned ? "on" : "")}
+            onClick={togglePin}
+          >
+            {pinned ? <PinOff /> : <Pin />}
+          </button>
+        )}
       </div>
     );
   }
@@ -483,8 +497,20 @@ export function Home({
               <kbd>/</kbd>
             )}
           </label>
+          {page?.section === "Tasks" && (
+            <>
+              <button
+                aria-pressed={history}
+                onClick={() => showHistory((old) => !old)}
+              >
+                Archived ({archived.length})
+              </button>
+              <StorageButton project={page.projectId} />
+            </>
+          )}
           {page?.section === "Overview" && page.projectId && (
             <>
+              <StorageButton project={page.projectId} />
               <SchedulesButton project={page.projectId} />
               <LibraryButton id={page.projectId} />
             </>
@@ -600,12 +626,18 @@ export function Home({
             <h2>
               {project || q
                 ? "No matches"
-                : (page?.empty ?? "Your workspace is ready")}
+                : history
+                  ? "No archived tasks"
+                  : (page?.empty ?? "Your workspace is ready")}
             </h2>
             {project || q ? (
               <button onClick={reset}>Clear filters</button>
             ) : page ? (
-              <p>{page.hint}</p>
+              <p>
+                {history
+                  ? "Archive a finished review to keep its history here."
+                  : page.hint}
+              </p>
             ) : (
               <>
                 <p>

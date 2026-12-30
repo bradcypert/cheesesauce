@@ -1,3 +1,4 @@
+import { ArchiveButton } from "../archive/Review";
 import { SchedulesButton } from "../schedules/view";
 import { useStart } from "../schedules/Once";
 import { when } from "../schedules/time";
@@ -623,6 +624,7 @@ export function TaskView({
             choosing && choice.selected ? choice.selected : assigned(t),
           )}
         </span>
+        {t.phase === "review" && <ArchiveButton task={t} act={act} />}
       </TaskHeader>
       <div className="t-head">
         {!choosing && <ConnectionWarning agent={assigned(t)} />}

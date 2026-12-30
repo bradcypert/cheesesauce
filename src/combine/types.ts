@@ -63,6 +63,7 @@ export function input(t: Task): Picked {
   return { id: t.id, tree: t.revision!.tree };
 }
 export function unavailable(t: Task, first?: Task) {
+  if (t.archived) return "Restore this task first";
   if (t.combined) return "Already a combination";
   if (t.phase !== "review" || t.review?.reviewing)
     return "Finish the current run";

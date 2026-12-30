@@ -25,6 +25,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import {
+  symlinkSync,
+  renameSync,
   mkdtempSync,
   mkdirSync,
   writeFileSync,
@@ -4672,4 +4674,429 @@ test("changed routine permissions block before creating a worktree and a missed 
   await request({ op: "skip", id: first.id, token: blocked.token });
   assert.equal(tasks.routines.list()[0].missed, undefined);
   assert.deepEqual(tasks.routines.list()[0].next, blocked.next);
+});
+
+const archiveOwner = { provider: "a", account: "test" };
+async function archiveFixture(t: import("node:test").TestContext, count = 1) {
+  const fx = fixture(t);
+  const first = await fx.start();
+  const records: Task[] = [];
+  for (let i = 0; i < count; i++) {
+    const id = i ? randomUUID() : first.id;
+    const task: Task = {
+      ...first,
+      id,
+      phase: "review",
+      branch: "cheesesauce/" + id.slice(0, 12),
+      folder: path.join(path.dirname(first.folder), id),
+      checks: [{ command: "test", status: "passed", output: "Saved output" }],
+      review: { history: [], threads: [], serial: 0 },
+    };
+    fx.git(
+      task.root,
+      "worktree",
+      "add",
+      "-b",
+      task.branch,
+      task.folder,
+      task.base.sha,
+    );
+    task.revision = await snapshot(task);
+    fx.storage.save(task);
+    records.push(task);
+  }
+  const app = fx.service();
+  const scan = async () =>
+    (await app.handle({ type: "storage", owner: archiveOwner })).inventory!;
+  const cleanup = (token: string, ...records: Task[]) =>
+    app.handle({
+      type: "cleanup",
+      owner: archiveOwner,
+      token,
+      items: records.map((t) => ({ key: t.id, release: true })),
+    });
+  return { ...fx, app, scan, cleanup, records };
+}
+test("archive keeps the index and edits, reads history offline and never accepts a review", async (t) => {
+  const {
+    app,
+    records: [task],
+    service,
+    git,
+    scan,
+    root,
+    storage,
+  } = await archiveFixture(t);
+  const file = path.join(task.folder, "main.js");
+  writeFileSync(file, "staged");
+  git(task.folder, "add", "main.js");
+  writeFileSync(file, "working");
+  const saved = app.list()[0];
+  saved.review!.history.push({
+    revision: saved.revision!,
+    checks: saved.checks,
+    summary: "First review",
+  });
+  saved.revision = await snapshot(saved);
+  storage.save(saved);
+  await app.handle({ type: "archiveTask", id: task.id, updated: task.updated });
+  assert.equal(app.remoteStatus().length, 0);
+  assert.match((await scan()).folders[0].keep!, /staged/);
+  await assert.rejects(
+    app.handle({ type: "refresh", id: task.id }),
+    /archived/,
+  );
+  const offline = service();
+  const moved = root + "-away";
+  renameSync(root, moved);
+  try {
+    await offline.recover();
+    assert.deepEqual(offline.list()[0], saved);
+    assert.equal(
+      offline.list()[0].review?.history[0].checks[0].output,
+      "Saved output",
+    );
+    assert.equal(offline.list()[0].review?.accepted, undefined);
+    assert.match(offline.list()[0].revision!.patch, /working/);
+  } finally {
+    renameSync(moved, root);
+  }
+  assert.equal(git(task.folder, "show", ":main.js"), "staged");
+  assert.equal(readFileSync(file, "utf8"), "working");
+  git(
+    task.folder,
+    "restore",
+    "--source=HEAD",
+    "--staged",
+    "--worktree",
+    "main.js",
+  );
+  assert.equal((await scan()).folders[0].suggested, true);
+  assert.ok(existsSync(file));
+  await app.handle({ type: "restoreTask", id: task.id, at: saved.archived! });
+  assert.equal(saved.archived, undefined);
+});
+test("worktree cleanup binds a single approval to selected unchanged folders and restores the exact commit", async (t) => {
+  const {
+    app,
+    records: [a, b, c],
+    service,
+    git,
+    scan,
+    cleanup,
+    root,
+  } = await archiveFixture(t, 3);
+  const { token, folders } = await scan();
+  assert.ok(
+    folders.every((r) => r.suggested && !!r.bytes),
+    JSON.stringify(folders),
+  );
+  writeFileSync(path.join(a.folder, "notes"), "keep");
+  const outcomes = (await cleanup(token, a, b)).outcomes!;
+  assert.deepEqual(
+    outcomes.map((o) => o.done),
+    [false, true],
+    JSON.stringify(outcomes),
+  );
+  await assert.rejects(cleanup(token, c), /Preview/);
+  assert.equal(readFileSync(path.join(a.folder, "notes"), "utf8"), "keep");
+  assert.ok(existsSync(c.folder));
+  assert.equal(existsSync(b.folder), false);
+  assert.equal(git(root, "rev-parse", b.branch), b.base.sha);
+  const restarted = service();
+  await restarted.recover();
+  const saved = restarted.list().find((x) => x.id === b.id)!;
+  assert.equal(saved.release?.state, "released");
+  assert.equal(saved.checks[0].output, "Saved output");
+  await restarted.handle({
+    type: "restoreTask",
+    id: b.id,
+    at: saved.archived!,
+  });
+  assert.equal(git(b.folder, "rev-parse", "HEAD"), b.base.sha);
+  assert.equal(saved.archived, undefined);
+  assert.equal(saved.changed, true);
+  assert.equal(
+    readFileSync(path.join(root, "main.js"), "utf8"),
+    "Keep my edits",
+  );
+});
+test("archive rejects ignored files, locked trees, changed accounts, dependencies and stale review state", async (t) => {
+  const {
+    app,
+    records: [a, b],
+    git,
+    scan,
+    cleanup,
+    root,
+    setAccount,
+  } = await archiveFixture(t, 2);
+  writeFileSync(path.join(root, ".git", "info", "exclude"), "scratch\n");
+  writeFileSync(path.join(a.folder, "scratch"), "private");
+  git(root, "worktree", "lock", b.folder);
+  const before = await scan();
+  assert.ok(before.folders.every((r) => r.keep && !r.suggested));
+  await assert.rejects(cleanup(before.token, a), /Invalid/);
+  git(root, "worktree", "unlock", b.folder);
+  const current = await scan();
+  const task = app.list().find((x) => x.id === b.id)!;
+  task.review!.serial++;
+  assert.equal((await cleanup(current.token, b)).outcomes![0].done, false);
+  const p = await scan();
+  setAccount("other");
+  assert.equal((await cleanup(p.token, b)).outcomes![0].done, false);
+  setAccount("test");
+  app.list().find((x) => x.id === a.id)!.combined = {
+    sources: [{ ...input(task), title: "dependency", round: 1 }],
+    original: "",
+    files: [],
+    resolutions: [],
+  };
+  await assert.rejects(
+    app.handle({ type: "archiveTask", id: b.id, updated: b.updated }),
+    /Needed/,
+  );
+  assert.equal(readFileSync(path.join(a.folder, "scratch"), "utf8"), "private");
+  assert.ok(existsSync(b.folder));
+});
+test("archive reconciles interrupted removal without retrying and uses a separate restore when occupied", async (t) => {
+  const {
+    records: [a, b],
+    storage,
+    service,
+    git,
+    root,
+  } = await archiveFixture(t, 2);
+  for (const task of [a, b])
+    storage.save({
+      ...task,
+      archived: 42,
+      release: {
+        state: "removing",
+        head: task.base.sha,
+        tree: task.revision!.tree,
+        at: 42,
+      },
+    });
+  git(root, "worktree", "remove", a.folder);
+  const app = service();
+  await app.recover();
+  assert.equal(app.list().find((x) => x.id === b.id)!.release, undefined);
+  assert.ok(existsSync(b.folder));
+  mkdirSync(a.folder);
+  writeFileSync(path.join(a.folder, "mine"), "keep");
+  const restore = { type: "restoreTask", id: a.id, at: 42 } as const;
+  assert.ok((await app.handle(restore)).restoreConflict);
+  await app.handle({ ...restore, separate: true });
+  const actual = app.list().find((x) => x.id === a.id)!;
+  assert.notEqual(actual.branch, a.branch);
+  assert.equal(git(actual.folder, "rev-parse", "HEAD"), a.base.sha);
+  assert.equal(readFileSync(path.join(a.folder, "mine"), "utf8"), "keep");
+});
+
+test("archive batches can keep edits, protect links, and skip a changed branch without leaking account details", async (t) => {
+  const {
+    app,
+    records: [a, b, c],
+    git,
+    root,
+    scan,
+    cleanup,
+    storage,
+    service,
+  } = await archiveFixture(t, 3);
+  const link = path.join(a.folder, "linked");
+  symlinkSync(root, link, process.platform === "win32" ? "junction" : "dir");
+  writeFileSync(path.join(b.folder, "mine.txt"), "private notes");
+  const first = await scan();
+  assert.match(first.folders.find((f) => f.id === a.id)!.keep!, /link/);
+  assert.equal(
+    first.folders.find((f) => f.id === a.id)!.bytes,
+    first.folders.find((f) => f.id === c.id)!.bytes,
+  );
+  const kept = await app.handle({
+    type: "cleanup",
+    owner: archiveOwner,
+    token: first.token,
+    items: [{ key: b.id, release: false }],
+  });
+  assert.equal(kept.outcomes![0].done, true);
+  assert.ok(kept.tasks.find((x) => x.id === b.id)?.archived);
+  assert.equal(
+    readFileSync(path.join(b.folder, "mine.txt"), "utf8"),
+    "private notes",
+  );
+  const again = await scan();
+  git(
+    c.folder,
+    "-c",
+    "user.email=test@example.invalid",
+    "-c",
+    "user.name=Tester",
+    "commit",
+    "--allow-empty",
+    "-m",
+    "Moved",
+  );
+  assert.equal((await cleanup(again.token, c)).outcomes![0].done, false);
+  assert.ok(existsSync(c.folder));
+  const other = {
+    ...a,
+    account: "different",
+    combined: {
+      sources: [{ ...input(c), round: 1, title: "private" }],
+      original: "",
+      files: [],
+      resolutions: [],
+    },
+  };
+  storage.save(other);
+  const report = (
+    await service().handle({ type: "storage", owner: archiveOwner })
+  ).inventory!;
+  assert.equal(report.folders.length, 2);
+  const blocked = report.folders.find((r) => r.id === c.id)!;
+  assert.match(blocked.blocked!, /Needed/);
+  assert.equal(blocked.dependent, undefined);
+  assert.ok(!JSON.stringify(report).includes(a.id));
+});
+test("worktree cleanup and restore of a merged task keep prior rounds and require a fresh check", async (t) => {
+  const {
+    app,
+    records: [record],
+    git,
+    root,
+    scan,
+    cleanup,
+  } = await archiveFixture(t);
+  const task = app.list()[0];
+  task.review!.history.push({
+    revision: task.revision!,
+    checks: task.checks,
+    summary: "Earlier checks",
+  });
+  writeFileSync(path.join(task.folder, "main.js"), "module.exports = 43;\n");
+  git(task.folder, "add", "main.js");
+  git(
+    task.folder,
+    "-c",
+    "user.email=test@example.invalid",
+    "-c",
+    "user.name=Test",
+    "commit",
+    "-m",
+    "Finish task",
+  );
+  const sha = git(task.folder, "rev-parse", "HEAD");
+  task.revision = await snapshot(task);
+  task.plan.checks = ["node --check main.js"];
+  task.delivery = {
+    commits: [{ sha, tree: task.revision.tree, message: "Finish task" }],
+    pushed: sha,
+    pull: { number: 22, url: "https://example.invalid/pull/22" },
+    lifecycle: { stage: "merged", head: sha, checked: Date.now() },
+  };
+  task.review!.accepted = task.revision.tree;
+  const p = await scan();
+  assert.ok(p.folders[0].suggested);
+  assert.equal((await cleanup(p.token, record)).outcomes![0].done, true);
+  git(root, "branch", "-f", task.branch, task.base.sha);
+  const restore = {
+    type: "restoreTask",
+    id: task.id,
+    at: task.archived!,
+  } as const;
+  assert.ok((await app.handle(restore)).restoreConflict);
+  const originalBranch = task.branch;
+  await app.handle({ ...restore, separate: true });
+  assert.equal(git(root, "rev-parse", originalBranch), task.base.sha);
+  assert.equal(git(task.folder, "rev-parse", "HEAD"), sha);
+  assert.equal(task.review?.history[0].summary, "Earlier checks");
+  assert.ok(task.requiresChecks);
+  const request = { id: task.id, tree: task.revision!.tree };
+  await assert.rejects(
+    app.handle({ ...request, type: "accept", serial: task.review!.serial }),
+    /Rerun checks/,
+  );
+  await app.handle({
+    ...request,
+    type: "rerun",
+    reviewSerial: task.review!.serial,
+  });
+  for (let i = 0; i < 1000 && app.busy; i++) await wait(20);
+  assert.equal(task.checks[0].status, "passed", task.error ?? task.run?.reason);
+  assert.equal(task.requiresChecks, undefined);
+  assert.equal(task.changed, false);
+  assert.equal(task.review?.accepted, undefined);
+  assert.equal(task.delivery?.lifecycle?.stage, "merged");
+});
+
+test("archive protects scheduled work, deliveries, project roots and older feature worktrees", async (t) => {
+  const {
+    app,
+    storage,
+    scan,
+    cleanup,
+    records: [a, b],
+  } = await archiveFixture(t, 2);
+  const current = app.list().find((x) => x.id === a.id)!;
+  const archive = {
+    type: "archiveTask",
+    id: a.id,
+    updated: a.updated,
+  } as const;
+  for (const phase of [
+    "queued",
+    "paused",
+    "implementing",
+    "testing",
+  ] as const) {
+    current.phase = phase;
+    await assert.rejects(app.handle(archive), /Finish/);
+  }
+  current.phase = "review";
+  current.delivery = { commits: [], pendingPush: a.base.sha };
+  await assert.rejects(app.handle(archive), /pending delivery/);
+  current.delivery = undefined;
+  const p = await scan();
+  storage.projectRoots = () => [current.folder];
+  assert.equal((await cleanup(p.token, a)).outcomes![0].done, false);
+  assert.ok(existsSync(current.folder));
+  storage.projectRoots = () => [];
+  current.combined = {
+    sources: [],
+    files: [],
+    original: "",
+    resolutions: [],
+    updates: [
+      {
+        workspace: current.id,
+        folder: b.folder,
+        branch: b.branch,
+        old: b.base,
+        featureVersion: 1,
+        tree: b.revision!.tree,
+        target: current.base.sha,
+        candidate: current.revision!.tree,
+        resolutions: [],
+        at: 123,
+      },
+    ],
+  };
+  const history = await scan();
+  const past = history.folders.find((r) => r.previous)!;
+  assert.equal(past.tree, b.revision!.tree);
+  assert.equal(past.id, a.id);
+  assert.ok(past.bytes);
+  assert.match(past.blocked!, /Earlier feature/);
+  await assert.rejects(
+    app.handle({
+      type: "cleanup",
+      owner: archiveOwner,
+      token: history.token,
+      items: [{ key: past.key, release: true }],
+    }),
+    /Invalid/,
+  );
+  assert.ok(existsSync(b.folder));
 });

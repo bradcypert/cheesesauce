@@ -7,6 +7,8 @@ import path from "node:path";
 
 export async function verifyLocal(t: Task) {
   if (
+    t.archived ||
+    t.requiresChecks ||
     t.phase !== "review" ||
     !t.revision ||
     t.review?.accepted !== t.revision.tree
@@ -23,7 +25,11 @@ export async function verifyLocal(t: Task) {
     branch.trim() !== "refs/heads/" + t.branch ||
     t.branch !==
       "cheesesauce/" +
-        (t.combined?.updates?.at(-1)?.workspace ?? t.id).slice(0, 12)
+        (
+          t.restoredWorkspace ??
+          t.combined?.updates?.at(-1)?.workspace ??
+          t.id
+        ).slice(0, 12)
   )
     throw Error("The task branch changed. Check the worktree.");
   const head = current.trim(),

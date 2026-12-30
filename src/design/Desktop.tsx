@@ -1,3 +1,4 @@
+import { StorageButton } from "../archive/Storage";
 import {
   useLayoutEffect,
   useRef,
@@ -77,6 +78,7 @@ export function DesktopSettings({
           <SlidersHorizontal />
           Appearance
         </button>
+        <StorageButton close={() => show()} />
       </nav>
       <div className="i-scroll" key={tab}>
         {tab === "Keyboard shortcuts" ? (

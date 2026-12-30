@@ -105,6 +105,10 @@ export function agentLabel(a: Assignment) {
   return name + " · " + a.model;
 }
 export type Task = {
+  archived?: number;
+  restoredWorkspace?: string;
+  requiresChecks?: boolean;
+  release?: import("../archive/model").Release;
   memory?: Selection;
   // provider/account remain the workspace owner, even when another agent runs.
   executor?: Assignment;
@@ -170,6 +174,7 @@ export function currentChecks(t: Task) {
   return t.changed || t.combined?.stale ? [] : t.checks;
 }
 export type TaskAction =
+  | import("../archive/model").ArchiveAction
   | {
       type: "routine";
       owner: import("../workspace/model").Audience;
@@ -279,6 +284,9 @@ export type TaskAction =
   | { type: "stop"; id: string; operation: string }
   | { type: "refresh" | "open"; id: string };
 export type Result = {
+  inventory?: import("../archive/model").Inventory;
+  outcomes?: import("../archive/model").Outcome[];
+  restoreConflict?: string;
   routines?: Routine[];
   sample?: Sample;
   merges?: import("../features/merges").MergeReport;

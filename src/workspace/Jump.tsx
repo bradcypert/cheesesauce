@@ -26,7 +26,7 @@ import { find, symbols } from "./view";
 import type { Memory } from "./memory";
 import type { Creation } from "./ProjectRail";
 
-type Mode = "Work" | "Projects" | "Actions";
+type Mode = "Work" | "Projects" | "Actions" | "Archived";
 type Choice = {
   id: string;
   title: string;
@@ -38,6 +38,7 @@ type Choice = {
   shortcut?: string;
 };
 export function Jump({
+  archived = [],
   items,
   open,
   close,
@@ -54,6 +55,7 @@ export function Jump({
   activity,
   locked,
 }: {
+  archived?: Item[];
   items: Item[];
   open: (i: Item) => void;
   close: () => void;
@@ -77,9 +79,9 @@ export function Jump({
   const choices: Choice[] = [];
   const mod = navigator.platform.includes("Mac") ? "⌘" : "Ctrl";
   const context = project?.name ?? "All work";
-  const modes: Mode[] = ["Work", "Projects", "Actions"];
-  if (mode === "Work") {
-    for (const i of find(items, q))
+  const modes: Mode[] = ["Work", "Projects", "Actions", "Archived"];
+  if (mode === "Work" || mode === "Archived") {
+    for (const i of find(mode === "Archived" ? archived : items, q))
       choices.push({
         id: i.id,
         title: i.title,
@@ -206,7 +208,7 @@ export function Jump({
     });
   const terms = q.toLowerCase().trim().split(/\s+/);
   const results =
-    mode === "Work"
+    mode === "Work" || mode === "Archived"
       ? choices
       : choices.filter((c) =>
           terms.every((word) =>
@@ -238,7 +240,7 @@ export function Jump({
   const label =
     mode === "Projects"
       ? "Switch project"
-      : mode === "Work"
+      : mode === "Work" || mode === "Archived"
         ? "Find work"
         : "Find action";
   return (
@@ -264,7 +266,9 @@ export function Jump({
             e.preventDefault();
             tab(
               modes[
-                (modes.indexOf(mode) + (e.key === "ArrowLeft" ? 2 : 1)) % 3
+                (modes.indexOf(mode) +
+                  (e.key === "ArrowLeft" ? modes.length - 1 : 1)) %
+                  modes.length
               ],
             );
           }
@@ -285,6 +289,7 @@ export function Jump({
             placeholder={
               {
                 Work: "Title, project, issue or PR",
+                Archived: "Archived task, issue or PR",
                 Projects: "Project, repository or branch",
                 Actions: "What would you like to do?",
               }[mode]

@@ -141,6 +141,8 @@ export function taskItem(t: Task): Item {
       .filter(Boolean)
       .join(" "),
   };
+  if (t.archived)
+    return { ...item, action: "Read saved review", updated: t.archived };
   function decision(
     priority: number,
     icon: Item["icon"],
@@ -336,7 +338,7 @@ export function localItems(
   running?: string,
 ): Item[] {
   return [
-    ...tasks.map(taskItem),
+    ...tasks.filter((t) => !t.archived).map(taskItem),
     ...sessions.map((s): Item => ({
       id: "session:" + s.id,
       title: s.title,
@@ -382,6 +384,7 @@ export function combine(
   incoming: Incoming[],
   seen: Record<string, string>,
 ): Item[] {
+  tasks = tasks.filter((t) => !t.archived);
   const items = base.map((i) => ({ ...i })),
     byId = new Map(items.map((i) => [i.id, i]));
   const merged = new Map<string, Item>();

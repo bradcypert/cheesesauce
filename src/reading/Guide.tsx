@@ -32,6 +32,7 @@ import { outline, expand, generated, type Unit } from "./outline";
 import { Inspect, words, type Read, type Selection } from "./Inspect";
 
 type Props = {
+  offline?: boolean;
   focusMode: [boolean, (enabled: boolean) => void];
   tools?: ReactNode;
   closePanel?: () => void;
@@ -51,6 +52,7 @@ type Props = {
   include?: (ref: import("./types").ReviewExcerpt) => void;
 };
 export function Guide({
+  offline,
   focusMode: [focused, concentrate],
   tools,
   closePanel,
@@ -172,7 +174,8 @@ export function Guide({
   const read: Read = (req) => window.desktop.reading(owner, { ...req, source });
   useEffect(
     () => () => {
-      if (source.kind === "local") void read({ type: "close" }).catch(() => {});
+      if (!offline && source.kind === "local")
+        void read({ type: "close" }).catch(() => {});
     },
     [version],
   );
@@ -345,6 +348,18 @@ export function Guide({
   }, [!!panel]);
   const shown = drawer ?? (!focused && !selection && !panel);
 
+  if (offline && !files.length)
+    return (
+      <div className="g-shell">
+        <div className="g-bar i-line">
+          {tools}
+          <span>No file changes</span>
+        </div>
+        <div className="r-scroll" ref={body}>
+          {children}
+        </div>
+      </div>
+    );
   const sidePanel = selection ? (
     <Inspect
       include={include}
@@ -522,7 +537,7 @@ export function Guide({
             <small>
               J next unread{!locked && " · C comment"}
               <br />
-              Select a name to inspect it.
+              {!offline && "Select a name to inspect it."}
             </small>
           </nav>
         )}
@@ -576,7 +591,7 @@ export function Guide({
                       name: "Go to first change",
                       run: () => jump(i, grouped.get(i)?.[0]),
                     },
-                    ...(visible && f.rows.length
+                    ...(!offline && visible && f.rows.length
                       ? [
                           {
                             name: whole[i] ? "Diff only" : "Whole file",
@@ -596,7 +611,7 @@ export function Guide({
                   {!visible && <small>{reason}</small>}
                   <span className="r-pass">+{f.added}</span>
                   <span className="r-fail">−{f.removed}</span>
-                  {visible && f.rows.length > 0 && (
+                  {!offline && visible && f.rows.length > 0 && (
                     <button
                       disabled={loading !== undefined}
                       onClick={(e) => {
@@ -692,11 +707,13 @@ export function Guide({
                               : line.kind === "del"
                                 ? "-"
                                 : " "}
-                            {words(
-                              line.text,
-                              { path, side, line: num, column: 0 },
-                              inspect,
-                            )}
+                            {offline
+                              ? line.text
+                              : words(
+                                  line.text,
+                                  { path, side, line: num, column: 0 },
+                                  inspect,
+                                )}
                           </code>
                         </div>
                         {j !== undefined && after(i, j, range)}

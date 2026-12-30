@@ -101,6 +101,7 @@ export class FixSession {
       return (
         t.provider === this.owner.provider &&
         t.account === this.owner.account &&
+        !t.archived &&
         t.phase === "review" &&
         !!t.revision &&
         t.revision.tree === t.review?.accepted &&

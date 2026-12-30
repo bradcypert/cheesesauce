@@ -339,6 +339,7 @@ export class Reading {
     } else {
       const t = this.tasks().find(
         (t) =>
+          !t.archived &&
           t.id === s.task &&
           t.account === owner.account &&
           t.provider === owner.provider,

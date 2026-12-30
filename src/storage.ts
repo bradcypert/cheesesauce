@@ -81,6 +81,16 @@ export function storage(dir: string) {
   };
   const tasks: import("./tasks/service").TaskStore = {
     ...routineStore(db),
+    // A worktree can itself have been registered as a project in another account.
+    projectRoots: () =>
+      db
+        .prepare("SELECT data FROM state WHERE key LIKE 'projects:%'")
+        .all()
+        .flatMap((row) =>
+          (JSON.parse(String(row.data)) as { root: string }[]).map(
+            (p) => p.root,
+          ),
+        ),
     features: () =>
       db
         .prepare("SELECT data FROM state WHERE key LIKE 'feature:%'")

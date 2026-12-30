@@ -1,3 +1,4 @@
+import { ArchiveButton } from "../archive/Review";
 import { SchedulesButton } from "../schedules/view";
 import { when } from "../schedules/time";
 import {
@@ -410,8 +411,17 @@ export function Review({
           <FolderOpen />
           Open folder
         </button>
+        <ArchiveButton task={t} act={act} />
       </TaskHeader>
       <MemoryNotice choice={memory} source={t.id} />
+      {t.requiresChecks && (
+        <Note tone="info">
+          Restored worktree. Previous checks are historical.{" "}
+          <button onClick={() => show("report")}>
+            Review and rerun checks
+          </button>
+        </Note>
+      )}
       <div className={"r-title" + (focusMode[0] ? " reading-title" : "")}>
         <h2 title={t.fix?.title ?? t.issue.title}>
           {t.fix?.title ?? t.issue.title}
@@ -804,7 +814,7 @@ export function Review({
             {!approval && (
               <Button
                 kind={chosen.length ? "quiet" : "primary"}
-                disabled={locked || !!draft || approval}
+                disabled={locked || !!draft || approval || t.requiresChecks}
                 onClick={() => show("accept")}
               >
                 <Check />

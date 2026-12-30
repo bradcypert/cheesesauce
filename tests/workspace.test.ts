@@ -4,6 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { journal } from "../src/workspace/journal";
 import {
   combine,
+  localItems,
   taskItem,
   reviewKey,
   type Incoming,
@@ -399,4 +400,20 @@ test("a successful scan capped at three pages is fresh and cacheable", async () 
   assert.ok(result.limited);
   await discovery.discover(false);
   assert.equal(requests, 3);
+});
+
+test("archived reviews stay directly addressable without suppressing new incoming activity", () => {
+  const saved: Task = {
+    ...task,
+    phase: "review",
+    archived: 123,
+    changed: true,
+  };
+  assert.deepEqual(localItems([saved], []), []);
+  assert.equal(taskItem(saved).group, "Recent");
+  assert.equal(taskItem(saved).view?.id, saved.id);
+  assert.equal(taskItem(saved).reason, "Archived");
+  const [incoming] = combine([], [saved], [row], {});
+  assert.equal(incoming.group, "Incoming");
+  assert.equal(incoming.source?.id, row.id);
 });

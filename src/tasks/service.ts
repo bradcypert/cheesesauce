@@ -1,3 +1,4 @@
+import { TaskArchive } from "../archive/service";
 import { createHash, randomUUID } from "node:crypto";
 import { Routines } from "../schedules/service";
 import type { Routine, Recipe } from "../schedules/model";
@@ -68,6 +69,7 @@ export interface TaskStore {
   routines?(): Routine[];
   saveRoutine?(id: string, r?: Routine, t?: Task): void;
   features?(): Feature[];
+  projectRoots?(): string[];
   saveFeature?(
     f: Feature,
     sharing?: import("../features/share-model").RecordData,
@@ -79,6 +81,8 @@ export interface TaskStore {
   save(t: Task): void;
 }
 export class Tasks {
+  private archive: TaskArchive;
+  private operations = new Map<string, number>();
   readonly features: Features;
   readonly routines: Routines;
   private lastTick?: number;
@@ -113,6 +117,21 @@ export class Tasks {
     private now: () => number = Date.now,
   ) {
     this.tasks = store.list();
+    this.archive = new TaskArchive(
+      this.root,
+      () => this.tasks,
+      () => this.list(),
+      () => store.features?.() ?? this.features.all(),
+      () => store.projectRoots?.() ?? [],
+      (id) =>
+        this.operations.has(id) ||
+        this.runs.has(id) ||
+        this.checking.has(id) ||
+        this.groups.busy ||
+        this.features.busy,
+      (t) => store.save(t),
+      notify,
+    );
     this.features = new Features(
       store,
       () => this.list(),
@@ -398,6 +417,7 @@ export class Tasks {
     await this.routines.tick(now, missed, previous);
   }
   changeAccount() {
+    this.archive.reset();
     this.lastTick = undefined;
     this.routines.suspend();
     this.merges.changeAccount();
@@ -407,6 +427,7 @@ export class Tasks {
     this.lastTick = this.now();
     await this.tick(true);
     this.merges.recover();
+    await this.archive.recover();
     // Do not open another account's worktrees or hold the account switch
     // lock for background Git operations while signed out.
     for (const t of this.list().filter((t) => t.phase === "review"))
@@ -414,6 +435,7 @@ export class Tasks {
   }
   remoteStatus(): RemoteTask[] {
     return this.list()
+      .filter((t) => !t.archived)
       .map((t) => {
         const c = this.runs.get(t.id);
         const checks = currentChecks(t);
@@ -452,6 +474,7 @@ export class Tasks {
   }
   get busy() {
     return (
+      this.archive.busy ||
       this.features.busy ||
       this.groups.busy ||
       this.queue.busy ||
@@ -475,6 +498,7 @@ export class Tasks {
       for (const other of this.tasks) {
         const g = other.combined;
         if (
+          other.archived ||
           !g ||
           g.stale ||
           other.phase !== "review" ||
@@ -519,6 +543,7 @@ export class Tasks {
     return this.chosen;
   }
   private async refresh(t: Task) {
+    if (t.archived || this.archive.locked(t.id)) return;
     if (this.checking.has(t.id) || this.runs.has(t.id)) return;
     this.checking.add(t.id);
     try {
@@ -543,6 +568,8 @@ export class Tasks {
   }
   private async reviewAction(t: Task, a: ReviewAction) {
     verify(t, a);
+    if (a.type === "accept" && t.requiresChecks)
+      throw Error("Rerun checks on the restored worktree first.");
     if (this.runs.has(t.id) || this.checking.has(t.id))
       throw Error("Wait for the current operation.");
     if (a.type === "accept" || a.type === "revise" || a.type === "analyze") {
@@ -710,6 +737,8 @@ export class Tasks {
       "Plan a focused fix for the selected PR findings. Include regression checks and explain how each finding will be verified.";
     if (linked) {
       if (
+        linked.archived ||
+        this.archive.locked(linked.id) ||
         this.checking.has(linked.id) ||
         this.runs.has(linked.id) ||
         !!linked.combined ||
@@ -975,6 +1004,47 @@ export class Tasks {
   }
   async handle(
     a: TaskAction,
+    open?: (folder: string) => Promise<string>,
+  ): Promise<Result> {
+    if (a.type === "restoreTask") {
+      const result = await this.archive.handle(a);
+      const t = this.list().find((t) => t.id === a.id);
+      if (t && !t.archived) await this.refresh(t);
+      return { ...result, tasks: this.list() };
+    }
+    if (
+      a.type === "archiveTask" ||
+      a.type === "storage" ||
+      a.type === "cleanup" ||
+      a.type === "showFolder"
+    )
+      return this.archive.handle(a, open);
+    if (
+      "id" in a &&
+      (this.archive.locked(a.id) ||
+        this.list().some((t) => t.id === a.id && t.archived))
+    )
+      throw Error(
+        "Open the archived task and restore it before making changes.",
+      );
+    if (this.archive.busy && ("picks" in a || "feature" in a))
+      throw Error("Wait for worktree maintenance to finish.");
+    const ids =
+      "id" in a ? [a.id] : "picks" in a ? a.picks.map((p) => p.id) : [];
+    for (const id of ids)
+      this.operations.set(id, (this.operations.get(id) ?? 0) + 1);
+    try {
+      return await this.dispatch(a, open);
+    } finally {
+      for (const id of ids) {
+        const count = this.operations.get(id)! - 1;
+        if (count) this.operations.set(id, count);
+        else this.operations.delete(id);
+      }
+    }
+  }
+  private async dispatch(
+    a: Exclude<TaskAction, import("../archive/model").ArchiveAction>,
     open?: (folder: string) => Promise<string>,
   ): Promise<Result> {
     if (a.type === "routine") {

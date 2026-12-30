@@ -1,3 +1,6 @@
+import { StorageButton, StorageProvider } from "./archive/Storage";
+import { SavedReview } from "./archive/Review";
+import { taskItem as archivedItem } from "./workspace/model";
 import { ScheduleProvider } from "./schedules/view";
 import {
   MemoryProvider,
@@ -991,7 +994,11 @@ function App() {
     <div
       className={active ? "shell has-activity" : "shell"}
       onChange={(e) => {
-        if (task && !(e.target as HTMLElement).closest("dialog"))
+        if (
+          task &&
+          !task.archived &&
+          !(e.target as HTMLElement).closest("dialog")
+        )
           ws.worked("task:" + task.id);
       }}
     >
@@ -1555,6 +1562,15 @@ function App() {
               );
             }
           }}
+          archived={tasks.list
+            .filter(
+              (t) =>
+                t.archived &&
+                (!project ||
+                  index.includes(project, { kind: "task", id: t.id })),
+            )
+            .map(archivedItem)
+            .map(index.locate)}
           page={page}
           key={(page?.key ?? "home") + JSON.stringify(owner)}
           {...ws.props}
@@ -1596,7 +1612,7 @@ function App() {
       {groupSeed && active && (
         <Combine
           seed={groupSeed.task}
-          tasks={tasks.list}
+          tasks={tasks.list.filter((t) => !t.archived)}
           act={tasks.act}
           capacity={tasks.capacity}
           book={book}
@@ -1635,6 +1651,10 @@ function App() {
           projects={projects}
           project={project}
           change={switchProject}
+          archived={tasks.list
+            .filter((t) => t.archived)
+            .map(archivedItem)
+            .map(index.locate)}
           items={[...features.items, ...ws.items].map(index.locate)}
           open={openItem}
           close={() => ws.find(undefined)}
@@ -1670,7 +1690,20 @@ function App() {
           close={() => showImport(false)}
         />
       )}
-      {task?.phase === "review" && task.revision ? (
+      {task?.archived ? (
+        <SavedReview
+          key={task.id}
+          task={task}
+          act={tasks.act}
+          book={book}
+          back={leaveTask}
+          toggle={() => toggle(!panel)}
+          capture={() => capture("create")}
+          related={related}
+          fromHome={nav.fromBoard}
+          backLabel={returnTo.current?.section}
+        />
+      ) : task?.phase === "review" && task.revision ? (
         <Review
           combine={() => combine({ task })}
           source={(id) => visitActivity({ view: { kind: "task", id } })}
@@ -1856,6 +1889,7 @@ function App() {
               <>
                 <div className="row">
                   <h2>Connection settings</h2>
+                  {active && <StorageButton close={() => show(false)} />}
                   <button aria-label="Close" onClick={() => show(false)}>
                     <X />
                   </button>
@@ -2017,23 +2051,25 @@ function App() {
               }
             }}
           >
-            <ScheduleProvider
-              model={model?.id ?? ""}
-              tasks={tasks.list}
-              routines={tasks.routines}
-              act={tasks.act}
-              open={(id) => {
-                displayActivity(false);
-                openTask(id);
-              }}
-            >
-              <CurrentProject.Provider value={project}>
-                {!panel && activityControl}
-                <ScreenContext.Provider value={screens}>
-                  {shell}
-                </ScreenContext.Provider>
-              </CurrentProject.Provider>
-            </ScheduleProvider>
+            <StorageProvider tasks={tasks.list} act={tasks.act} open={openTask}>
+              <ScheduleProvider
+                model={model?.id ?? ""}
+                tasks={tasks.list}
+                routines={tasks.routines}
+                act={tasks.act}
+                open={(id) => {
+                  displayActivity(false);
+                  openTask(id);
+                }}
+              >
+                <CurrentProject.Provider value={project}>
+                  {!panel && activityControl}
+                  <ScreenContext.Provider value={screens}>
+                    {shell}
+                  </ScreenContext.Provider>
+                </CurrentProject.Provider>
+              </ScheduleProvider>
+            </StorageProvider>
           </MemoryProvider>
         </ProjectContext.Provider>
       </AgentContext.Provider>

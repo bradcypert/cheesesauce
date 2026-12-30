@@ -228,6 +228,51 @@ export async function testExplore(app, win, requests) {
     true,
   );
   await win.setViewportSize({ width: 1180, height: 792 });
+  await button("Storage").click();
+  const storage = win.getByRole("dialog", { name: "Storage" });
+  const routine = storage
+    .locator("article")
+    .filter({ hasText: "Check session coverage" });
+  await routine.waitFor();
+  await win.screenshot({ path: "release/storage.png", scale: "css" });
+  await button("Clear selection").click();
+  await routine.getByRole("combobox").selectOption("release");
+  await button("Review selection").click();
+  await button("Approve cleanup").click();
+  await storage.getByText(/1 completed/).waitFor();
+  await button("Close panel").click();
+  await button("Tasks").click();
+  await button(/^Archived \(/).click();
+  await rows.filter({ hasText: "Check session coverage" }).click();
+  await button("Restore worktree").waitFor();
+  await win.reload();
+  await win.getByText(/Saved review · R1/).waitFor();
+  await win.screenshot({ path: "release/saved-review.png", scale: "css" });
+  await button("Restore worktree").click();
+  await button("Archive task").waitFor();
+  await button("Overview").click();
+  assert.equal(requests.length, beforeRoutine + 1);
+  await rows.filter({ hasText: "Restore saved sessions" }).click();
+  await button("Archive task").click();
+  await button("Archive and keep files").click();
+  await win
+    .locator(".saved-review")
+    .getByText(/Check the missing session fallback/)
+    .waitFor();
+  await win.screenshot({ path: "release/archived-diff.png", scale: "css" });
+  await button("Overview").click();
+  await win.keyboard.press("Control+k");
+  await win
+    .getByRole("dialog")
+    .getByRole("button", { name: "Archived", exact: true })
+    .click();
+  await win
+    .getByRole("dialog")
+    .getByText("Restore saved sessions", { exact: true })
+    .click();
+  await button("Unarchive").click();
+  assert.equal(await draft.inputValue(), "Check the missing session fallback.");
+  await button("Overview").click();
   await rows
     .filter({ hasText: "Session history disappears after a restart" })
     .press("Enter");

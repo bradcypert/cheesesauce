@@ -1224,3 +1224,46 @@ Show the time zone and next dates before saving. Keep recurring work at the chos
 ### Exit demo
 
 Use a fake clock, simulated agents and disposable repositories on Linux, macOS and Windows. Schedule a one-time plan while both slots are occupied. Show that immediate work can still start before it is due. Change a selected memory and confirm the scheduled task holds before sending. Run a weekday routine against a newer local commit, inspect its isolated test changes and reject an edit outside the approved file. Sleep through several occurrences, reopen twice, run one missed occurrence and verify exactly one task was created. Exercise both daylight saving transitions, account switches, cancellation, interrupted dispatch and a no-change outcome. Confirm no public writes or extra downloads occurred.
+
+## Milestone 27 · Archive finished work and reclaim disk space
+
+**Confirmed direction.** Archive finished tasks and reclaim disk space while preserving changes and review history.
+
+- **Archive and keep edits.** Archiving moves a task out of active views and leaves its worktree intact. If it has uncommitted changes, keep the worktree until the developer resolves them. Saved reviews remain readable even after cleanup.
+- **Suggest cleanup and approve a batch.** Cheesesauce suggests eligible worktrees, shows estimated savings and lets the developer select which to remove. One approval covers only the selected folders in that preview. Resolving edits can make an archived worktree eligible for a later suggestion. It never triggers removal.
+
+### The first five minutes
+
+Open **Storage** from a project’s Overview or across projects from Settings. See how much space task worktrees use, how much is eligible for cleanup and what needs attention. A row explains why the folder exists, when it was last used, its estimated size and exactly what would remain. Include local tasks, merged PRs and past routine runs. Offer the same **Archive** action from a completed review.
+
+| Example | Proposed action | What I can do next |
+| --- | --- | --- |
+| Merged PR with a verified clean worktree | Archive and free space | Reopen the saved review or restore the worktree |
+| Routine that passed with no changes | Archive and free space | See the run report in schedule history |
+| Finished task with uncommitted edits, including locally accepted changes | Archive and keep files | Open the folder or return to review |
+| A change used by an active feature or combined review | Keep available | Jump to the dependent work |
+| Missing, moved or unrecognized folder | Leave untouched | Inspect the stored record and reconnect the project |
+
+Preview the selected actions and estimated savings together. Show which folders will go away, what stays on disk, and which tasks will only be archived. After confirmation, report the outcome for each item. A task changed since preview stays intact. Keep other eligible items moving.
+
+### Build order
+
+1. **Archive and find again.** Store archive state separately from the task phase and worktree state. Hide archived work from active project lists, Home, Activity and resume suggestions. Add an **Archived** filter to Tasks and Find work. Preserve direct links from issues, PRs, features, routines and project memory. Archiving a run never pauses its routine, counts as accepting its edits or suppresses new PR activity.
+2. **Read a review offline.** Reuse the review workspace in a read-only mode. Preserve the plan, conversation, saved diffs for every round, inline threads and replies, unsent drafts, agent findings, check output, attempts and delivery receipts. Label results with the revision and date they came from. Opening history must work after a restart without Git, a checkout, network access or an agent request. Do not refresh a released worktree on startup or focus.
+3. **Measure and explain.** Build a read-only inventory of app-managed task folders. Include older worktrees retained during feature updates and show which revision owns each. Distinguish estimated reclaimable bytes from shared Git objects and caches. Avoid counting shared files twice or following links. Report unknown sizes honestly. Start with completed, clean runs and merged tasks as suggestions. Age alone never qualifies a folder.
+4. **Preview and free space.** Let the developer adjust the suggested selection and approve the batch once. Bind each approval to the workspace account, repository identity, registered worktree, folder identity, branch, commit and reviewed state. Lock against new app operations, recheck each item immediately before acting and skip anything changed or uncertain. Record progress durably and reconcile after interruption without repeating a removal blindly.
+5. **Restore and resume.** Unarchive immediately when the folder is still present. For released folders, offer **Restore worktree** at the recorded commit after verifying the original repository and retained branch. If a branch moved or a path is occupied, explain the conflict and offer a separate safe location and branch. Never reset existing work. Verify restored contents before enabling edits. Keep old checks as historical evidence and require fresh verification for delivery.
+
+### Proposed safety defaults
+
+- Keep folders with staged, unstaged, untracked or ignored files, even when the recorded diff is empty. Explain the blocker and offer **Open folder**. A saved patch or Git tree ID alone cannot recover every file or the original staging state. Keep local branches and commits. Never force removal, prune unrelated worktrees, touch the original checkout or clear shared dependency caches.
+- Protect running, scheduled, queued and paused work, active reviews, unresolved publication attempts and worktrees needed by another task, feature, combination or delivery. Keep references valid across accounts without exposing another account’s task details. Decline cleanup when ownership, dependencies or repository state cannot be verified.
+- Keep permanent history deletion, automatic expiration, branch deletion and changes to remote services outside this milestone.
+
+### Exit demo
+
+Use disposable repositories, simulated accounts and packaged builds on Linux, macOS and Windows. Create a merged task with two review rounds, clean routine runs, an accepted uncommitted fix and a feature that still depends on a source task.
+
+1. Archive the fix with staged and unstaged edits to the same file. Restart and verify the worktree and staging state are intact. Resolve the edits and confirm the next scan can suggest the folder but leaves it in place.
+2. Preview a batch, deselect one eligible folder and add a file to another. Approve once. Verify that only selected folders that remain eligible are released. Exercise ignored files, links, locked files, a moved branch, a switched account and interruption between Git removal and journal update.
+3. Restart offline and read both review rounds, the unsent draft and check output. Restore a released task at the exact commit, rerun checks and verify the original checkout, index, other worktrees and remote refs stayed unchanged.

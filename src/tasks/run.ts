@@ -312,6 +312,12 @@ export async function executeRun(
       save();
       if (t.checks.some((c) => c.status === "skipped")) continue;
     }
+    if (
+      t.requiresChecks &&
+      t.checks.length &&
+      t.checks.every((c) => c.status === "passed" || c.status === "failed")
+    )
+      t.requiresChecks = undefined;
     const failed = failures(t.checks);
     if (!failed.length) {
       r.reason = t.checks.length

@@ -34,6 +34,7 @@ export function Editor({
     set({ steps: p.steps.map((x) => (x === s ? { ...x, ...patch } : x)) });
   const candidates = tasks.filter(
     (t) =>
+      !t.archived &&
       !t.feature &&
       !t.combined &&
       !t.fix &&

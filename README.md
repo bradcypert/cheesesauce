@@ -222,6 +222,18 @@ Open **Schedules** to see recent results, run now, skip a date, pause, edit or r
 
 **While you’re away.** Keep Cheesesauce open, even if minimized. Closing the last window stops scheduling. When you return, Home and Activity show missed starts. Choose **Run once now** or **Skip** for the group. Cheesesauce never replays a backlog automatically. Recurring schedules stay at the chosen local time through daylight saving changes. A skipped time is marked missed and a repeated time fires only once.
 
+## Archive finished tasks and free disk space
+
+Choose **Archive task** in a finished review, then **Archive and keep files**. The task leaves Home, Activity and the active Tasks list. Your worktree and staging area stay as they are. Archiving a run keeps its routine enabled and preserves any outstanding review requirement.
+
+Use **Tasks → Archived** within a project or **Find work → Archived** across projects. Saved reviews work offline with the same workspace account. Switch revisions to see the saved diff, discussion, feedback and check output. Unsent comments stay on this desktop. Use **Unarchive** to resume work with the existing folder.
+
+Open **Storage** from Overview or Tasks for a project, or from account settings for all projects. A scan estimates private file sizes, excluding shared Git objects, shared caches and linked files. Earlier feature worktrees are listed for comparison and kept. Missing or unverified folders have an unknown size.
+
+1. Review the suggestions. Change each action to leave the folder alone, archive with files kept, or free space. For staged, unstaged, untracked or ignored files, use **Open folder** and resolve the edits yourself. Scan again when ready.
+2. Choose **Review selection** to see the exact paths and estimated savings. Stop external builds or editors writing to those folders. **Approve cleanup** rechecks each selected task and uses Git to remove only eligible worktrees. Changed items are skipped. Local branches, commits and saved reviews remain. No remote service is changed.
+3. From an archived review, choose **Restore worktree** to recreate the files at the recorded commit. If the branch moved or the path is occupied, choose a new local branch and folder. Check the restored revision and rerun configured checks before accepting it again.
+
 ## Test changes together
 
 Open **Test together** from **Task activity** or a task’s local review. Choose 2–12 completed tasks from the same checkout, base commit and agent account. Local commits are optional. You can include your own changes by first using **Review local diff**. The selection order determines which change appears first in a conflict.
@@ -455,7 +467,7 @@ The local SQLite database also retains the chosen issue destination, saved draft
 
 Delivery records retain commit messages and IDs, destination, PR, merge and release metadata, selected CI or review excerpts and agent replies locally without encryption. Unselected feedback stays in the preview.
 
-Task records include the local description or issue snapshot, any links, local paths, discussion, plan, steering instructions, setup logs, repair attempts, check output and diff. These records are local and unencrypted. Git worktrees remain on disk after sign-out and share Git metadata with the original checkout. Preserve any desired changes before removing a worktree. Restart recovery checks the worktree and never automatically reruns interrupted commands.
+Task records include the local description or issue snapshot, any links, local paths, discussion, plan, steering instructions, setup logs, repair attempts, check output and diff. These records are local and unencrypted. Git worktrees remain on disk after sign-out and share Git metadata with the original checkout. Preserve any desired changes before removing a worktree. Restart recovery checks active worktrees and reconciles interrupted cleanup without retrying removal. It never automatically reruns interrupted commands.
 
 The [task service](src/tasks/service.ts) owns the approval boundary. [Agent requests](src/tasks/agent.ts) use the existing provider interface, while [Git operations](src/tasks/git.ts) and the [isolated check runner](src/tasks/checks.ts) are separate from model inference. The [run controller](src/tasks/run.ts) handles checkpoints, retry allowances and test evidence. The [toolchain adapter](src/tasks/toolchains.ts) prepares dependencies separately from agent inference. The check runner uses the [AppContainer helper](native/windows-check.c) on Windows and the sandbox executable bundled with Codex on macOS and Linux. [Task tests](tests/tasks.test.ts) use disposable repositories and a simulated agent. [The desktop test](tests/task-flow.mjs) exercises the packaged UI and native runtime against a loopback model fixture.
 

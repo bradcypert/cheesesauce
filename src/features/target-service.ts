@@ -565,6 +565,7 @@ export class TargetUpdates {
     for (const round of next.review!.history) round.base ??= t.base.sha;
     delete next.review!.pending;
     next.base = { name: t.base.name, sha: target };
+    next.restoredWorkspace = undefined;
     next.folder = path.join(path.dirname(t.folder), workspace);
     next.branch = "cheesesauce/" + workspace.slice(0, 12);
     if (d?.pushed) {

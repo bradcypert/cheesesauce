@@ -29,8 +29,9 @@ export function TaskHeader({
   const label = fromActivity
     ? "previous view"
     : (backLabel ?? (fromHome ? "Home" : t.local ? "session" : "issues"));
-  const stage =
-    t.phase === "review" && t.revision
+  const stage = t.archived
+    ? "Archived"
+    : t.phase === "review" && t.revision
       ? t.review?.accepted === t.revision.tree
         ? {
             commit: "Commit",

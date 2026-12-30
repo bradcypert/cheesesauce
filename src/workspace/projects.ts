@@ -146,6 +146,7 @@ export function projectIndex(
           .map((i) => [i.view!.id, i]),
       );
       return [...local.values()]
+        .filter((t) => !t.archived)
         .map((t) => byTask.get(t.id) ?? taskItem(t))
         .filter(filter);
     }

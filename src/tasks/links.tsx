@@ -26,7 +26,7 @@ export function TaskLinks({
   const [show, toggle] = useState(false);
   const [busy, wait] = useState(false);
   const [error, warn] = useState("");
-  const local = tasks.filter((t) => t.local);
+  const local = tasks.filter((t) => t.local && !t.archived);
   const existing = issueTasks(tasks, scope, issue.id);
   const linked = (t: Task) =>
     t.links?.some((l) => sameScope(l.scope, scope) && l.id === issue.id);

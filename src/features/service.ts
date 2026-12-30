@@ -165,6 +165,7 @@ export class Features {
         const t = this.list().find((x) => x.id === s.existing);
         if (
           !t ||
+          t.archived ||
           s.needs.length ||
           t.feature ||
           t.fix ||

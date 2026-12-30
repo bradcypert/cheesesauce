@@ -21,6 +21,7 @@
 @import "./design/workbench.css";
 @import "./memory/style.css";
 @import "./schedules/style.css";
+@import "./archive/style.css";
 .splash,
 .scrim {
   display: grid;

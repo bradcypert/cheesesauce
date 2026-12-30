@@ -16,12 +16,12 @@ export function Related({ tasks }: { tasks: ReturnType<typeof useTasks> }) {
   const [show, display] = useState(false),
     [busy, wait] = useState(false),
     [error, warn] = useState("");
-  const d = t.phase === "review" ? t.delivery : undefined,
+  const d = !t.archived && t.phase === "review" ? t.delivery : undefined,
     s = d?.lifecycle;
   const related = tasks.list.filter(
     (x) => x.parentId === t.id || x.id === t.parentId,
   );
-  if (!related.length && t.phase !== "review") return null;
+  if (!related.length && (t.archived || t.phase !== "review")) return null;
   async function run(type: "trackPull" | "openPull" | "openRelease") {
     wait(true);
     warn("");
@@ -184,7 +184,7 @@ export function Related({ tasks }: { tasks: ReturnType<typeof useTasks> }) {
               </button>
             ))}
           </div>
-          {t.phase === "review" && (
+          {!t.archived && t.phase === "review" && (
             <div className="i-line i-bottom">
               <button onClick={() => display(false)}>Done</button>
               <div className="spacer" />
