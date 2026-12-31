@@ -1,3 +1,4 @@
+import { diagnosis } from "../recovery/model";
 import type { Task } from "../tasks/types";
 import { currentChecks, phaseName } from "../tasks/types";
 import { nextStep, type Lifecycle } from "./types";
@@ -29,6 +30,8 @@ export function taskStatus(t: Task) {
   if (t.queue) return t.queue.hold ? "Queue on hold" : "Queued";
   if (t.sourceSession && t.phase === "draft" && !t.version) return "Unplanned";
   if (t.phase !== "review") return phaseName[t.phase];
+  const stop = diagnosis(t);
+  if (stop) return stop.title;
   const d = t.delivery;
   if (d?.lifecycle)
     return milestone(d.lifecycle) + (matchesPull(t) ? "" : " · Local changes");

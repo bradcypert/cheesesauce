@@ -1,3 +1,5 @@
+import { dependencyApproval } from "../recovery/dependency";
+import { PlanChanges } from "../recovery/view";
 import { FeatureFinish } from "../art";
 import { Button, Modal, Note, StepTrack } from "../design/Controls";
 import { Screen } from "../workspace/Screen";
@@ -201,6 +203,23 @@ export function useFeatures(props: Props) {
       live = false;
     };
   }, [book]);
+  // Batch holds are recorded by the task service when a prerequisite is
+  // accepted. Reopen the workspace with the resulting dependency decisions.
+  useEffect(() => {
+    if (!view || view === "list" || view.startsWith("edit:")) return;
+    let live = true;
+    void window.desktop.tasks
+      .act({ type: "features" })
+      .then((r) => {
+        if (live && r.features) set(r.features);
+      })
+      .catch((e) => {
+        if (live) warn(message(e));
+      });
+    return () => {
+      live = false;
+    };
+  }, [view, book]);
   const close = () => visit("");
   const feature = features.find((f) => f.id === view);
   const destination = (t: Task) => {
@@ -751,7 +770,65 @@ function Workspace({
             f.batch?.holds
               .filter((h) => h.key === s.key)
               .map((h) => (
-                <Note key={h.key}>{h.reason} Prepare this task manually.</Note>
+                <Note key={h.key}>
+                  {h.reason}{" "}
+                  {h.recheck === f.version && !blocked.length ? (
+                    <details className="rc-dependency">
+                      <summary>Review changed prerequisites</summary>
+                      {prereqs.map((p) => {
+                        const before = f.batch!.scopes.find(
+                          (x) => x.key === p.feature?.key,
+                        )?.plan;
+                        return (
+                          <div key={p.id}>
+                            <strong>
+                              {p.issue.title} · {p.revision!.tree.slice(0, 9)}
+                            </strong>
+                            {before && (
+                              <PlanChanges before={before} after={p.plan} />
+                            )}
+                          </div>
+                        );
+                      })}
+                      <p>
+                        Continue {s.title} with its approved scope and these
+                        accepted revisions.
+                      </p>
+                      {f
+                        .batch!.scopes.filter((x) => x.key === s.key)
+                        .map((x) => (
+                          <div key={x.key}>
+                            <p>{x.plan.body}</p>
+                            {x.plan.files.map((p) => (
+                              <code key={p} className="t-path">
+                                {p}
+                              </code>
+                            ))}
+                            {x.plan.checks.map((c) => (
+                              <code className="t-path" key={c}>
+                                $ {c}
+                              </code>
+                            ))}
+                          </div>
+                        ))}
+                      <Button
+                        disabled={busy}
+                        onClick={() =>
+                          run(async () => {
+                            const result = await act(
+                              dependencyApproval(f, s, tasks),
+                            );
+                            if (result.id) go(result.id);
+                          })
+                        }
+                      >
+                        Approve inputs &amp; queue task
+                      </Button>
+                    </details>
+                  ) : (
+                    "Prepare this task manually."
+                  )}
+                </Note>
               ))}
           {fullyMerged(f, repositories, combined, rows) && <FeatureFinish />}
           <StepTrack

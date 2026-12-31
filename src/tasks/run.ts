@@ -232,6 +232,20 @@ export async function executeRun(
       if (repair) r.remaining--;
       r.used = guidance.length;
       const next = await snapshot(t);
+      // Private per-worktree refs keep uncommitted checkpoints reachable
+      // through Git housekeeping. They disappear with the managed worktree.
+      if (
+        !t.routine &&
+        !t.combined &&
+        !t.fix &&
+        !t.feature?.deliveryOf &&
+        next.patch
+      )
+        await git(t.folder, [
+          "update-ref",
+          "refs/worktree/cheesesauce/checkpoints/" + next.tree,
+          next.tree,
+        ]);
       if (repair && next.tree === r.tree) {
         r.reason = "Repair made no changes.";
         return;

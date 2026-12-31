@@ -3,6 +3,17 @@ import assert from "node:assert/strict";
 let interrupted = false;
 export function ideaResponse(input) {
   const prompt = JSON.stringify(input);
+  if (prompt.includes("Discuss a stopped coding task")) {
+    return {
+      message:
+        "The reader is saved. Add a regression fixture to verify its output.",
+      plan: {
+        body: "Add diagnostics read and a small regression fixture.",
+        files: ["diagnostics-read.js", "sample-report.js"],
+        checks: ["node --version"],
+      },
+    };
+  }
   if (prompt.includes("Read-only feasibility review of an idea")) {
     const data = JSON.parse(
       input
@@ -28,6 +39,12 @@ export function ideaResponse(input) {
     prompt.includes("Add diagnostics ")
   ) {
     const key = prompt.includes("Add diagnostics read") ? "read" : "diff";
+    if (key === "read" && prompt.includes("sample-report.js")) {
+      return {
+        message: "Added the fixture.",
+        edits: [{ path: "sample-report.js", create: "// test fixture\n" }],
+      };
+    }
     if (key === "read") {
       if (!interrupted) {
         interrupted = true;
@@ -163,6 +180,57 @@ export async function testIdeaBatch(win) {
   await win
     .getByRole("button", { name: "Comment on diagnostics-read.js line 1" })
     .waitFor();
+  await click("Task recovery");
+  const panel = win.getByRole("dialog", { name: "Task recovery" });
+  await click("Try from checkpoint");
+  await panel
+    .getByRole("button", { name: "Compare", exact: true })
+    .last()
+    .click();
+  await click("Create separate worktree");
+  await panel.getByRole("button", { name: "Compare attempt" }).click();
+  await panel.getByRole("button", { name: "Use this attempt" }).waitFor();
+  await win.screenshot({
+    path: "release/recovery-checkpoint.png",
+    scale: "css",
+  });
+  await click("Use this attempt");
+  await click("Review progress");
+  await panel
+    .getByLabel("Continuation guidance")
+    .fill("Preserve existing exports.");
+  await win.screenshot({ path: "release/recovery-progress.png", scale: "css" });
+  await click("Continue with current edits");
+  await win
+    .getByRole("button", { name: "Comment on diagnostics-read.js line 1" })
+    .waitFor({ timeout: 45000 });
+  await click("Task recovery");
+  await click("Ask agent");
+  await panel
+    .getByLabel("Recovery question")
+    .fill("How can we verify this reader?");
+  await click("Preview context");
+  await click("Send question");
+  await panel
+    .getByText("Proposed changes", { exact: true })
+    .waitFor({ timeout: 30000 });
+  await win.screenshot({ path: "release/recovery-plan.png", scale: "css" });
+  await panel.getByText("Review and edit full plan", { exact: true }).click();
+  await panel
+    .getByRole("textbox", { name: "Revised instructions", exact: true })
+    .fill("Add diagnostics read and one small verification fixture.");
+  await click("Progress");
+  await click("Ask agent");
+  assert.match(
+    await panel
+      .getByRole("textbox", { name: "Revised instructions", exact: true })
+      .inputValue(),
+    /small verification/,
+  );
+  await click("Approve changes & continue");
+  await win
+    .getByRole("button", { name: "Comment on sample-report.js line 1" })
+    .waitFor({ timeout: 45000 });
   await click("Accept locally");
   await click("Accept revision");
   await win.getByText("Accepted locally", { exact: true }).first().waitFor();
@@ -172,15 +240,13 @@ export async function testIdeaBatch(win) {
     .locator(".ft-split aside")
     .getByRole("button", { name: /Compare reports/ })
     .click();
-  await win
-    .locator(".ft-actions")
-    .getByRole("button", { name: "Open review" })
-    .click({ timeout: 45000 });
+  await win.locator(".rc-dependency summary").click({ timeout: 18000 });
+  await click("Approve inputs & queue task");
   await win
     .getByRole("button", { name: "Comment on diagnostics-diff.js line 1" })
-    .waitFor();
+    .waitFor({ timeout: 45000 });
   await click("New session");
   console.log(
-    "Inspected a saved project, approved a batch and unlocked the dependent task through local review.",
+    "Approved an idea batch, retried a failure, created a checkpoint worktree, amended a plan and approved dependent work.",
   );
 }

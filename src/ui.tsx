@@ -1752,6 +1752,14 @@ function App() {
           combine={() => combine({ task })}
           source={(id) => visitActivity({ view: { kind: "task", id } })}
           openPR={openFixPR}
+          followUp={(body) =>
+            tasks.prepare({
+              followUp: {
+                title: ("Follow up · " + task.issue.title).slice(0, 256),
+                body,
+              },
+            })
+          }
           related={related}
           book={book}
           report={report}

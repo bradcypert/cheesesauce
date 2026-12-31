@@ -1,3 +1,5 @@
+import { diagnosis, recoverable } from "../recovery/model";
+import { RecoveryPanel } from "../recovery/view";
 import { ArchiveButton } from "../archive/Review";
 import { SchedulesButton } from "../schedules/view";
 import { when } from "../schedules/time";
@@ -68,6 +70,7 @@ type Props = TaskNavigation & {
   featureDelivery?: () => void;
   reviewTarget?: () => void;
   openPR: () => void;
+  followUp: (body: string) => void;
   update: () => Promise<void>;
 };
 
@@ -117,6 +120,7 @@ export function Review({
   capture,
   update,
   openPR,
+  followUp,
 }: Props) {
   const r = t.review ?? emptyReview(),
     number = r.history.length + 1;
@@ -149,6 +153,7 @@ export function Review({
     );
   const [busy, wait] = useState(false),
     [error, warn] = useState(""),
+    [recovering, recover] = useState(false),
     [retryNow, retry] = useState(false),
     [modal, show] = useState<
       "send" | "accept" | "report" | "analyze" | "delivery" | undefined
@@ -378,6 +383,8 @@ export function Review({
       />
     );
   }
+  const stop = !past && diagnosis(t);
+  const recovery = !past && recoverable(t);
   const interrupted = !past && canRetryImplementation(t);
   const approval = !interrupted && r.accepted === t.revision!.tree;
   const emptyRoutine = !!t.routine && !past && !t.revision!.patch;
@@ -394,12 +401,12 @@ export function Review({
   const runId = t.id;
   useEffect(() => {
     const check = () => {
-      if (!draft && !modal && !locked && !past)
+      if (!draft && !modal && !locked && !past && !recovering)
         void act({ type: "refresh", id: runId }).catch(() => {});
     };
     window.addEventListener("focus", check);
     return () => window.removeEventListener("focus", check);
-  }, [act, draft, modal, locked, runId, past]);
+  }, [act, draft, modal, locked, runId, past, recovering]);
   return (
     <section className="ds-surface t-work r-work">
       <TaskHeader
@@ -418,10 +425,16 @@ export function Review({
           <FolderOpen />
           Open folder
         </button>
+        {recovery && !stop && (
+          <button disabled={locked || !!draft} onClick={() => recover(true)}>
+            <Sparkles />
+            Task recovery
+          </button>
+        )}
         <ArchiveButton task={t} act={act} />
       </TaskHeader>
       <MemoryNotice choice={memory} source={t.id} />
-      {t.requiresChecks && (
+      {t.requiresChecks && !t.attemptName && (
         <Note tone="info">
           Restored worktree. Previous checks are historical.{" "}
           <button onClick={() => show("report")}>
@@ -518,6 +531,32 @@ export function Review({
           </button>
         </div>
       </div>
+      {recovery && stop && (
+        <div className="rc-banner">
+          <span>
+            <strong>{stop.title}</strong>
+            {stop.summary}
+          </span>
+          <Button
+            kind="secondary"
+            disabled={locked || !!draft}
+            onClick={() => recover(true)}
+          >
+            <Sparkles />
+            {interrupted && !t.recovery?.proposal
+              ? "Task recovery"
+              : stop.action}
+          </Button>
+        </div>
+      )}
+      {recovering && recovery && (
+        <RecoveryPanel
+          task={t}
+          act={act}
+          close={() => recover(false)}
+          followUp={followUp}
+        />
+      )}
       {t.combined?.stale && (
         <Note>
           Source no longer current · {t.combined.stale} Compare and rebuild
@@ -531,6 +570,7 @@ export function Review({
             !past &&
             !locked &&
             !draft &&
+            !t.recovery?.proposal &&
             canRetryImplementation(t) && (
               <button onClick={() => show("report")}>
                 Review retry options
@@ -804,7 +844,7 @@ export function Review({
           </button>
         )}
         <div className="spacer" />
-        {interrupted ? (
+        {interrupted && t.recovery?.proposal ? null : interrupted ? (
           <Button disabled={locked || !!draft} onClick={() => retry(true)}>
             <Sparkles />
             Retry implementation
@@ -841,7 +881,14 @@ export function Review({
             {!approval && (
               <Button
                 kind={chosen.length ? "quiet" : "primary"}
-                disabled={locked || !!draft || approval || t.requiresChecks}
+                disabled={
+                  locked ||
+                  !!draft ||
+                  approval ||
+                  t.requiresChecks ||
+                  !!t.recovery?.proposal ||
+                  (!!t.attemptName && !t.revision?.patch)
+                }
                 onClick={() => show("accept")}
               >
                 <Check />
@@ -856,7 +903,9 @@ export function Review({
                     ? "Select Send in one or more threads first"
                     : undefined
                 }
-                disabled={locked || !!draft || !chosen.length}
+                disabled={
+                  locked || !!draft || !chosen.length || !!t.recovery?.proposal
+                }
 
                 onClick={() => show("send")}
               >
@@ -930,7 +979,9 @@ export function Review({
                   </div>
                   {!past && (
                     <>
-                      {!locked && !draft && <CheckActions task={t} act={act} />}
+                      {!locked && !draft && !t.recovery?.proposal && (
+                        <CheckActions task={t} act={act} />
+                      )}
                       <History task={t} />
                     </>
                   )}

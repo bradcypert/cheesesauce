@@ -1,3 +1,4 @@
+import { diagnosis } from "../recovery/model";
 import {
   type Binding,
   type FeatureProject,
@@ -42,6 +43,7 @@ export type Feature = Breakdown & {
   model: string;
 };
 export type Membership = {
+  inputApproval?: number;
   batch?: number;
   project?: string;
   external?: string[];
@@ -327,10 +329,15 @@ export function progress(f: Feature, tasks: Task[]) {
       : stale
         ? "Rebuild needed"
         : !task
-          ? "Ready to plan"
-          : task.checks.some((c) => c.status === "failed") && !task.changed
-            ? "Check failed"
-            : taskStatus(task);
+          ? f.batch?.holds.some(
+              (h) => h.key === s.key && h.recheck === f.version,
+            )
+            ? "Review changed prerequisites"
+            : "Ready to plan"
+          : (diagnosis(task)?.title ??
+            (task.checks.some((c) => c.status === "failed") && !task.changed
+              ? "Check failed"
+              : taskStatus(task)));
     return { s, task, blocked, stale, ok, status, branch, merged };
   });
 }

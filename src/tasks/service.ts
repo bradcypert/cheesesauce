@@ -1,3 +1,4 @@
+import { recoverTask } from "../recovery/service";
 import { TaskArchive } from "../archive/service";
 import { createHash, randomUUID } from "node:crypto";
 import { Routines } from "../schedules/service";
@@ -599,6 +600,10 @@ export class Tasks {
   }
   private async reviewAction(t: Task, a: ReviewAction) {
     verify(t, a);
+    if (a.type === "accept" && t.attemptName && !t.revision?.patch)
+      throw Error("Continue from the checkpoint before accepting changes.");
+    if ((a.type === "accept" || a.type === "revise") && t.recovery?.proposal)
+      throw Error("Review or decline the pending plan changes first.");
     if (a.type === "accept" && canRetryImplementation(t))
       throw Error(
         "Implementation stopped without changes. Retry the approved plan first.",
@@ -680,7 +685,10 @@ export class Tasks {
   private async capture(t: Task) {
     try {
       const next = await snapshot(t);
+      t.snapshotError = undefined;
       if (t.revision && t.revision.tree !== next.tree) {
+        if (t.recovery?.proposal && t.recovery.proposal.tree !== next.tree)
+          t.recovery.proposal = undefined;
         const review = (t.review ??= emptyReview());
         // A submitted revision is already in history. External edits and test
         // side effects may also replace a snapshot before it has been archived.
@@ -711,6 +719,7 @@ export class Tasks {
     } catch (e) {
       t.changed = true;
       if (t.review) t.review.accepted = undefined;
+      t.snapshotError = describe(e);
       t.error = [t.error, describe(e)].filter(Boolean).join("\n").slice(-2000);
     }
   }
@@ -1100,6 +1109,7 @@ export class Tasks {
         limit: this.limit,
         routines: this.routines.list(),
       };
+    if (a.type === "approveDependency") return this.batches.release(a);
     if (a.type === "featureMerges") return this.merges.handle(a);
     if (
       a.type === "integration" ||
@@ -1204,6 +1214,36 @@ export class Tasks {
     if (!("id" in a)) return { tasks: this.list(), limit: this.limit };
     const t = this.list().find((t) => t.id === a.id);
     if (!t) throw Error("This task is unavailable for the current account.");
+    if (a.type === "recovery") {
+      if (this.checking.has(t.id) || this.runs.has(t.id))
+        throw Error("Wait for the current operation.");
+      this.checking.add(t.id);
+      try {
+        if (t.feature) {
+          await this.updates.verifyReferences(t);
+          await this.features.verify(t);
+        }
+        const result = await recoverTask(t, a, {
+          root: this.root,
+          current: () => this.list().includes(t),
+          agent: () => this.agent(t),
+          refresh: async () => {
+            await this.capture(t);
+            this.persist(t);
+          },
+          save: (next) => {
+            this.store.save(next);
+            Object.assign(t, next);
+            this.notify();
+          },
+          start: (instruction, prepare, policy) =>
+            this.begin(t, true, { mode: "fix", instruction, prepare, policy }),
+        });
+        return { tasks: this.list(), ...result };
+      } finally {
+        this.checking.delete(t.id);
+      }
+    }
     if (a.type === "dependencies" || a.type === "cancelDependencies") {
       const active = () =>
         t.phase === "paused" && t.run?.id === a.run && this.list().includes(t);
@@ -1507,6 +1547,8 @@ export class Tasks {
       return { tasks: this.list() };
     }
     if (a.type === "rerun" || a.type === "fix") {
+      if (t.recovery?.proposal)
+        throw Error("Review or decline the pending plan changes first.");
       verify(t, { tree: a.tree, serial: a.reviewSerial });
       if (
         this.checking.has(t.id) ||
@@ -1787,7 +1829,10 @@ export class Tasks {
       if (implement) {
         next.memory = memory?.refs.length ? memory : undefined;
         next.approved = next.version;
-        if (mode !== "resume") beginRun(next, policy, mode, instruction);
+        if (mode !== "resume") {
+          if (next.recovery) next.recovery.proposal = undefined;
+          beginRun(next, policy, mode, instruction);
+        }
         next.phase =
           next.run?.step === "setup"
             ? "preparing"

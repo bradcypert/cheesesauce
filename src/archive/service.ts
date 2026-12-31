@@ -88,6 +88,7 @@ export class TaskArchive {
       others.some(
         (x) =>
           x.folder === t.folder ||
+          x.alternatives?.some((a) => a.folder === t.folder) ||
           x.root === t.folder ||
           x.root.startsWith(t.folder + path.sep) ||
           x.combined?.updates?.some((u) => u.folder === t.folder),
@@ -125,7 +126,10 @@ export class TaskArchive {
   }
   private async scan(
     t: Task,
-    prior?: import("../features/updates").UpdateRecord,
+    prior?: Pick<
+      import("../features/updates").UpdateRecord,
+      "folder" | "branch" | "tree" | "workspace" | "at"
+    > & { attempt?: boolean },
   ): Promise<Scan> {
     const row: Folder = {
       id: t.id,
@@ -135,6 +139,7 @@ export class TaskArchive {
       branch: prior?.branch ?? t.branch,
       tree: prior?.tree ?? t.revision?.tree,
       previous: !!prior,
+      attempt: prior?.attempt,
     };
     const before = fingerprint(t);
     const workspace =
@@ -150,7 +155,9 @@ export class TaskArchive {
           : "Interrupted operation. Reconcile from saved history.";
     } else {
       row.blocked = prior
-        ? "Earlier feature revision. Retained for comparison."
+        ? prior.attempt
+          ? "Saved attempt. Switch from Task recovery to inspect it."
+          : "Earlier feature revision. Retained for comparison."
         : path.basename(t.folder) !== workspace
           ? "Unrecognized task folder."
           : this.protection(t, row);
@@ -359,6 +366,19 @@ export class TaskArchive {
         scans.push(await this.scan(t));
         for (const prior of t.combined?.updates ?? [])
           scans.push(await this.scan(t, prior));
+        for (const alt of t.alternatives ?? []) {
+          if (alt.revision)
+            scans.push(
+              await this.scan(t, {
+                attempt: true,
+                folder: alt.folder,
+                branch: alt.branch,
+                tree: alt.revision.tree,
+                at: alt.revision.captured,
+                workspace: path.basename(alt.folder),
+              }),
+            );
+        }
         this.current(t.id);
         if (this.sequence !== sequence)
           throw Error("This scan was superseded.");
@@ -415,8 +435,11 @@ export class TaskArchive {
         const prior = t.combined?.updates?.find(
           (u) => t.id + "/" + u.workspace === a.key,
         );
-        const target = prior ?? t;
-        if (!open || (!prior && (t.release || a.key !== t.id)))
+        const attempt = t.alternatives?.find(
+          (alt) => t.id + "/" + path.basename(alt.folder) === a.key,
+        );
+        const target = prior ?? attempt ?? t;
+        if (!open || (!prior && !attempt && (t.release || a.key !== t.id)))
           throw Error("Folder unavailable.");
         await registered(this.root, t, target.folder, target.branch);
         this.current(t.id);

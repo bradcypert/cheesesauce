@@ -23,6 +23,7 @@
 @import "./memory/style.css";
 @import "./schedules/style.css";
 @import "./archive/style.css";
+@import "./recovery/style.css";
 .splash,
 .scrim {
   display: grid;

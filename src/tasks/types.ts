@@ -105,6 +105,10 @@ export function agentLabel(a: Assignment) {
   return name + " · " + a.model;
 }
 export type Task = {
+  recovery?: import("../recovery/model").Recovery;
+  alternatives?: import("../recovery/model").Alternative[];
+  attemptName?: string;
+  snapshotError?: string;
   archived?: number;
   restoredWorkspace?: string;
   requiresChecks?: boolean;
@@ -199,6 +203,8 @@ export function currentChecks(t: Task) {
   return t.changed || t.combined?.stale ? [] : t.checks;
 }
 export type TaskAction =
+  | import("../recovery/dependency").DependencyApproval
+  | import("../recovery/model").Action
   | import("../archive/model").ArchiveAction
   | {
       type: "routine";
@@ -309,6 +315,7 @@ export type TaskAction =
   | { type: "stop"; id: string; operation: string }
   | { type: "refresh" | "open"; id: string };
 export type Result = {
+  recoveryPreview?: import("../recovery/model").Preview;
   inventory?: import("../archive/model").Inventory;
   outcomes?: import("../archive/model").Outcome[];
   restoreConflict?: string;

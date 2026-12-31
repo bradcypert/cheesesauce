@@ -5989,3 +5989,358 @@ test("idea approval holds changed work on disk, leaves the sibling review intact
     "review",
   );
 });
+
+import { stamp, diagnosis, checkpoints } from "../src/recovery/model";
+import { taskItem } from "../src/workspace/model";
+test("recovery continues a partial revision with guidance, preserves feedback and never replays the first edit", async (t) => {
+  const { tasks, responses, first, settle, prompts, db, service } =
+    await implemented(t);
+  const stopped = structuredClone(first);
+  stopped.phase = "testing";
+  stopped.run!.step = "check";
+  stopped.checks[0].status = "running";
+  db.set(stopped.id, stopped);
+  const restored = service();
+  await restored.recover();
+  const saved = restored.list()[0];
+  assert.equal(diagnosis(saved)?.title, "Checks interrupted");
+  assert.equal(taskItem(saved).action, "Review progress");
+  await restored.handle({
+    type: "comment",
+    ...at(saved),
+    point: { file: 0, row: 2 },
+    text: "Unsent feedback.",
+  });
+  const original = structuredClone(saved);
+  responses.push({
+    edits: [{ path: "main.js", find: "= 42", replace: "= 42 /* kept */" }],
+  });
+  const action = {
+    ...stamp(saved),
+    op: "continue" as const,
+    instruction: "Keep the value.",
+  };
+  await restored.handle(action);
+  await assert.rejects(restored.handle(action));
+  for (let n = 0; n < 1500 && restored.busy; n++) await wait(20);
+  assert.equal(saved.error, undefined);
+  assert.equal(saved.checks[0].status, "passed");
+  assert.match(saved.revision!.patch, /kept/);
+  assert.match(prompts.at(-1)!, /Keep the value/);
+  assert.doesNotMatch(prompts.at(-1)!, /Unsent feedback/);
+  assert.equal(
+    saved.review!.history.at(-1)?.revision.tree,
+    original.revision!.tree,
+  );
+  assert.equal(saved.review!.threads[0].text, "Unsent feedback.");
+  assert.equal(saved.pastRuns!.at(-1)?.id, original.run!.id);
+  assert.equal(saved.review!.accepted, undefined);
+});
+test("recovery forks a verified checkpoint without resetting the selected attempt, staging or comments and switches across restart", async (t) => {
+  const { tasks, first, git, service, prompts } = await implemented(t);
+  const n = prompts.length;
+  git(first.folder, "add", "main.js");
+  const index = git(first.folder, "write-tree");
+  const point = checkpoints(first).at(-1)!.tree;
+  const a = { ...stamp(first), point };
+  assert.match((await tasks.handle({ ...a, op: "compare" })).diff!, /42/);
+  await assert.rejects(
+    tasks.handle({ ...a, op: "fork", point: "HEAD" }),
+    /checkpoint/,
+  );
+  await tasks.handle({ ...a, op: "fork" });
+  await assert.rejects(tasks.handle({ ...a, op: "fork" }), /changed/);
+  const restored = service();
+  await restored.recover();
+  const saved = restored.list()[0],
+    alt = saved.alternatives![0];
+  assert.equal(saved.folder, first.folder);
+  assert.notEqual(alt.folder, saved.folder);
+  assert.match(readFileSync(path.join(alt.folder, "main.js"), "utf8"), /= 1/);
+  assert.equal(git(first.folder, "write-tree"), index);
+  assert.equal(saved.revision!.tree, first.revision!.tree);
+  assert.match(
+    (
+      await restored.handle({
+        ...stamp(saved),
+        op: "compare",
+        point: alt.branch,
+      })
+    ).diff!,
+    /42/,
+  );
+  await restored.handle({ ...stamp(saved), op: "select", point: alt.branch });
+  assert.equal(saved.folder, alt.folder);
+  assert.equal(saved.review!.accepted, undefined);
+  assert.equal(saved.checks[0].status, "skipped");
+  await assert.rejects(restored.handle({ type: "accept", ...at(saved) }));
+  await restored.handle({ ...stamp(saved), op: "select", point: first.branch });
+  assert.equal(saved.folder, first.folder);
+  assert.equal(git(first.folder, "write-tree"), index);
+  assert.equal(prompts.length, n);
+});
+test("recovery previews selected context, rejects stale or expanded paths, and approves just an amended plan", async (t) => {
+  const { tasks, first, prompts, responses, settle } = await implemented(t);
+  const current = () => tasks.list()[0];
+  current().checks[0] = {
+    ...first.checks[0],
+    status: "failed",
+    output: "token=do-not-send-this",
+  };
+  const paths = ["main.js"];
+  const { receipt, input } = (
+    await tasks.handle({ ...stamp(first), op: "preview", paths })
+  ).recoveryPreview!;
+  assert.match(input, /module.exports = 42/);
+  assert.doesNotMatch(input, /do-not-send-this|console.log/);
+  const ask = {
+    ...stamp(first),
+    op: "ask" as const,
+    paths,
+    receipt,
+    question: "What is missing?",
+  };
+  await assert.rejects(tasks.handle({ ...ask, paths: [] }), /context changed/);
+  const revised = { ...plan, files: [...plan.files, "fixture.js"] };
+  responses.push({ message: "Add a fixture", plan: revised });
+  await tasks.handle(ask);
+  assert.equal(current().version, 1);
+  assert.equal(current().plan.files.length, 2);
+  assert.match(prompts.at(-1)!, /What is missing/);
+  let proposal = current().recovery!.proposal!.id;
+  await tasks.handle({ ...stamp(current()), op: "decline", proposal });
+  assert.equal(current().recovery!.proposal, undefined);
+  const fresh = (
+    await tasks.handle({ ...stamp(current()), op: "preview", paths })
+  ).recoveryPreview!;
+  responses.push({ message: "Try a smaller fixture", plan: revised });
+  await tasks.handle({ ...ask, ...stamp(current()), receipt: fresh.receipt });
+  proposal = current().recovery!.proposal!.id;
+  const amend = {
+    ...stamp(current()),
+    op: "amend" as const,
+    proposal,
+    plan: revised,
+    instruction: "Keep the parser.",
+  };
+  await assert.rejects(
+    tasks.handle({ ...amend, plan: { ...plan, files: ["../bad"] } }),
+    /relative/,
+  );
+  responses.push({ edits: [{ path: "fixture.js", create: "// fixture\n" }] });
+  await tasks.handle(amend);
+  const result = await settle();
+  assert.equal(result.error, undefined);
+  assert.equal(result.version, 2);
+  assert.equal(result.approved, 2);
+  assert.deepEqual(result.recovery!.amendments[0].before, plan);
+  assert.equal(result.checks[0].status, "passed");
+  assert.match(result.revision!.patch, /fixture/);
+  assert.equal(result.review!.accepted, undefined);
+  await assert.rejects(tasks.handle(amend), /changed/);
+});
+test("recovery refuses a changed worktree between proposal and approval", async (t) => {
+  const { tasks, first, prompts, responses } = await implemented(t);
+  const paths: string[] = [];
+  const { receipt } = (
+    await tasks.handle({ ...stamp(first), op: "preview", paths })
+  ).recoveryPreview!;
+  responses.push({
+    message: "Change scope",
+    plan: { ...plan, files: ["a.js"] },
+  });
+  await tasks.handle({
+    ...stamp(first),
+    op: "ask",
+    paths,
+    receipt,
+    question: "Update scope",
+  });
+  const saved = tasks.list()[0],
+    proposal = saved.recovery!.proposal!.id,
+    n = prompts.length;
+  writeFileSync(path.join(saved.folder, "main.js"), "keep this edit");
+  await assert.rejects(
+    tasks.handle({
+      ...stamp(saved),
+      op: "amend",
+      plan,
+      proposal,
+      instruction: "",
+    }),
+    /Files changed/,
+  );
+  await assert.rejects(
+    tasks.handle({
+      ...stamp(saved),
+      op: "amend",
+      plan,
+      proposal,
+      instruction: "",
+    }),
+    /stale/,
+  );
+  assert.equal(prompts.length, n);
+  assert.match(saved.revision!.patch, /keep this edit/);
+  assert.equal(saved.changed, true);
+});
+
+import { dependencyApproval } from "../src/recovery/dependency";
+test("recovery holds only the amended dependency, verifies the reviewed inputs and queues once", async (t) => {
+  const { responses, tasks, call, approve, settle, service } =
+    await preparedIdea(t);
+  const implement = (turn: Turn) => {
+    const { plan } = JSON.parse(turn.text.split("\n").at(-1)!);
+    if (plan.files[0] === "parser.js" && !plan.files.includes("fixture.js")) {
+      turn.onText(
+        JSON.stringify({
+          edits: [],
+          message: "Add fixture",
+          plan: { ...plan, files: [...plan.files, "fixture.js"] },
+        }),
+      );
+    } else
+      turn.onText(
+        JSON.stringify({
+          edits: plan.files.map((path: string) => ({
+            path,
+            create: "// code\n",
+          })),
+        }),
+      );
+  };
+  responses.push(implement, implement, implement, implement);
+  const { feature } = await call(approve);
+  await settle();
+  const parent = tasks.list().find((x) => x.feature?.key === "parser")!;
+  const p = parent.recovery!.proposal!;
+  assert.equal(diagnosis(parent)?.action, "Review proposed changes");
+  assert.equal(existsSync(path.join(parent.folder, "fixture.js")), false);
+  await tasks.handle({
+    ...stamp(parent),
+    op: "amend",
+    proposal: p.id,
+    plan: p.plan,
+    instruction: "",
+  });
+  await settle();
+  assert.equal(parent.error, undefined);
+  assert.equal(tasks.list().length, 2);
+  await tasks.handle({ type: "accept", ...at(parent) });
+  await settle();
+  assert.equal(tasks.list().length, 2);
+  const f = tasks.features.get(feature!);
+  assert.equal(f.batch!.holds[0].recheck, f.version);
+  const action = dependencyApproval(
+    f,
+    f.steps.find((s) => s.key === "diff")!,
+    tasks.list(),
+  );
+  await assert.rejects(tasks.handle({ ...action, inputs: [] }), /changed/);
+  await tasks.handle(action);
+  await assert.rejects(tasks.handle(action), /held/);
+  await settle();
+  const downstream = tasks.list().find((t) => t.feature?.key === "diff")!;
+  assert.equal(downstream.phase, "review", downstream.queue?.reason);
+  assert.equal(downstream.error, undefined);
+  assert.equal(existsSync(path.join(downstream.folder, "fixture.js")), true);
+  assert.doesNotMatch(downstream.revision!.patch, /fixture.js/);
+  assert.equal(
+    tasks.list().find((t) => t.feature?.key === "report")!.version,
+    1,
+  );
+  const resumed = service();
+  await resumed.recover();
+  assert.equal(resumed.list().length, 3);
+});
+
+test("recovery runs a separate attempt from a prior checkpoint, preserves the original review and accounts for both folders", async (t) => {
+  const { tasks, first, responses, git, settle, prompts } =
+    await implemented(t);
+  const original = first.revision!.tree;
+  assert.equal(
+    git(
+      first.folder,
+      "rev-parse",
+      "refs/worktree/cheesesauce/checkpoints/" + original,
+    ),
+    original,
+  );
+  await tasks.handle({
+    type: "comment",
+    ...at(first),
+    point: { file: 0, row: 2 },
+    text: "Original note",
+  });
+  const current = () => tasks.list()[0];
+  responses.push({
+    edits: [{ path: "main.js", find: "= 42", replace: "= 42 /* second */" }],
+  });
+  await tasks.handle({
+    ...stamp(current()),
+    op: "continue",
+    instruction: "Add a note.",
+  });
+  const second = await settle();
+  assert.match(second.revision!.patch, /second/);
+  assert.equal(
+    checkpoints(second).find((p) => p.tree === original)?.checks,
+    "1 passed",
+  );
+  await tasks.handle({ ...stamp(second), op: "fork", point: original });
+  const alt = current().alternatives![0];
+  const inventory = (
+    await tasks.handle({
+      type: "storage",
+      owner: { provider: "a", account: "test" },
+    })
+  ).inventory!;
+  assert.equal(inventory.folders.length, 2);
+  const retained = inventory.folders.find((f) => f.attempt)!;
+  assert.ok(retained.blocked);
+  await assert.rejects(
+    tasks.handle({
+      type: "cleanup",
+      owner: { provider: "a", account: "test" },
+      token: inventory.token,
+      items: [{ key: retained.key, release: true }],
+    }),
+    /Invalid/,
+  );
+  await tasks.handle({ ...stamp(current()), op: "select", point: alt.branch });
+  assert.equal(diagnosis(current())!.title, "Checkpoint ready");
+  assert.equal(current().review!.threads.length, 0);
+  const count = prompts.length;
+  await tasks.handle({
+    type: "rerun",
+    id: first.id,
+    tree: original,
+    reviewSerial: current().review!.serial,
+  });
+  await settle();
+  assert.equal(prompts.length, count);
+  assert.equal(current().checks[0].status, "passed");
+  responses.push({
+    edits: [{ path: "main.js", find: "= 42", replace: "= 42 /* alternate */" }],
+  });
+  await tasks.handle({
+    ...stamp(current()),
+    op: "continue",
+    instruction: "Try another comment.",
+  });
+  const alternate = await settle();
+  assert.match(alternate.revision!.patch, /alternate/);
+  assert.doesNotMatch(alternate.revision!.patch, /second/);
+  assert.match(
+    readFileSync(path.join(first.folder, "main.js"), "utf8"),
+    /second/,
+  );
+  await tasks.handle({
+    ...stamp(alternate),
+    op: "select",
+    point: first.branch,
+  });
+  assert.equal(current().review!.threads[0].text, "Original note");
+  assert.equal(current().revision!.tree, second.revision!.tree);
+  assert.equal(current().review!.accepted, undefined);
+});

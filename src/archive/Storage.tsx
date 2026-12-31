@@ -263,15 +263,17 @@ function InventoryView({
                 <code>{size(f.bytes)}</code>
               </div>
               <small>
-                {f.previous
-                  ? "Earlier feature revision"
-                  : t.archived
-                    ? "Archived"
-                    : t.routine
-                      ? "Routine"
-                      : t.delivery?.pull
-                        ? "PR #" + t.delivery.pull.number
-                        : "Task"}{" "}
+                {f.attempt
+                  ? "Saved attempt"
+                  : f.previous
+                    ? "Earlier feature revision"
+                    : t.archived
+                      ? "Archived"
+                      : t.routine
+                        ? "Routine"
+                        : t.delivery?.pull
+                          ? "PR #" + t.delivery.pull.number
+                          : "Task"}{" "}
                 · {new Date(f.used).toLocaleDateString()} · {f.branch} ·{" "}
                 {f.previous
                   ? "Tree " + f.tree?.slice(0, 10)

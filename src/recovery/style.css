@@ -1,0 +1,203 @@
+.rc-sheet {
+  width: min(580px, 94vw);
+}
+.rc-header {
+  padding: 16px 22px 0;
+  background: var(--slab);
+  border-bottom: 1px solid var(--line);
+}
+.rc-header strong,
+.rc-sheet small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.rc-sheet small {
+  font-size: var(--caption);
+  color: var(--muted);
+  margin: 4px 0;
+}
+.rc-header nav,
+.rc-row,
+.rc-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.rc-header nav {
+  margin-top: 14px;
+}
+.rc-header nav button {
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  padding: 10px 6px;
+}
+.rc-header nav button[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.rc-scroll {
+  overflow: auto;
+  padding: 20px 22px 36px;
+  min-height: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+  overscroll-behavior: contain;
+}
+.rc-scroll h2,
+.rc-scroll h3 {
+  color: var(--ink);
+  margin: 0 0 6px;
+  letter-spacing: -0.02em;
+}
+.rc-scroll h2 {
+  font-size: var(--heading);
+}
+.rc-scroll h3 {
+  margin-top: 22px;
+  font-size: 16px;
+}
+.rc-scroll p {
+  margin: 5px 0 13px;
+  color: var(--muted);
+}
+.rc-reason,
+.rc-turn,
+.rc-amend {
+  padding: 12px 16px;
+  background: var(--slab);
+  border-radius: var(--radius-control);
+  margin: 12px 0;
+}
+.rc-reason {
+  white-space: pre-wrap;
+  border-left: 3px solid var(--accent);
+}
+.rc-turn[data-role="agent"],
+.rc-amend {
+  background: var(--agent-wash);
+}
+.rc-turn[data-role="agent"] small {
+  color: var(--agent);
+}
+.rc-turn p,
+.rc-turn p:last-child {
+  color: var(--ink);
+  margin: 4px 0;
+}
+.rc-scroll details {
+  margin: 10px 0;
+}
+.rc-scroll summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--text);
+}
+.rc-scroll pre,
+.rc-changes ins,
+.rc-changes del {
+  white-space: pre-wrap;
+  font: var(--caption)/1.55 var(--mono);
+  background: var(--rail);
+  padding: 10px 12px;
+  border-radius: var(--radius-small);
+  max-height: 27vh;
+  overflow: auto;
+  display: block;
+  overflow-wrap: anywhere;
+}
+.rc-changes ins,
+.rc-changes del {
+  text-decoration: none;
+  border-left: 2px solid currentColor;
+  margin-bottom: 6px;
+}
+.rc-changes ins,
+.rc-check [data-result="passed"] {
+  color: var(--success);
+}
+.rc-changes del,
+.rc-check [data-result="failed"] {
+  color: var(--danger);
+}
+.rc-changes ins:before {
+  content: "+ ";
+}
+.rc-changes del:before {
+  content: "− ";
+}
+.rc-check span {
+  display: inline-block;
+  min-width: 80px;
+  color: var(--accent);
+}
+.rc-scroll textarea {
+  display: block;
+  resize: vertical;
+  width: 100%;
+  min-height: 76px;
+  font: var(--body)/1.5 var(--sans);
+  padding: 10px 12px;
+  background: var(--field);
+  border: 1px solid var(--outline);
+  color: var(--ink);
+  margin: 6px 0 14px;
+  border-radius: var(--radius-control);
+}
+.rc-scroll label {
+  display: block;
+  margin-top: 12px;
+}
+.rc-scroll .rc-file {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font: var(--control) var(--mono);
+}
+.rc-row {
+  margin: 12px 0;
+}
+.rc-amend h3 {
+  margin-top: 0;
+}
+.rc-point,
+.rc-banner {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+  gap: 12px;
+}
+.rc-point button {
+  flex: none;
+  color: var(--accent);
+}
+.rc-banner {
+  padding: 7px 18px;
+  font-size: var(--control);
+  background: var(--selection);
+  color: var(--text);
+}
+.rc-banner strong {
+  color: var(--accent);
+  margin-right: 10px;
+}
+.rc-busy {
+  padding: 12px 22px 0;
+}
+.rc-dependency {
+  margin-top: 8px;
+  overflow-wrap: anywhere;
+}
+.rc-dependency summary {
+  cursor: pointer;
+  color: var(--ink);
+}
+.rc-dependency strong {
+  display: block;
+  margin: 10px 0;
+}
+.rc-dependency .ds-button {
+  margin-top: 12px;
+}

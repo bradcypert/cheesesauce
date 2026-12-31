@@ -112,6 +112,15 @@ export async function work(
         protocol +
         "\n" +
         (implement ? implementing : planning) +
+        (implement &&
+        !t.fix &&
+        !t.routine &&
+        !t.combined &&
+        !t.feature?.deliveryOf &&
+        !t.delivery?.commits.length &&
+        !t.delivery?.pull
+          ? ' If scope blocks implementation, explain the changes in message and include a proposed "plan":{"body":"full revised instructions","files":["all paths"],"checks":["all offline commands"]} alongside an empty edits list. It requires separate developer approval. Preserve existing checks.'
+          : "") +
         (implement && t.routine
           ? ' For a routine with nothing to change, return {"message":"Explain what you verified","edits":[],"noChange":true}. Never set noChange for a blocker.'
           : "") +
@@ -212,6 +221,32 @@ export async function work(
       throw Error(
         "An automatic repair proposed changing tests or dependency metadata. Review the failure and request the change explicitly.",
       );
+    }
+    if (
+      pass &&
+      answer.plan &&
+      !answer.edits.length &&
+      message &&
+      !t.routine &&
+      !t.combined &&
+      !t.fix &&
+      !t.feature?.deliveryOf &&
+      !t.delivery?.commits.length &&
+      !t.delivery?.pull
+    ) {
+      const plan = validate(answer.plan);
+      if (!plan.body.trim() || !plan.files.length)
+        throw Error("The agent returned an incomplete proposal.");
+      const recovery = (t.recovery ??= { messages: [], amendments: [] });
+      recovery.messages.push({ role: "agent", text: message, tree: pass.tree });
+      recovery.proposal = {
+        plan,
+        tree: pass.tree,
+        version: t.version,
+        id: randomUUID(),
+        reason: message,
+      };
+      throw Error("The agent needs a change to the approved plan.");
     }
     if (t.routine && (answer.checks !== undefined || answer.plan !== undefined))
       throw Error("Routine cannot change its approved plan or checks.");

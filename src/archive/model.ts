@@ -17,6 +17,7 @@ export type Folder = {
   head?: string;
   used: number;
   previous?: boolean;
+  attempt?: boolean;
   bytes?: number;
   blocked?: string;
   keep?: string;

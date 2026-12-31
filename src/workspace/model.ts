@@ -1,3 +1,4 @@
+import { diagnosis } from "../recovery/model";
 import { when } from "../schedules/time";
 import {
   assigned,
@@ -108,6 +109,7 @@ export function reviewKey(t: Task) {
   return [
     "review",
     t.id,
+    ...(t.attemptName ? [t.branch] : []),
     (t.review?.history.length ?? 0) + 1,
     t.revision?.tree,
   ].join(":");
@@ -229,6 +231,9 @@ export function taskItem(t: Task): Item {
       "Publication needs verification",
       "Inspect status",
     );
+  const stop = diagnosis(t);
+  if (stop)
+    return decision(0, "error", stop.title + " · " + stop.summary, stop.action);
   if (t.changed)
     return decision(
       0,

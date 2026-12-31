@@ -155,9 +155,12 @@ export class Features {
       batch: { version: 1, ideaVersion: i.version, project, scopes, holds: [] },
     });
   }
-  holdStep(f: Feature, key: string, reason: string) {
+  holdStep(f: Feature, key: string, reason: string, recheck?: number) {
     if (!f.batch || this.get(f.id) !== f || !this.store.saveFeature) return;
-    const batch = { ...f.batch, holds: [...f.batch.holds, { key, reason }] };
+    const batch = {
+      ...f.batch,
+      holds: [...f.batch.holds, { key, reason, recheck }],
+    };
     this.store.saveFeature({ ...f, batch });
     f.batch = batch;
   }
@@ -344,7 +347,12 @@ export class Features {
     if (
       t.queue &&
       m.batch &&
-      (!f.batch || f.batch.holds.some((h) => h.key === m.key))
+      (!f.batch ||
+        f.batch.holds.some(
+          (h) =>
+            h.key === m.key &&
+            !(m.inputApproval === f.version && h.recheck === f.version),
+        ))
     )
       throw Error("The approved feature plan changed.");
     const row = this.current(f, s);

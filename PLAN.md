@@ -1330,6 +1330,47 @@ Bind approval to the reviewed plan version, checkout, base, task scopes, agents,
 
 Start without a repository, edit the brief while the agent is responding, undo an agent change and resume after restart. Revise the plan and split it into tasks before attaching a checkout. Reconcile an incorrect assumption against the actual code. Approve three tasks together, with two ready and one dependent. Request changes on a prerequisite and verify the dependent stays blocked. Accept the revision and confirm the dependent runs once against the accepted code. Review the combined result and run the approved checks. Verify that no issue, commit, push or PR was created.
 
+## Milestone 30 · Get a stuck task moving again
+
+**Confirmed direction.** Continue with the current edits by default. Let the developer try an earlier checkpoint in a separate worktree while keeping the original intact. When the agent needs more scope, propose a revised plan in the task conversation and ask for approval only for what changed.
+
+### The first five minutes
+
+A parser task in a three-task feature stops after editing two files. Home shows “Implementation stopped · 2 files changed · Checks haven’t run” and offers **Review progress**. In the task, see the last completed step, the interrupted step, the partial diff and the comparison with the last reviewed revision. A formatting task is still running. The comparison task is waiting for the parser.
+
+Ask “What’s left?” The agent explains that a fixture outside the approved file list needs to change. Inspect the relevant failure and source lines. Type “Keep the parser edits and add a regression case.” In the conversation, the agent proposes adding one editable fixture and one check. Choose **Approve changes & continue** to keep both parser edits and run the revised plan. Review just the new edits or the complete diff. Only **Accept locally** can release the comparison task.
+
+If the parser took a wrong turn, choose **Try from checkpoint** instead. Preview the changes since the checkpoint, start a separate attempt and compare the two results before choosing which one to keep.
+
+### What the developer sees
+
+| Saved state | First action | What happens next |
+| --- | --- | --- |
+| Agent stopped before editing | Retry implementation | Add optional guidance and confirm another pass on the approved plan. |
+| Setup paused | Review setup | Resolve the missing dependency or tool, then retry the blocked step. Completed edits stay in place. |
+| Partial edits, checks incomplete | Review progress | Default to **Continue with current edits**. Also offer **Run checks only** and **Try from checkpoint**. |
+| A check failed | Investigate failure | See the command and its output alongside the revision it tested. Rerun it or discuss a fix. |
+| Files changed outside the run | Compare changes | Show the new changes separately, mark earlier checks stale and refresh the review before continuing. |
+| A needed file or command falls outside the plan | Review proposed changes | Open the proposal in the task conversation. Approve, edit or decline the changes. |
+
+If several conditions apply, resolve changed files and setup blockers before offering another edit. When the folder is missing or the current revision cannot be verified, explain what can still be inspected. Never infer that an empty diff means the task succeeded.
+
+### Build order
+
+1. **Explain the stop consistently.** Derive the next action from the saved task, current worktree, attempts and check results. Share it across Home, Activity, the feature and the task. Show what changed, which checks passed, failed, never ran or became stale, and what is waiting. Opening the task makes no agent request and starts no work.
+2. **Continue from saved work.** Keep the current worktree, including the developer’s edits. If files have changed since the stop, show the difference and confirm the new starting point. Offer a history of verified checkpoints with the step, time, changed files and check results. For an earlier checkpoint, create and verify a separate worktree under the same task. Leave the original files and staging area untouched. If a checkpoint is unavailable, keep its history visible and explain why it cannot be restored.
+3. **Investigate with the agent.** Offer a read-only conversation beside the diff. Preview the plan, selected source excerpts and bounded, redacted diagnostics that would be shared. Tie explanations to a file, command or recorded event. Separate unsupported guesses from observed failures. Let the developer use the answer as guidance, revise the plan or save a follow-up without changing code.
+4. **Approve only the plan changes.** Show an editable proposal inline in the conversation. Lead with added, changed and removed instructions, paths, setup and checks. Explain each change, especially any removed tests. Keep the full plan expandable. Preserve existing approval for unchanged scope. Declining leaves the plan and files intact. Before continuing, verify the selected attempt, revision and plan version still match the proposal. If anything changed, refresh the comparison. Dependency downloads and publishing retain their separate approvals.
+5. **Keep the rest of the feature moving.** Compare attempts under one task, with each diff, check result and review thread tied to its revision. Starting an alternative leaves the original selected. Choosing an attempt for review preserves the other worktree and grants no acceptance. Only local acceptance of the selected revision can unlock dependents. Show affected downstream plan changes for approval and keep unrelated work moving. Restarting the app or clicking twice must never duplicate a run.
+
+### Scope and exit demo
+
+Reuse the existing task, review history, queue, agent and feature services. Keep recovery on the desktop for this milestone. Defer unattended retries, switching agents mid-run, and recovery of an uncertain push or tracker write. Never discard a worktree to make a retry possible.
+
+Use disposable repositories and simulated providers on Linux, macOS and Windows. Exercise a failure before edits, an interruption after edits, a missing dependency and an interrupted check. Restart with a saved review draft. Continue from the current edits and verify that the draft and previous diff survive. Rerun checks without an agent edit.
+
+Try an earlier checkpoint in a separate worktree. Verify the original files and staging area are unchanged after restart. Decline an expanded scope, then approve a narrower correction without reapproving the batch. Change a file between proposal and approval and verify the stale proposal cannot run. Compare attempts and accept one. Verify the dependent starts exactly once with the chosen code, an independent task finishes normally and no remote write occurs.
+
 ## Deferred proposal · Verify releases and investigate regressions
 
 **Proposed outcome.** Answer “Which versions contain this feature, and can I reproduce the reported failure there?” Start from a merged PR, a feature or an archived review. Finish with a verified comparison and, when needed, a linked follow-up ready for planning.
