@@ -1,3 +1,4 @@
+import type { Companion } from "./companion";
 import type { PlanOffers } from "./offers";
 import {
   randomBytes,
@@ -32,6 +33,7 @@ type Connection = {
   invite?: string;
   token?: string;
   timer?: NodeJS.Timeout;
+  companion?: Companion;
 };
 const html =
   '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Cheesesauce</title><link rel="stylesheet" href="/mobile.css"><body><div id="root"></div><script src="/mobile.js"></script></body></html>';
@@ -45,6 +47,7 @@ export class PhoneServer {
     private assets: { js: string; css: string },
     private offers: PlanOffers,
     private now = Date.now,
+    private companion?: () => Companion,
   ) {}
   close() {
     this.offers.clear();
@@ -100,6 +103,11 @@ export class PhoneServer {
       c.state.connected = true;
       this.expire(c, 3600);
     }
+    if (a.type === "share") {
+      if (!c || !this.valid(c) || !c.state.connected || !c.companion)
+        throw Error("Pair a phone first.");
+      c.companion.share(a.key, a.shared);
+    }
     if (a.type === "offer") {
       if (!c || !this.valid(c) || !c.state.connected)
         throw Error("Pair a phone first.");
@@ -111,7 +119,11 @@ export class PhoneServer {
       addresses: addresses(),
       session:
         c && this.valid(c)
-          ? { ...c.state, offer: this.offers.current() }
+          ? {
+              ...c.state,
+              offer: this.offers.current(),
+              projects: c.state.connected ? c.companion?.projects() : undefined,
+            }
           : undefined,
     };
   }
@@ -163,6 +175,7 @@ export class PhoneServer {
       const c: Connection = {
         server,
         invite,
+        companion: this.companion?.(),
         state: {
           expires: 0,
           origin,
@@ -227,7 +240,8 @@ export class PhoneServer {
     req.setEncoding("utf8");
     for await (const part of req) {
       body += part;
-      if (body.length > 1024) return reply(413);
+      if (body.length > (req.url === "/action" ? 4096 : 1024))
+        return reply(413);
     }
     const data = JSON.parse(body);
     if (!this.valid(c)) return reply(403);
@@ -243,17 +257,26 @@ export class PhoneServer {
     }
     if (!c.token || req.headers.authorization !== "Bearer " + c.token)
       return reply(403);
-    if (req.url === "/state")
+    if (req.url === "/action" && s.connected && c.companion) {
+      const receipt = await c.companion.act(data, () => this.valid(c));
+      return this.valid(c) ? reply(200, { receipt }) : reply(403);
+    }
+    if (req.url === "/state") {
+      const extra = s.connected
+        ? c.companion?.state(data?.selected, data?.reconcile)
+        : undefined;
       return reply(
         200,
         s.connected
           ? {
-              tasks: this.tasks(),
+              ...extra,
+              tasks: [...this.tasks(), ...(extra?.tasks ?? [])],
               expires: s.expires,
               offer: this.offers.current(),
             }
           : { code: s.code },
       );
+    }
     if (
       s.connected &&
       (req.url === "/approve" || req.url === "/decline") &&

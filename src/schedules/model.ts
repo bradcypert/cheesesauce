@@ -27,7 +27,7 @@ export type Routine = Audience &
     token: string;
     next: Occurrence;
     paused?: boolean;
-    missed?: { at: number; count: number; reason: string };
+    missed?: { first?: number; at: number; count: number; reason: string };
   };
 export type RunSource = {
   id: string;

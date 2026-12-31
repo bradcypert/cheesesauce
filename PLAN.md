@@ -1267,3 +1267,64 @@ Use disposable repositories, simulated accounts and packaged builds on Linux, ma
 1. Archive the fix with staged and unstaged edits to the same file. Restart and verify the worktree and staging state are intact. Resolve the edits and confirm the next scan can suggest the folder but leaves it in place.
 2. Preview a batch, deselect one eligible folder and add a file to another. Approve once. Verify that only selected folders that remain eligible are released. Exercise ignored files, links, locked files, a moved branch, a switched account and interruption between Git removal and journal update.
 3. Restart offline and read both review rounds, the unsent draft and check output. Restore a released task at the exact commit, rerun checks and verify the original checkout, index, other worktrees and remote refs stayed unchanged.
+
+## Milestone 28 · Review scheduled runs and guide tasks from a phone
+
+**Confirmed direction.** Use a paired phone to see what happened while away from the keyboard, send guidance to an agent and resume approved work on the desktop. Cover recurring routines, one-time scheduled tasks and ordinary coding runs.
+
+**Confirmed review scope.** Choose projects on the desktop. For those projects, show run summaries, repository-relative changed file names and short, redacted failure excerpts on demand. Keep the agent’s summary distinct from recorded check results. Leave full diffs, raw logs, conversation history and inline review on the desktop.
+
+**Confirmed controls.** Pause, steer and resume approved runs. Choose **Run once now** or **Skip** for missed starts. Reading a report never accepts changes, starts a task or dismisses a missed occurrence.
+
+### The first five minutes
+
+Pair from **Phone control** on the desktop and choose which projects to share. On the phone, open **Needs you**, **Running** or **Recent**. Each run appears once, with its project, scheduled time, current step and result. Put a paused task or a missed start ahead of a routine that passed without edits. Keep the selected run open as other jobs finish.
+
+For example, a scheduled coverage check passes without changes. A separate task paused before its next edit. Open the paused task, read why it stopped and send “Keep the existing fallback and add a test for an empty session.” See that the desktop received the instruction. Review the next step and resume. Return to the desktop to inspect the resulting diff and the guidance the agent used.
+
+### Build order
+
+1. **Show scheduled work.** Reuse the paired browser and existing desktop schedule records. Distinguish an upcoming start, a missed occurrence, a queued task, a pause request, a confirmed checkpoint and a finished review. Show the schedule time zone and next occurrence. Group repeated misses using the desktop scheduler’s existing rules. Label outdated results and show when the phone last heard from the desktop.
+2. **Review a run.** Give each occurrence a stable detail view, including the agent, outcome and checks for the relevant revision. Distinguish no changes, changes awaiting desktop review, a failed check and blocked setup. Reviewing a report leaves local acceptance and the routine’s outstanding review requirement unchanged.
+3. **Guide active work.** Request a pause at the next safe checkpoint. Keep **Stop run** separate. Allow short guidance for an eligible running or paused coding task. Show whether it is queued, used by an agent step or unused when the run ends. Never promise another agent turn for a checks-only run. A message to a paused run leaves it paused.
+4. **Resume safely.** Show the checkpoint, next action and approved scope before resuming. Route the decision through the existing desktop task service. Recheck the agent account, plan, worktree, project settings, memory, dependencies and available coding slot. Explain blockers and identify the exact desktop action needed. Guidance cannot expand file permissions, commands, downloads or repair allowances.
+5. **Resolve missed starts.** Offer **Run once now** or **Skip** only for the missed occurrence or group shown. Show which dates are affected before confirming. Running a group of missed routine dates creates at most one catch-up task. Skipping the group clears those misses. Both choices keep the next regular date. Skipping a one-time start returns the saved task to its desktop plan. A queued catch-up shows its position and any blockers. Never override an overlap warning or a previous run awaiting review.
+
+### Pairing and recovery
+
+Keep the existing temporary browser pairing on a trusted private network. The desktop must be open, awake and reachable. Use its existing account, expiry and revocation rules. Explicitly shared plan approvals remain separate. No new phone access to the shell, credentials, publishing, merges, tracker writes, cleanup or schedule editing.
+
+**Sharing default.** Keep the existing status view available. Grant the new details and controls only for projects selected for this pairing. Show the selection on the desktop and allow it to be narrowed immediately. The desktop checks access on every request and prepares a limited report before sending it. Removing a project clears its open report and draft guidance on the connected phone.
+
+The desktop owns the state of every action. Bind each decision to the paired session and the displayed run, checkpoint or occurrence. Reject stale decisions and repeated taps. If a response is lost, reconcile against desktop state before offering any retry. While disconnected, disable actions and never queue instructions for automatic replay. On expiry, revocation or account change, clear shared details and pending input.
+
+### Exit demo
+
+Use a phone-sized browser over loopback, a fake clock, simulated agents and disposable projects on Linux, macOS and Windows. Show a no-change routine, a missed start, a failed check and a paused coding task. Send guidance, pause and resume the intended run while another task finishes. Verify the agent receives the instruction once and stops for desktop review. Exercise double taps, a lost response, a replaced run, changed project memory, unavailable capacity, a checks-only run and revoked pairing. Verify that a stale action starts no work and another account’s data never appears.
+
+Pair with only one of two projects selected. Check that the other project's detailed reports and controls stay unavailable, including after switching views. Withdraw access while a report is open and verify that the phone clears it. Simulate three missed dates, tap **Run once now** twice and lose the first response. Verify a single catch-up task, an unchanged next date and an accurate result when the phone reconnects. Separately skip a missed routine group and a missed one-time start. Confirm neither starts work and the one-time plan remains available.
+
+## Deferred proposal · Verify releases and investigate regressions
+
+**Proposed outcome.** Answer “Which versions contain this feature, and can I reproduce the reported failure there?” Start from a merged PR, a feature or an archived review. Finish with a verified comparison and, when needed, a linked follow-up ready for planning.
+
+Cheesesauce already checks GitHub release tags for individual merges, counts released repositories on a feature and links regression tasks. The missing step is to compare specific released versions and run the same check against them, even after the original task folders have been released.
+
+### The first five minutes
+
+A customer reports that saved sessions disappear after upgrading. Open the feature and choose **Investigate release**. The desktop shows the desktop app and API side by side. One has a matching stable release and the other has only a prerelease. Select the versions the customer used, then pick a known-good combination. Each version shows the exact commit and a link to its source.
+
+Ask “What changed in session restoration?” Inspect the cited changes and approve one proposed check against both combinations. The baseline passes and the reported version fails. Save a regression task with the reproduction steps, results and links to the relevant code. The original reviews stay archived.
+
+### Build order
+
+1. **Show the evidence.** Extend the existing delivery view with a row per repository. Show the PR, verified merge commit, selected tag, resolved commit, release channel and last check time. Distinguish a verified match, an excluded merge, a prerelease and an incomplete lookup. A tag containing a merge establishes ancestry only. Deployment and runtime behavior remain unverified. Preserve dated results offline without silently refreshing an archived task.
+2. **Compare versions with the agent.** Let the developer choose the known-good and affected revisions independently for each repository. Preview what will go to the selected agent. Reuse read-only investigation and clickable source references. Separate observed changes from suspected causes and flag gaps such as missing history, reverted changes or unavailable repositories.
+3. **Reproduce with approval.** Preview exact commits, dependencies and commands together. Run the same approved check in isolated temporary folders, reusing project setup and shared integration checks. Require fresh approval if a selected tag moves. Keep missing inputs, setup failures, cancellations and inconsistent results distinct from a reproduced failure. Never restore or edit an archived worktree implicitly.
+4. **Turn evidence into work.** Save the comparison locally with links to the original PRs and reviews. Offer an editable local task or a GitHub or Linear issue draft. Keep raw logs, local paths and private cross-repository excerpts out of public drafts by default. Publishing and implementing each retain their existing approvals.
+
+### Scope and exit demo
+
+Start with GitHub releases and locally available Git commits. Reuse existing project, agent and tracker interfaces. Defer deployment integrations, production access, automatic bisection, rollbacks and release publishing.
+
+Use disposable repositories, a simulated GitHub host and simulated agents on Linux, macOS and Windows. Archive the original reviews and release the worktrees. Compare two versions of a two-repository feature, confirm a failure only in the affected combination, restart offline and open the saved report. Move a tag between preview and approval and verify that no command runs. Repeat with incomplete release data and a failed setup, then save one linked follow-up without publishing or modifying either checkout.

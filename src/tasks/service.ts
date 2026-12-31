@@ -58,6 +58,7 @@ import {
   assigned,
   type Assignment,
   runningTask,
+  canRetryImplementation,
   currentChecks,
   type Repository,
   type Task,
@@ -433,13 +434,13 @@ export class Tasks {
     for (const t of this.list().filter((t) => t.phase === "review"))
       await this.refresh(t);
   }
-  remoteStatus(): RemoteTask[] {
+  remoteStatus(decorate?: (t: Task, row: RemoteTask) => void): RemoteTask[] {
     return this.list()
       .filter((t) => !t.archived)
       .map((t) => {
         const c = this.runs.get(t.id);
         const checks = currentChecks(t);
-        return {
+        const row: RemoteTask = {
           title: t.issue.title,
           status: c?.signal.aborted
             ? "Stopping"
@@ -453,6 +454,8 @@ export class Tasks {
           failed: checks.filter((x) => x.status === "failed").length,
           total: checks.length,
         };
+        decorate?.(t, row);
+        return row;
       })
       .sort((a, b) => Number(b.active) - Number(a.active));
   }
@@ -1005,6 +1008,7 @@ export class Tasks {
   async handle(
     a: TaskAction,
     open?: (folder: string) => Promise<string>,
+    stillAllowed?: () => boolean,
   ): Promise<Result> {
     if (a.type === "restoreTask") {
       const result = await this.archive.handle(a);
@@ -1034,7 +1038,7 @@ export class Tasks {
     for (const id of ids)
       this.operations.set(id, (this.operations.get(id) ?? 0) + 1);
     try {
-      return await this.dispatch(a, open);
+      return await this.dispatch(a, open, stillAllowed);
     } finally {
       for (const id of ids) {
         const count = this.operations.get(id)! - 1;
@@ -1046,9 +1050,14 @@ export class Tasks {
   private async dispatch(
     a: Exclude<TaskAction, import("../archive/model").ArchiveAction>,
     open?: (folder: string) => Promise<string>,
+    stillAllowed?: () => boolean,
   ): Promise<Result> {
     if (a.type === "routine") {
-      const sample = await this.routines.handle(a.owner, a.request);
+      const sample = await this.routines.handle(
+        a.owner,
+        a.request,
+        stillAllowed,
+      );
       return { tasks: this.list(), routines: this.routines.list(), sample };
     }
     if (a.type === "list")
@@ -1448,6 +1457,9 @@ export class Tasks {
             this.checking.delete(t.id);
           }
           if (a.download) throw Error("Review the dependency batch first.");
+          if (stillAllowed && !stillAllowed())
+            throw Error("Phone access or checkpoint changed.");
+          if (stillAllowed) this.queue.ensureExclusive(t, true);
           this.begin(t, true, {
             mode: "resume",
             prepare(next) {
@@ -1472,6 +1484,7 @@ export class Tasks {
         a.type === "fix" &&
         (!t.plan.files.length ||
           (!t.checks.some((c) => c.status === "failed") &&
+            !canRetryImplementation(t) &&
             !a.instruction?.trim()) ||
           t.changed)
       )

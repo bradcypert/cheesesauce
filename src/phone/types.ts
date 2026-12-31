@@ -10,6 +10,7 @@ export type PlanOffer = {
   expires: number;
 };
 export type PhoneAction =
+  | { type: "share"; key: string; shared: boolean }
   | { type: "offer"; id: string; version: number }
   | { type: "withdraw"; key: string }
   | { type: "state" | "disable" }
@@ -26,10 +27,12 @@ export type PhoneState = {
     request?: string;
     code?: string;
     connected: boolean;
+    projects?: Share[];
     offer?: PlanOffer;
   };
 };
 export type RemoteTask = {
+  activity?: Activity;
   title: string;
   status: string;
   run?: string;
@@ -39,6 +42,53 @@ export type RemoteTask = {
   pr?: number;
   active: boolean;
 };
-export type MobileState =
-  | { code: string }
-  | { tasks: RemoteTask[]; expires: number; offer?: PlanOffer };
+export type MobileState = { code: string } | Dashboard;
+
+export type Share = {
+  key: string;
+  name: string;
+  provider: string;
+  shared: boolean;
+};
+export type Operation = "pause" | "resume" | "steer" | "run" | "skip";
+export type Decision = {
+  key: string;
+  ticket: string;
+  op: Operation;
+  instruction?: string;
+};
+export type Activity = {
+  key: string;
+  project: string;
+  group: "Needs you" | "Running" | "Upcoming" | "Recent";
+  start?: import("../schedules/time").Start;
+  next?: import("../schedules/time").Start;
+  kind: "Routine" | "Scheduled task" | "Task";
+  updated: number;
+};
+export type Report = {
+  key: string;
+  ticket: string;
+  actions: Operation[];
+  agent: string;
+  reason?: string;
+  summary?: string;
+  step?: string;
+  remaining: number;
+  files: string[];
+  commands: string[];
+  changed?: string[];
+  outdated?: boolean;
+  checks: { name: string; status: string; excerpt?: string }[];
+  guidance?: { used: number; waiting: number; ended: boolean };
+  missed?: { count: number; first?: number };
+  blocker?: string;
+};
+export type Dashboard = {
+  tasks: RemoteTask[];
+  expires: number;
+  offer?: PlanOffer;
+  report?: Report;
+  receipt?: string;
+  shared?: number;
+};

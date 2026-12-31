@@ -116,9 +116,9 @@ export class CodingQueue {
   get busy() {
     return this.draining;
   }
-  ensureExclusive(t: Task) {
+  ensureExclusive(t: Task, includeOverlap = false) {
     const block = conflict(t, this.list());
-    if (block && !block.conflict)
+    if (block && (includeOverlap || !block.conflict))
       throw Error(block.reason + ". Wait for the other run to finish.");
   }
   get full() {

@@ -1,3 +1,4 @@
+import { testReports } from "./phone-flow.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -168,6 +169,9 @@ export async function testExplore(app, win, requests) {
     .waitFor({ timeout: 60000 });
   assert.equal(requests.length, beforeRoutine + 1);
   await win.screenshot({ path: "release/schedules.png", scale: "css" });
+  await button("Close panel").click();
+  await testReports(app, win);
+  await button("Schedules").click();
   await schedules.getByRole("button", { name: "Remove", exact: true }).click();
   await button("Confirm removal").click();
   await win.getByText("No scheduled work").waitFor();

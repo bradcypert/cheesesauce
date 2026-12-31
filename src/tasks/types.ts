@@ -170,6 +170,26 @@ export type Task = {
   error?: string;
   updated: number;
 };
+// An interrupted implementation can reach review without producing a diff
+// or running checks. A new pass still needs the current review confirmation.
+export function canRetryImplementation(t: Task) {
+  return !!(
+    t.phase === "review" &&
+    t.error &&
+    !t.archived &&
+    !t.changed &&
+    !t.combined &&
+    !t.review?.accepted &&
+    t.approved &&
+    t.approved === t.version &&
+    t.plan.files.length &&
+    t.run?.step === "edit" &&
+    !t.run.attempts.length &&
+    t.revision &&
+    !t.revision.patch &&
+    t.revision.tree === t.run.tree
+  );
+}
 export function currentChecks(t: Task) {
   return t.changed || t.combined?.stale ? [] : t.checks;
 }

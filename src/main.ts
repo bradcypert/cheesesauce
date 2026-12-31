@@ -1,3 +1,4 @@
+import { Companion } from "./phone/companion";
 import { ProjectMemory } from "./memory/service";
 import { Dependencies } from "./dependencies/service";
 import { VerifiedStore } from "./dependencies/store";
@@ -319,13 +320,29 @@ async function start() {
     if (authorized(o)) await shell.openExternal(url);
   });
   phone = new PhoneServer(
-    () => [...sessions.remoteStatus(), ...tasks.remoteStatus()],
+    () => sessions.remoteStatus(),
     (run) => sessions.stopRemote(run) || tasks.stopRemote(run),
     {
       js: await readFile(path.join(__dirname, "mobile.js"), "utf8"),
       css: await readFile(path.join(__dirname, "mobile.css"), "utf8"),
     },
     new PlanOffers(tasks),
+    Date.now,
+    () =>
+      new Companion(tasks, () =>
+        agents.flatMap((a) => {
+          const { id: provider, active: account } = a.info();
+          return account
+            ? projectStore
+                .list({ provider, account })
+                .map((project: import("./projects/model").Project) => ({
+                  provider,
+                  account,
+                  project,
+                }))
+            : [];
+        }),
+      ),
   );
   ipcMain.handle("phone", (e, a) => {
     trust(e);

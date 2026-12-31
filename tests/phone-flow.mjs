@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-export async function testPhone(app, win) {
+async function pair(app, win) {
   await win.getByText("Phone control", { exact: true }).click();
   const dialog = win.getByRole("dialog", { name: "Phone control" });
   await dialog.getByRole("combobox").selectOption("127.0.0.1");
@@ -40,6 +40,11 @@ export async function testPhone(app, win) {
   assert.equal(await phone.evaluate(() => location.hash), "");
   assert.equal(await phone.getByText("Agent conversation").count(), 0);
   await dialog.getByText("Allow phone").click();
+  await phone.getByRole("heading", { name: "Desktop activity" }).waitFor();
+  return { phone, dialog };
+}
+export async function testPhone(app, win) {
+  const { phone, dialog } = await pair(app, win);
   await phone.getByText("Agent conversation").waitFor();
   await phone.getByText("Stop run").click();
   await phone.screenshot({ path: "release/phone-live.png" });
@@ -71,5 +76,53 @@ export async function approveOnPhone(app, win) {
   await dialog.getByLabel("Close panel").click();
   console.log(
     "Paired a phone-sized browser on loopback, verified the certificate, stopped one response, approved an explicitly shared plan and revoked access.",
+  );
+}
+
+export async function testReports(app, win) {
+  const { phone, dialog } = await pair(app, win);
+  const share = dialog.getByRole("checkbox", { name: /Orbit desktop/ });
+  const other = dialog.getByRole("checkbox", { name: /Report CLI/ });
+  assert.equal(await other.isChecked(), false);
+  assert.equal(await phone.locator("button.row").count(), 0);
+  await share.click();
+  await dialog
+    .getByRole("checkbox", { name: /Orbit desktop/, checked: true })
+    .waitFor();
+  const item = phone
+    .locator("button.row")
+    .filter({ hasText: "Check session coverage" })
+    .filter({ hasText: "No changes" });
+  await item.waitFor();
+  await win.screenshot({ path: "release/phone-sharing.png", scale: "css" });
+  await phone.screenshot({ path: "release/phone-activity.png", scale: "css" });
+  await item.click();
+  await phone.getByText("Agent summary", { exact: true }).waitFor();
+  await phone.getByText("Recorded checks", { exact: true }).waitFor();
+  assert.equal(
+    await phone.getByText("Report CLI", { exact: false }).count(),
+    0,
+  );
+  assert.ok(
+    await phone.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  );
+  await phone.screenshot({
+    path: "release/phone-report.png",
+    scale: "css",
+    fullPage: true,
+  });
+  await share.click();
+  await phone
+    .getByText("Agent summary", { exact: true })
+    .waitFor({ state: "detached" });
+  assert.equal(await phone.locator("button.row").count(), 0);
+  await dialog.getByRole("button", { name: "Revoke access" }).click();
+  await phone.getByRole("alert").waitFor();
+  await app.evaluate(() => globalThis.phoneTest.close());
+  await dialog.getByLabel("Close panel").click();
+  console.log(
+    "Opened a shared routine report and withdrew access from the paired browser.",
   );
 }

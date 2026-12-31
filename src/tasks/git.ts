@@ -177,9 +177,10 @@ export function permitted(file: string) {
       )
   );
 }
-export async function blob(t: Pick<Task, "root">, oid: string) {
+export async function blob(t: Pick<Task, "root">, oid: string, limit = 256000) {
   const bytes = Number(await git(t.root, ["cat-file", "-s", oid]));
-  if (bytes > 256000) throw Error("File exceeds the 256 KB text limit.");
+  if (bytes > limit)
+    throw Error("File exceeds the " + limit / 1000 + " KB text limit.");
   const body = await git(t.root, ["cat-file", "blob", oid]);
   if (/[\0\uFFFD]/.test(body))
     throw Error("Only UTF-8 text files are supported.");

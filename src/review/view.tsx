@@ -18,7 +18,12 @@ import {
   useAgentChoice,
   ConnectionWarning,
 } from "../tasks/AgentPicker";
-import { assigned, agentLabel, type Assignment } from "../tasks/types";
+import {
+  assigned,
+  agentLabel,
+  canRetryImplementation,
+  type Assignment,
+} from "../tasks/types";
 import { ProjectSummary } from "../projects/view";
 import { Sources } from "../combine/view";
 import { nextStep } from "../delivery/types";
@@ -518,6 +523,15 @@ export function Review({
       {(error || t.error) && (
         <Note clear={error ? () => warn("") : undefined}>
           {error || t.error}
+          {!error &&
+            !past &&
+            !locked &&
+            !draft &&
+            canRetryImplementation(t) && (
+              <button onClick={() => show("report")}>
+                Review retry options
+              </button>
+            )}
         </Note>
       )}
       {!past &&

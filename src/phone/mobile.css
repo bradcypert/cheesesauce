@@ -29,7 +29,7 @@ button {
   gap: var(--space-2);
 }
 header {
-  height: 74px;
+  height: 60px;
   font-weight: 700;
   letter-spacing: -0.4px;
   border-bottom: 1px solid var(--line);
@@ -42,7 +42,7 @@ strong {
 }
 header span {
   margin-left: auto;
-  color: var(--agent);
+  color: var(--success);
   font-size: var(--control);
   font-weight: 500;
 }
@@ -147,4 +147,244 @@ pre {
 :focus-visible {
   outline: var(--focus);
   outline-offset: 3px;
+}
+.sync,
+.meta,
+.project {
+  font-size: 13px;
+  color: var(--muted);
+  font-weight: 450;
+}
+.sync {
+  margin-top: 10px;
+  font-variant-numeric: tabular-nums;
+}
+nav {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  border-bottom: 1px solid var(--line);
+  margin: 10px 0 28px;
+}
+nav button {
+  margin: 0;
+  padding: 12px 0;
+  display: block;
+  font-size: clamp(11px, 3.3vw, 14px);
+  font-weight: 500;
+  color: var(--muted);
+  background: none;
+  border: 0;
+  border-radius: 0;
+  border-bottom: 3px solid transparent;
+}
+[data-group="Needs you"] {
+  --tone: var(--accent);
+}
+[data-group="Running"] {
+  --tone: var(--agent);
+}
+[data-group="Upcoming"] {
+  --tone: var(--info);
+}
+[data-group="Recent"] {
+  --tone: var(--success);
+}
+nav b {
+  display: block;
+  font-size: 24px;
+  color: var(--tone);
+  font-weight: 600;
+}
+nav button[aria-pressed="true"] {
+  border-color: var(--tone);
+  color: var(--ink);
+  background: var(--hover);
+}
+.group {
+  margin: 22px 0;
+}
+.group h2 {
+  font-size: 19px;
+  letter-spacing: -0.5px;
+}
+.row {
+  background: none;
+  border: none;
+  border-radius: 0;
+  border-bottom: 1px solid var(--line);
+  padding: 14px 0;
+  margin: 0;
+  text-align: left;
+  justify-content: space-between;
+}
+.row > svg {
+  width: 18px;
+  flex-shrink: 0;
+  color: var(--muted);
+}
+.label {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+.status,
+.run-state {
+  color: var(--tone);
+  font-size: 14px;
+  font-weight: 600;
+}
+.run-state {
+  margin: 8px 0;
+}
+.title {
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.checks {
+  font-weight: 400;
+  flex-wrap: wrap;
+}
+.checks:empty {
+  display: none;
+}
+.checks svg,
+.quiet svg,
+.back svg {
+  width: 16px;
+  height: 16px;
+}
+.quiet {
+  margin-top: 10px;
+  background: none;
+  color: var(--text);
+}
+.back {
+  margin: 6px 0 14px;
+  background: none;
+  border: 0;
+  color: var(--accent);
+  padding: 0;
+  width: auto;
+}
+.project + h1 {
+  margin: 4px 0 8px;
+  line-height: 1.2;
+}
+.report h2 {
+  font-size: 16px;
+  margin-top: 22px;
+}
+.report h2:first-child,
+.report p:first-child {
+  margin: 0;
+}
+.report p.reason {
+  font-size: 15px;
+  color: var(--text);
+}
+.report .body {
+  color: var(--agent);
+}
+.report code {
+  display: block;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--text);
+}
+.check {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  font-size: 14px;
+  color: var(--muted);
+  margin-top: 8px;
+}
+.check pre {
+  grid-column: 1/-1;
+  margin: 0;
+  background: var(--rail);
+  padding: 10px;
+  border-radius: 8px;
+  color: var(--text);
+}
+[data-result="passed"] {
+  color: var(--success);
+}
+[data-result="failed"],
+[role="alert"] {
+  color: var(--danger);
+}
+details,
+.steer,
+.confirm {
+  border-top: 1px solid var(--outline);
+  margin-top: 16px;
+  padding-top: 16px;
+}
+summary,
+.steer label {
+  font-size: 15px;
+  font-weight: 600;
+}
+summary {
+  min-height: 32px;
+  cursor: pointer;
+}
+details p,
+.steer p {
+  margin-top: 8px;
+}
+textarea {
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+  margin-top: 10px;
+  background: var(--rail);
+  border: 1px solid var(--outline);
+  border-radius: 8px;
+  color: inherit;
+  padding: 12px;
+  font: 16px/1.4 system-ui;
+}
+.notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  position: sticky;
+  top: 8px;
+  z-index: 1;
+  padding: 6px 8px 6px 16px;
+  background: var(--field);
+  box-shadow: var(--shadow);
+  border: 1px solid var(--outline);
+  border-radius: 12px;
+  font-size: 14px;
+}
+.notice button {
+  margin: 0;
+  width: 44px;
+  flex: none;
+  border: none;
+  font-size: 20px;
+}
+button {
+  cursor: pointer;
+}
+button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+button:active:not(:disabled) {
+  filter: brightness(1.15);
+}
+@media (max-width: 360px) {
+  main {
+    padding-inline: 12px;
+  }
+  .report {
+    padding: 14px;
+  }
 }

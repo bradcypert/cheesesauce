@@ -1,13 +1,21 @@
-import { useEffect, useState } from "react";
+import { when } from "../schedules/time";
+import { RunReport, Stop } from "./RunReport";
+import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
   Monitor,
   ShieldCheck,
-  Square,
+  ChevronRight,
   GitPullRequest,
   CheckCircle2,
 } from "lucide-react";
-import type { PlanOffer, MobileState } from "./types";
+import type {
+  PlanOffer,
+  MobileState,
+  Decision,
+  RemoteTask,
+  Dashboard,
+} from "./types";
 const invite = location.hash.slice(1);
 history.replaceState(null, "", "/");
 let token = "";
@@ -85,14 +93,150 @@ function Approval({ offer }: { offer: PlanOffer }) {
     </article>
   );
 }
+const groups = ["Needs you", "Running", "Recent", "Upcoming"] as const;
+function groupOf(row: RemoteTask) {
+  return (
+    row.activity?.group ??
+    (row.active ? "Running" : row.failed ? "Needs you" : "Recent")
+  );
+}
+function Feed({
+  state,
+  open,
+  busy,
+  stop,
+}: {
+  state: Dashboard;
+  open: (key: string) => void;
+  busy: boolean;
+  stop: (run: string) => void;
+}) {
+  const [filter, choose] = useState<string>();
+  return (
+    <>
+      <h1>Desktop activity</h1>
+      <p>
+        {state.shared
+          ? state.shared + " shared project" + (state.shared === 1 ? "" : "s")
+          : "Status only · Share projects in Phone control"}
+      </p>
+      {state.offer && <Approval offer={state.offer} key={state.offer.key} />}
+      <nav aria-label="Filter activity">
+        {groups.map((group) => (
+          <button
+            key={group}
+            data-group={group}
+            aria-pressed={filter === group}
+            onClick={() => choose(filter === group ? undefined : group)}
+          >
+            <b>{state.tasks.filter((t) => groupOf(t) === group).length}</b>
+            {group}
+          </button>
+        ))}
+      </nav>
+      {!state.tasks.length && !filter && (
+        <section>Tasks will appear here as you work on your desktop.</section>
+      )}
+      {groups.map((group) => {
+        if (filter && filter !== group) return null;
+        const rows = state.tasks.filter((t) => groupOf(t) === group);
+        if (!rows.length && !filter) return null;
+        if (group === "Upcoming")
+          rows.sort((a, b) => a.activity!.start!.at - b.activity!.start!.at);
+        return (
+          <div key={group} data-group={group} className="group">
+            <h2>{group}</h2>
+            {!rows.length && (
+              <p>
+                No items here.{" "}
+                <button className="back" onClick={() => choose(undefined)}>
+                  Show all activity
+                </button>
+              </p>
+            )}
+            {rows.map((t, i) => {
+              const a = t.activity;
+              const label = (
+                <span className="label">
+                  <span className="status">
+                    <i />
+                    {t.status}
+                  </span>
+                  <span className="title">{t.title}</span>
+                  {a && (
+                    <span className="meta">
+                      {a.project} · {a.kind}
+                    </span>
+                  )}
+                  {a?.start && <span className="meta">{when(a.start)}</span>}
+                  {a && !a.start && (
+                    <span className="meta">
+                      Updated{" "}
+                      {new Date(a.updated).toLocaleString(undefined, {
+                        dateStyle: "medium",
+                        timeStyle: "short",
+                      })}
+                    </span>
+                  )}
+                  <span className="checks">
+                    {t.pr && (
+                      <>
+                        <GitPullRequest />#{t.pr}
+                      </>
+                    )}
+                    {!!t.total && (
+                      <>
+                        <CheckCircle2 />
+                        {t.passed}/{t.total} passed{" "}
+                        {!!t.failed && "· " + t.failed + " failed"}
+                      </>
+                    )}
+                  </span>
+                </span>
+              );
+              return a ? (
+                <button className="row" key={a.key} onClick={() => open(a.key)}>
+                  {label}
+                  <ChevronRight />
+                </button>
+              ) : (
+                <div className="row" key={t.run ?? i}>
+                  {label}
+                  {t.run && <Stop run={t.run} stop={stop} busy={busy} />}
+                </div>
+              );
+            })}
+          </div>
+        );
+      })}
+    </>
+  );
+}
 function App() {
   const [state, set] = useState<MobileState>(),
-    [error, warn] = useState(""),
     [selected, select] = useState(""),
+    [error, warn] = useState(""),
+    [notice, notify] = useState(""),
+    [last, heard] = useState(""),
     [busy, wait] = useState(false),
-    [notice, notify] = useState("");
+    [revision, refresh] = useState(0);
+  const sending = useRef(false),
+    awaiting = useRef("");
+  function open(key: string) {
+    select(key);
+    notify("");
+    window.scrollTo(0, 0);
+  }
   useEffect(() => {
-    let timer: number;
+    let timer: number,
+      closed = false;
+    function offline() {
+      set(undefined);
+      notify("");
+      warn(
+        "Desktop unavailable. Check your network or pair again if access ended.",
+      );
+    }
     async function poll() {
       try {
         if (!token) {
@@ -102,53 +246,104 @@ function App() {
           }
           token = (await post("pair", { invite })).token;
         }
-        const data = await post("state");
-        set(data);
-        warn("");
+        const reconcile = awaiting.current;
+        const data: MobileState = await post("state", { selected, reconcile });
+        if (closed) return;
+        if (!navigator.onLine) offline();
+        else if (!sending.current && reconcile === awaiting.current) {
+          if ("tasks" in data) {
+            if (!reconcile) wait(false);
+            if (selected && !data.report) select("");
+            if (reconcile && data.receipt) {
+              notify(data.receipt);
+              if (data.receipt !== "Checking with desktop…") {
+                awaiting.current = "";
+                wait(false);
+              }
+            }
+          }
+          set(data);
+          heard(new Date().toLocaleTimeString());
+          warn("");
+        }
       } catch (e) {
-        set(undefined);
-        select("");
+        if (closed) return;
+        offline();
         if (e instanceof Error && e.message.startsWith("Pairing")) {
+          select("");
+          awaiting.current = "";
+          token = "";
           warn(e.message);
           return;
         }
-        warn(
-          "Desktop unavailable. Check your network or pair again if access ended.",
-        );
       }
-      timer = window.setTimeout(poll, 2000);
+      if (!closed) timer = window.setTimeout(poll, 2000);
     }
+    window.addEventListener("offline", offline);
     void poll();
-    return () => clearTimeout(timer);
-  }, []);
+    return () => {
+      closed = true;
+      clearTimeout(timer);
+      window.removeEventListener("offline", offline);
+    };
+  }, [selected, revision]);
   useEffect(() => {
-    if (!notice) return;
-    const timer = window.setTimeout(() => notify(""), 4500);
+    if (!notice || busy) return;
+    const timer = window.setTimeout(() => notify(""), 8000);
     return () => clearTimeout(timer);
-  }, [notice]);
-  const tasks = state && "tasks" in state ? state.tasks : undefined;
-  async function stop(run: string) {
+  }, [notice, busy]);
+  async function submit(d: Decision | { run: string }) {
+    if (
+      busy ||
+      sending.current ||
+      awaiting.current ||
+      error ||
+      !navigator.onLine
+    )
+      return;
+    sending.current = true;
     wait(true);
+    notify("Sending…");
     try {
-      await post("stop", { run });
-      notify("Stop requested.");
-    } catch (e) {
-      notify(
-        e instanceof Error && e.message.startsWith("This run")
-          ? e.message
-          : "Could not confirm the stop. Check your desktop.",
-      );
+      if ("run" in d) {
+        await post("stop", d);
+        notify("Stop requested.");
+      } else {
+        const { receipt } = await post("action", d);
+        notify(receipt);
+        if (receipt === "Checking with desktop…") awaiting.current = d.ticket;
+      }
+    } catch {
+      if ("ticket" in d) {
+        awaiting.current = d.ticket;
+        notify("Checking with desktop…");
+      } else notify("Could not confirm the stop. Check your desktop.");
     } finally {
-      wait(false);
-      select("");
+      sending.current = false;
+      // Wait for a fresh ticket before enabling controls again.
+      refresh((n) => n + 1);
     }
   }
+  const stop = (run: string) => void submit({ run });
+  const data = state && "tasks" in state ? state : undefined;
+  const row = data?.tasks.find((t) => t.activity?.key === selected);
   return (
     <main>
       <header>
         <Monitor />
-        Cheesesauce<span>{tasks ? "Live" : error ? "Offline" : "Pairing"}</span>
+        Cheesesauce<span>{data ? "Live" : error ? "Offline" : "Pairing"}</span>
       </header>
+      {last && (
+        <div className="sync">
+          Last update {last}
+          {data &&
+            " · Until " +
+              new Date(data.expires).toLocaleTimeString([], {
+                hour: "numeric",
+                minute: "2-digit",
+              })}
+        </div>
+      )}
       {error ? (
         <section role="alert">{error}</section>
       ) : !state ? (
@@ -165,80 +360,31 @@ function App() {
         </section>
       ) : (
         <>
-          <h1>Desktop activity</h1>
-          <p>
-            {state.tasks.filter((t) => t.active).length} running · Connected
-            until{" "}
-            {new Date(state.expires).toLocaleTimeString([], {
-              hour: "numeric",
-              minute: "2-digit",
-            })}
-          </p>
-          {state.offer && (
-            <Approval offer={state.offer} key={state.offer.key} />
-          )}
           {notice && (
-            <button className="notice" onClick={() => notify("")}>
-              {notice} ×
-            </button>
+            <div className="notice" role="status">
+              {notice}
+              <button aria-label="Dismiss" onClick={() => notify("")}>
+                ×
+              </button>
+            </div>
           )}
-          {!state.tasks.length && (
-            <section>
-              Nothing running yet. Tasks will appear here as you work on your
-              desktop.
-            </section>
+          {selected ? (
+            row && state.report?.key === selected ? (
+              <RunReport
+                key={selected}
+                report={state.report}
+                row={row}
+                back={() => open("")}
+                busy={busy}
+                send={submit}
+                stop={stop}
+              />
+            ) : (
+              <p>Opening run report…</p>
+            )
+          ) : (
+            <Feed state={state} open={open} busy={busy} stop={stop} />
           )}
-          {state.tasks.map((t, i) => (
-            <article key={t.run ?? i}>
-              <div className="status">
-                {t.active && <i />}
-                {t.status}
-              </div>
-              <h2>{t.title}</h2>
-              <div className="checks">
-                {t.pr && (
-                  <>
-                    <GitPullRequest />#{t.pr}
-                  </>
-                )}
-                {!!t.total && (
-                  <>
-                    <CheckCircle2 />
-                    {t.passed}/{t.total} passed{" "}
-                    {!!t.failed && "· " + t.failed + " failed"}
-                  </>
-                )}
-              </div>
-              {t.run &&
-                (selected === t.run ? (
-                  <>
-                    <p>Stop this run? Local edits will remain.</p>
-                    <div className="actions">
-                      <button disabled={busy} onClick={() => select("")}>
-                        Cancel
-                      </button>
-                      <button
-                        className="stop"
-                        disabled={busy}
-                        onClick={() => stop(t.run!)}
-                      >
-                        Confirm stop
-                      </button>
-                    </div>
-                  </>
-                ) : (
-                  <button
-                    onClick={() => {
-                      select(t.run!);
-                      notify("");
-                    }}
-                  >
-                    <Square />
-                    Stop run
-                  </button>
-                ))}
-            </article>
-          ))}
           <footer>
             Manage access in Phone control on your desktop. Reloading this tab
             requires a new pairing.

@@ -14,6 +14,7 @@ import { message } from "../issues/components";
 import {
   assigned,
   agentLabel,
+  canRetryImplementation,
   type RunOptions,
   type Task,
   type Result,
@@ -310,7 +311,8 @@ export function CheckActions({ task: t, act }: { task: Task; act: Act }) {
     [note, write] = useState(unused),
     [busy, wait] = useState(false),
     [error, warn] = useState("");
-  if (!t.checks.length && !unused) return null;
+  const retry = canRetryImplementation(t);
+  if (!t.checks.length && !unused && !retry) return null;
   async function confirm() {
     if (!choice) return;
     wait(true);
@@ -339,19 +341,27 @@ export function CheckActions({ task: t, act }: { task: Task; act: Act }) {
               Rerun checks
             </button>
           )}
-          {(unused || t.checks.some((c) => c.status === "failed")) &&
+          {(retry || unused || t.checks.some((c) => c.status === "failed")) &&
             !t.changed &&
             t.plan.files.length > 0 && (
               <button onClick={() => choose("fix")}>
                 <Sparkles />
-                {unused ? "Apply queued guidance" : "Ask for a fix"}
+                {retry
+                  ? "Retry implementation"
+                  : unused
+                    ? "Apply queued guidance"
+                    : "Ask for a fix"}
               </button>
             )}
         </div>
       ) : (
         <>
           <h3>
-            {choice === "fix" ? "One repair pass" : "Rerun on this revision"}
+            {choice === "fix"
+              ? retry
+                ? "Retry the approved plan"
+                : "One repair pass"
+              : "Rerun on this revision"}
           </h3>
           {choice === "fix" && (
             <>
@@ -368,7 +378,7 @@ export function CheckActions({ task: t, act }: { task: Task; act: Act }) {
               <AgentText
                 aria-label="Repair guidance"
                 maxLength={4000}
-                placeholder="Optional guidance for this repair"
+                placeholder="Optional guidance for this pass"
                 value={note}
                 onChange={(e) => write(e.target.value)}
               />
@@ -396,7 +406,11 @@ export function CheckActions({ task: t, act }: { task: Task; act: Act }) {
             </button>
             <Button disabled={busy} onClick={confirm}>
               <CircleCheck />
-              {choice === "fix" ? "Repair & rerun" : "Run checks"}
+              {choice === "fix"
+                ? retry
+                  ? "Confirm retry"
+                  : "Repair & rerun"
+                : "Run checks"}
             </Button>
           </div>
         </>

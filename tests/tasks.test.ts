@@ -1,3 +1,4 @@
+import { Companion } from "../src/phone/companion";
 import { DatabaseSync } from "node:sqlite";
 import { ProjectMemory } from "../src/memory/service";
 import { Projects } from "../src/projects/service";
@@ -4200,7 +4201,7 @@ async function memoryFixture(
     links: [],
     updated: 0,
   });
-  return { ...f, root, identity, memories: f.memories! };
+  return { ...f, saved, root, identity, memories: f.memories! };
 }
 
 test("a queued approval holds when a selected memory changes without sending either revision", async (t) => {
@@ -4254,8 +4255,16 @@ test("a queued approval holds when a selected memory changes without sending eit
 });
 
 test("withdrawing guidance between coding calls pauses before retry and resuming requires a fresh choice", async (t) => {
-  const { tasks, identity, start, settle, prompts, memories, responses } =
-    await memoryFixture(t);
+  const {
+    tasks,
+    saved,
+    identity,
+    start,
+    settle,
+    prompts,
+    memories,
+    responses,
+  } = await memoryFixture(t);
   const first = await start();
   const [ref] = memories!.manage(first, "desktop", identity, {
     type: "save",
@@ -4292,6 +4301,13 @@ test("withdrawing guidance between coding calls pauses before retry and resuming
   assert.match(paused.run!.reason!, /memory changed/);
   assert.equal(prompts.length, count + 1);
   const resume = { type: "resume" as const, id: first.id, run: paused.run!.id };
+  const phone = paired(tasks, saved);
+  const key = phone.state().tasks[0].activity!.key;
+  assert.match(
+    await phone.act({ ...phone.state(key).report!, op: "resume" }, () => true),
+    /memory changed/,
+  );
+  assert.equal(tasks.list()[0].phase, "paused");
   await assert.rejects(tasks.handle(resume), /memory changed/);
   await tasks.handle({
     type: "reapproveMemory",
@@ -5099,4 +5115,448 @@ test("archive protects scheduled work, deliveries, project roots and older featu
     /Invalid/,
   );
   assert.ok(existsSync(b.folder));
+});
+
+function paired(tasks: Tasks, saved: Project[]) {
+  const phone = new Companion(tasks, () =>
+    saved.map((project) => ({ ...workspace, project })),
+  );
+  phone.share(phone.projects()[0].key, true);
+  return phone;
+}
+
+test("phone pauses a coding run, accepts guidance once while paused and resumes the approved agent for desktop review", async (t) => {
+  const { tasks, saved, start, settle, prompts, responses } =
+    await memoryFixture(t);
+  const task = await start();
+  responses.shift();
+  await tasks.handle({
+    type: "approve",
+    id: task.id,
+    version: task.version,
+    plan,
+  });
+  const phone = paired(tasks, saved);
+  const key = phone.state().tasks[0].activity!.key;
+  const read = () => phone.state(key).report!;
+  const active = read();
+  assert.ok(active.actions.includes("pause"));
+  assert.match(
+    await phone.act({ ...active, op: "pause" }, () => true),
+    /Pause requested/,
+  );
+  assert.equal(phone.state(key).tasks[0].status, "Pause requested");
+  assert.equal((await settle()).phase, "paused");
+  const checkpoint = read();
+  assert.equal(checkpoint.step, "Implement the plan");
+  const instruction = "Preserve the public export.";
+  const send = () =>
+    phone.act({ ...checkpoint, op: "steer", instruction }, () => true);
+  await Promise.all([send(), send()]);
+  assert.match(phone.state(key, checkpoint.ticket).receipt!, /received/);
+  assert.deepEqual(tasks.list()[0].run!.guidance, [instruction]);
+  assert.equal(tasks.list()[0].phase, "paused");
+  const stale = read();
+  assert.match(phone.state(key, stale.ticket).receipt!, /No confirmation/);
+  assert.match(
+    await phone.act({ ...stale, op: "resume" }, () => true),
+    /changed/,
+  );
+  assert.equal(tasks.list()[0].phase, "paused");
+  const denied = read();
+  let calls = 0;
+  await phone.act({ ...denied, op: "resume" }, () => ++calls === 1);
+  assert.equal(tasks.list()[0].phase, "paused");
+  assert.match(
+    await phone.act({ ...read(), op: "resume" }, () => true),
+    /Resume accepted/,
+  );
+  const done = await settle();
+  assert.equal(done.phase, "review", done.error);
+  assert.equal(done.review?.accepted, undefined);
+  assert.equal(prompts.filter((p) => p.includes(instruction)).length, 1);
+  assert.equal(read().guidance!.used, 1);
+  assert.equal(read().summary, "Implemented");
+  assert.equal(read().checks[0].status, "passed");
+  assert.deepEqual(read().changed, ["main.js", "tests/value.js"]);
+  assert.deepEqual(read().actions, []);
+  assert.doesNotMatch(
+    JSON.stringify(read()),
+    /Preserve the public export|console.log|module.exports/,
+  );
+});
+
+test("phone catches up three routine dates once after a lost response, respects outstanding review and skips the next group", async (t) => {
+  const { tasks, saved, clock, settle, prompts } = await scheduledFixture(t);
+  const phone = paired(tasks, saved);
+  const first = tasks.routines.list()[0].next.at;
+  clock(2 * 86400000 + 5000);
+  await tasks.tick(true);
+  const next = tasks.routines.list()[0].next.at;
+  const row = phone.state().tasks[0];
+  assert.equal(row.status, "3 missed starts");
+  assert.equal(row.activity?.next?.at, next);
+  const report = phone.state(row.activity!.key).report!;
+  assert.deepEqual(report.missed, { count: 3, first });
+  const run = () => phone.act({ ...report, op: "run" }, () => true);
+  await Promise.all([run(), run()]);
+  assert.match(phone.state(undefined, report.ticket).receipt!, /One start/);
+  assert.equal(tasks.routines.list()[0].next.at, next);
+  assert.equal(tasks.list().length, 1);
+  assert.equal((await settle()).phase, "review");
+  assert.equal(prompts.length, 1);
+  clock(2 * 86400000);
+  await tasks.tick(true);
+  const later = tasks.routines.list()[0].next.at;
+  const held = phone.state().tasks.find((t) => t.status === "2 missed starts")!;
+  const blocked = phone.state(held.activity!.key).report!;
+  assert.deepEqual(blocked.actions, ["skip"]);
+  await phone.act({ ...blocked, op: "run" }, () => true);
+  assert.equal(tasks.list().length, 1);
+  await phone.act(
+    { ...phone.state(held.activity!.key).report!, op: "skip" },
+    () => true,
+  );
+  assert.equal(tasks.routines.list()[0].missed, undefined);
+  assert.equal(tasks.routines.list()[0].next.at, later);
+  assert.equal(prompts.length, 1);
+});
+
+test("only a missed one-time start offers recovery and skip restores its plan without execution", async (t) => {
+  const { tasks, saved, clock, start, prompts } = await memoryFixture(t);
+  await tasks.recover();
+  const { id, version } = await start();
+  await tasks.handle({
+    type: "approve",
+    id,
+    version,
+    plan,
+    schedule: { at: clock() + 5000, zone: "UTC" },
+  });
+  const phone = paired(tasks, saved);
+  const key = phone.state().tasks[0].activity!.key;
+  const before = phone.state(key).report!;
+  assert.deepEqual(before.actions, []);
+  clock(6000);
+  await tasks.tick(true);
+  await phone.act({ ...before, op: "run" }, () => true);
+  assert.equal(tasks.list()[0].queue?.hold, "missed");
+  const report = phone.state(key).report!;
+  assert.deepEqual(report.actions, ["run", "skip"]);
+  await phone.act({ ...report, op: "skip" }, () => true);
+  assert.equal(tasks.list()[0].phase, "draft");
+  assert.equal(tasks.list()[0].queue, undefined);
+  assert.equal(prompts.length, 2);
+});
+
+test("unsharing while preparing a missed routine prevents enqueue and leaves the exact occurrence pending", async (t) => {
+  const { tasks, saved, clock, prompts } = await scheduledFixture(t);
+  clock(6000);
+  await tasks.tick(true);
+  const phone = paired(tasks, saved);
+  const key = phone.state().tasks[0].activity!.key;
+  const before = structuredClone(tasks.routines.list()[0]);
+  const starting = phone.act(
+    { ...phone.state(key).report!, op: "run" },
+    () => true,
+  );
+  phone.share(phone.projects()[0].key, false);
+  await starting;
+  assert.deepEqual(tasks.routines.list()[0], before);
+  assert.equal(tasks.list().length, 0);
+  assert.equal(prompts.length, 0);
+});
+
+test("phone follows a one-time catch-up through capacity and overlap checks without switching runs", async (t) => {
+  const { tasks, saved, start, clock, settle, responses, prompts } =
+    await memoryFixture(t);
+  await tasks.recover();
+  const first = await start();
+  responses[0] = { message: "Second", plan: { ...plan, files: ["second.js"] } };
+  const second = await start();
+  await tasks.handle({ type: "limit", limit: 1 });
+  await tasks.handle({
+    type: "approve",
+    id: first.id,
+    version: first.version,
+    plan,
+    schedule: { at: clock() + 5000, zone: "UTC" },
+  });
+  const other = tasks.list().find((t) => t.id === second.id)!;
+  other.phase = "implementing";
+  clock(6000);
+  await tasks.tick(true);
+  const phone = paired(tasks, saved);
+  const key = phone.state().tasks.find((t) => t.activity)!.activity!.key;
+  const decision = { ...phone.state(key).report!, op: "run" as const };
+  await phone.act(decision, () => true);
+  assert.equal(
+    phone.state(key).tasks.find((t) => t.activity?.key === key)?.status,
+    "Queued · #1",
+  );
+  other.phase = "draft";
+  await tasks.handle({ type: "limit", limit: 1 });
+  for (
+    let i = 0;
+    i < 500 && !phone.state(key).report?.actions.includes("pause");
+    i++
+  )
+    await wait(2);
+  const active = phone.state(key).report!;
+  await phone.act({ ...active, op: "pause" }, () => true);
+  await settle();
+  const read = () => phone.state(key).report!;
+  const n = prompts.length;
+  other.phase = "implementing";
+  assert.match(
+    await phone.act({ ...read(), op: "resume" }, () => true),
+    /slots/,
+  );
+  other.plan.files = ["main.js"];
+  await tasks.handle({ type: "limit", limit: 2 });
+  assert.match(
+    await phone.act({ ...read(), op: "resume" }, () => true),
+    /overlap/,
+  );
+  assert.equal(prompts.length, n);
+  other.phase = "review";
+  await phone.act({ ...read(), op: "resume" }, () => true);
+  await settle();
+  assert.equal(read().checks[0].status, "passed");
+  assert.equal(prompts.length, n + 1);
+});
+
+test("large pinned task files support planning, search, targeted edits and offline checks within the request budget", async (t) => {
+  const { root, git, start, tasks, responses, prompts, settle } = fixture(t);
+  const files = ["codegen.plum", "infer.plum", "cli.plum"];
+  const source =
+    "let filler = 42; // ü\n".repeat(25000) +
+    "let selected = 21;\nlet unchanged = 3;\n";
+  for (const name of files) writeFileSync(path.join(root, name), source);
+  git(root, "add", ...files);
+  git(
+    root,
+    "-c",
+    "user.name=Test",
+    "-c",
+    "user.email=test@example.invalid",
+    "commit",
+    "-m",
+    "large source",
+  );
+  writeFileSync(path.join(root, files[0]), "local edits are private");
+  const large = { ...plan, files, checks: ["node --version"] };
+  responses.splice(
+    0,
+    responses.length,
+    { find: "codegen" },
+    { read: [files[0]] },
+    { read: [{ path: files[0], search: "let selected" }] },
+    { message: "Update the compiler", plan: large },
+    {
+      read: [
+        { path: files[0], start: 25001, end: 25002 },
+        { path: files[1], search: "let selected" },
+      ],
+    },
+    {
+      edits: [
+        {
+          path: files[0],
+          find: "let selected = 21;",
+          replace: "let selected = 42; // $&",
+        },
+      ],
+      message: "Changed one line.",
+    },
+  );
+  const draft = await start();
+  assert.equal(draft.error, undefined);
+  assert.equal(draft.version, 1);
+  await tasks.handle({
+    type: "approve",
+    id: draft.id,
+    version: 1,
+    plan: large,
+  });
+  const done = await settle();
+  assert.equal(done.error, undefined);
+  assert.equal(done.phase, "review");
+  assert.equal(done.checks[0].status, "passed");
+  assert.equal(prompts.length, 6);
+  for (const text of prompts) {
+    assert.ok(Buffer.byteLength(text.split("\n").at(-1)!) <= 450000);
+    assert.doesNotMatch(text, /local edits are private/);
+  }
+  assert.match(prompts[3], /25001/);
+  assert.match(prompts[5], /let unchanged = 3;/);
+  assert.doesNotMatch(prompts[4], /let selected = 21;/);
+  assert.equal(
+    readFileSync(path.join(done.folder, files[0]), "utf8").replaceAll(
+      "\r\n",
+      "\n",
+    ),
+    source.replace("21;", "42; // $$&"),
+  );
+  assert.equal(
+    readFileSync(path.join(root, files[0]), "utf8"),
+    "local edits are private",
+  );
+});
+
+test("large task edits check uniqueness outside the excerpt and protect private paths", async (t) => {
+  const { root, git, start, tasks, responses, settle, prompts } = fixture(t);
+  const source = "repeat here\n" + "x\n".repeat(160000) + "repeat here\n";
+  writeFileSync(path.join(root, "big.txt"), source);
+  writeFileSync(path.join(root, ".env"), "PRIVATE_EXAMPLE");
+  git(root, "add", "big.txt", ".env");
+  git(
+    root,
+    "-c",
+    "user.name=Test",
+    "-c",
+    "user.email=test@example.invalid",
+    "commit",
+    "-m",
+    "fixture",
+  );
+  const large = { ...plan, files: ["big.txt"], checks: [] };
+  const bad = {
+    edits: [{ path: "big.txt", find: "repeat here", replace: "ambiguous" }],
+  };
+  responses.splice(
+    0,
+    responses.length,
+    { plan: large },
+    { read: [{ path: ".env", start: 1, end: 2 }] },
+    bad,
+    bad,
+    bad,
+  );
+  const draft = await start();
+  await tasks.handle({
+    type: "approve",
+    id: draft.id,
+    version: 1,
+    plan: large,
+  });
+  const done = await settle();
+  assert.match(done.error!, /uniquely/);
+  assert.equal(done.revision!.patch, "");
+  assert.doesNotMatch(prompts.join(""), /PRIVATE_EXAMPLE/);
+});
+
+test("retry a task interrupted before its first edit from the saved review, including plans without checks", async (t) => {
+  const { start, tasks, responses, settle, service, prompts } = fixture(t);
+  const scope = { ...plan, checks: [] };
+  responses.splice(0, 3, { plan: scope }, () => {
+    throw Error("File exceeds the 256 KB text limit.");
+  });
+  const { id, version } = await start();
+  await tasks.handle({ type: "approve", id, version, plan: scope });
+  const failed = await settle();
+  assert.match(failed.error!, /256 KB/);
+  const retry = {
+    type: "fix" as const,
+    id,
+    tree: failed.revision!.tree,
+    reviewSerial: failed.review!.serial,
+  };
+  const resumed = service();
+  await resumed.recover();
+  const count = prompts.length;
+  await resumed.handle(retry);
+  for (let i = 0; i < 1000 && resumed.busy; i++) await wait(20);
+  const [done] = resumed.list();
+  assert.equal(done.phase, "review");
+  assert.equal(done.folder, failed.folder);
+  assert.equal(done.error, undefined);
+  assert.match(done.revision!.patch, /42/);
+  assert.equal(prompts.length, count + 1);
+  assert.match(done.review!.history[0].error!, /256 KB/);
+  await assert.rejects(resumed.handle(retry), /review changed/);
+  await assert.rejects(
+    resumed.handle({
+      ...retry,
+      tree: done.revision!.tree,
+      reviewSerial: done.review!.serial,
+    }),
+    /Rerun checks/,
+  );
+});
+test("large task input beyond the local limit names the path and leaves the worktree untouched", async (t) => {
+  const { root, git, start, tasks, responses, settle, prompts } = fixture(t);
+  writeFileSync(path.join(root, "generated.ll"), "x".repeat(4_000_001));
+  git(root, "add", "generated.ll");
+  git(
+    root,
+    "-c",
+    "user.name=Test",
+    "-c",
+    "user.email=test@example.invalid",
+    "commit",
+    "-m",
+    "generated fixture",
+  );
+  const large = { ...plan, files: ["generated.ll"] };
+  responses.splice(0, responses.length, { plan: large });
+  const draft = await start();
+  await tasks.handle({
+    type: "approve",
+    id: draft.id,
+    version: 1,
+    plan: large,
+  });
+  const done = await settle();
+  assert.match(done.error!, /generated\.ll.*4000 KB/);
+  assert.equal(prompts.length, 1);
+  assert.equal(done.revision!.patch, "");
+});
+
+test("task source budget allows recalling omitted files and editing them after eviction", async (t) => {
+  const { root, git, start, tasks, responses, settle, prompts } = fixture(t);
+  const files = ["a.txt", "b.txt", "c.txt", "d.txt", "e.txt"];
+  for (const file of files)
+    writeFileSync(
+      path.join(root, file),
+      file + "\n" + "x".repeat(116000) + "\n",
+    );
+  git(root, "add", ...files);
+  git(
+    root,
+    "-c",
+    "user.name=Test",
+    "-c",
+    "user.email=test@example.invalid",
+    "commit",
+    "-m",
+    "multiple files",
+  );
+  const scope = { ...plan, files, checks: [] };
+  responses.splice(
+    0,
+    responses.length,
+    { plan: scope },
+    { read: files.slice(0, 2) },
+    { read: [{ path: files[0], start: 2, end: 2 }] },
+    { edits: [{ path: files[2], find: "c.txt", replace: "changed" }] },
+  );
+  const { id, version } = await start();
+  await tasks.handle({ type: "approve", id, version, plan: scope });
+  const done = await settle();
+  assert.equal(done.error, undefined);
+  assert.ok(done.revision!.patch.includes("+changed"));
+  const data = prompts.map((text) => {
+    const input = text.split("\n").at(-1)!;
+    assert.ok(Buffer.byteLength(input) <= 450000);
+    return JSON.parse(input);
+  });
+  assert.deepEqual(Object.keys(data[1].contents).sort(), files.slice(2));
+  assert.deepEqual(Object.keys(data[2].contents).sort(), [
+    "a.txt",
+    "b.txt",
+    "e.txt",
+  ]);
+  assert.equal(data[3].excerpts[0].clipped, true);
+  assert.equal(data[3].excerpts[0].lines[0].length, 3000);
 });

@@ -54,7 +54,11 @@ export class Routines {
       throw Error("Schedule changed. Review the latest dates.");
     return r;
   }
-  async handle(owner: Audience, a: Request): Promise<Sample | undefined> {
+  async handle(
+    owner: Audience,
+    a: Request,
+    stillAllowed?: () => boolean,
+  ): Promise<Sample | undefined> {
     if (!this.active(owner)) throw Error("Reconnect the workspace account.");
     if (a.op === "preview" || a.op === "enable") {
       const epoch = this.epoch;
@@ -110,7 +114,7 @@ export class Routines {
         });
         break;
       case "run":
-        await this.launch(r, false);
+        await this.launch(r, false, stillAllowed);
         break;
       default:
         throw Error("Unknown schedule action.");
@@ -151,12 +155,17 @@ export class Routines {
           ...r,
           token: randomUUID(),
           next: due,
-          missed: { at, count, reason },
+          missed: {
+            first: r.missed ? r.missed.first : r.next.at,
+            at,
+            count,
+            reason,
+          },
         });
       }),
     );
   }
-  private async launch(r: Routine, due: boolean) {
+  private async launch(r: Routine, due: boolean, stillAllowed?: () => boolean) {
     if (this.starting.has(r.id) || blocker(r, this.tasks()))
       throw Error("Finish reviewing the previous run first.");
     const epoch = this.epoch,
@@ -168,7 +177,12 @@ export class Routines {
       // Only read local state before the transaction. If interrupted here,
       // the old due date becomes a missed start on return.
       const { sample, task } = await this.prepare(r, r.recipe);
-      if (epoch !== this.epoch || this.all.get(r.id) !== r || !this.active(r))
+      if (
+        (stillAllowed && !stillAllowed()) ||
+        epoch !== this.epoch ||
+        this.all.get(r.id) !== r ||
+        !this.active(r)
+      )
         throw Error("Schedule or workspace changed.");
       if (sample.stamp !== r.stamp)
         throw Error(
@@ -196,12 +210,22 @@ export class Routines {
         task,
       );
     } catch (e) {
-      if (this.all.get(r.id) === r && this.active(r) && epoch === this.epoch)
+      if (
+        (!stillAllowed || stillAllowed()) &&
+        this.all.get(r.id) === r &&
+        this.active(r) &&
+        epoch === this.epoch
+      )
         this.save({
           ...r,
           token: randomUUID(),
           next,
-          missed: { at, count: r.missed?.count ?? 1, reason: describe(e) },
+          missed: {
+            first: r.missed ? r.missed.first : at,
+            at,
+            count: r.missed?.count ?? 1,
+            reason: describe(e),
+          },
         });
       if (!due) throw e;
     } finally {

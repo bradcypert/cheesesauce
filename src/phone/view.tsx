@@ -60,8 +60,9 @@ export function PhoneControl() {
                   <h2>Check in from your phone</h2>
                   <p>
                     See task titles, checks and delivery status. Stop a running
-                    task or chat. You can also send a saved plan for one-time
-                    approval. Publishing stays on this desktop.
+                    task or chat. Choose projects after pairing to share
+                    reports, guide runs and resolve missed starts. Plan
+                    approvals are separate. Publishing stays on this desktop.
                   </p>
                   <label>
                     Private network
@@ -99,6 +100,36 @@ export function PhoneControl() {
                         the phone tab open. Close the desktop app or revoke
                         access to disconnect.
                       </p>
+                      <fieldset className="phone-shares">
+                        <legend>Share for this pairing</legend>
+                        <p>
+                          Include summaries, changed file names, check commands
+                          and short failure excerpts. This phone can guide
+                          approved runs and run or skip missed starts.
+                        </p>
+                        {s.projects?.length ? (
+                          s.projects.map((p) => (
+                            <label key={p.key}>
+                              <input
+                                type="checkbox"
+                                checked={p.shared}
+                                disabled={busy}
+                                onChange={(e) =>
+                                  act({
+                                    type: "share",
+                                    key: p.key,
+                                    shared: e.target.checked,
+                                  })
+                                }
+                              />
+                              {p.name}
+                              <small>{p.provider}</small>
+                            </label>
+                          ))
+                        ) : (
+                          <p>Save a project to share run reports.</p>
+                        )}
+                      </fieldset>
                     </>
                   ) : s.code ? (
                     <>

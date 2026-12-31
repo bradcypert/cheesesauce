@@ -1,3 +1,6 @@
+import { Companion } from "../src/phone/companion";
+import type { Project } from "../src/projects/model";
+import type { RemoteTask } from "../src/phone/types";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { request } from "node:https";
@@ -32,6 +35,84 @@ function fixture() {
     },
     now,
   );
+  const owner = { provider: "demo", account: "alice" };
+  const project = {
+    root: "/local/checkout",
+    identity: "private-checkout-id",
+    id: "one",
+    version: 1,
+    name: "Orbit",
+  } as Project;
+  const shared = {
+    ...task,
+    ...owner,
+    root: project.root,
+    checkoutIdentity: project.identity,
+    phase: "paused",
+    approved: 1,
+    id: "internal-task-id",
+    checks: [
+      {
+        command: "node test.js",
+        status: "failed",
+        output:
+          "first line hidden\nerror on test 4\nTOKEN=sample-token\n/tmp/home/file.js\nC:\\Users\\private\\secret.txt",
+      },
+    ],
+    run: {
+      id: "internal-run-id",
+      step: "edit",
+      remaining: 1,
+      attempts: [
+        {
+          kind: "implementation",
+          summary: "Fixed tests. password=private-value",
+        },
+      ],
+      guidance: ["private instruction"],
+      used: 0,
+    },
+    revision: {
+      tree: "internal-tree",
+      patch:
+        "diff --git a/one.ts b/one.ts\n--- a/one.ts\n+++ b/one.ts\n@@ -1 +1 @@\n-old\n+private-code\n",
+    },
+  } as unknown as Task;
+  const actions: unknown[] = [];
+  const other = { ...shared, id: "second", root: "/other" };
+  const companion = () =>
+    new Companion(
+      {
+        list: () => [shared, other],
+        routines: { list: () => [] },
+        remoteStatus: (decorate) =>
+          [shared, other].map((t) => {
+            const row: RemoteTask = {
+              title: t.issue.title,
+              status: "Paused",
+              active: false,
+            };
+            decorate?.(t, row);
+            return row;
+          }),
+        handle: async (a) => {
+          actions.push(a);
+          return { tasks: [] };
+        },
+      },
+      () => [
+        { ...owner, project },
+        {
+          ...owner,
+          project: {
+            ...project,
+            id: "two",
+            name: "Private project",
+            root: other.root,
+          },
+        },
+      ],
+    );
   const phone = new PhoneServer(
     () => [
       {
@@ -45,9 +126,13 @@ function fixture() {
     { js: "", css: "" },
     offers,
     now,
+    companion,
   );
   return {
     phone,
+    shared,
+    actions,
+    companion,
     offers,
     task,
     approvals,
@@ -74,7 +159,8 @@ test("plan approvals are scoped to one saved version, base and file/check set, c
   assert.equal(approvals.length, 0);
 });
 test("private HTTPS pairing needs desktop consent, exact origin, one-use invitations and scoped actions", async (t) => {
-  const { phone, approvals, task, replace, advance } = fixture();
+  const { phone, approvals, task, replace, advance, actions, shared } =
+    fixture();
   t.after(() => phone.close());
   assert.equal((await phone.handle({ type: "state" })).session, undefined);
   await assert.rejects(phone.handle({ type: "enable", address: "0.0.0.0" }));
@@ -148,6 +234,52 @@ test("private HTTPS pairing needs desktop consent, exact origin, one-use invitat
     JSON.stringify(state),
     /Sensitive text|one.ts|node test.js/,
   );
+  assert.equal(state.shared, 0);
+  const [grant] = (await phone.handle({ type: "state" })).session!.projects!;
+  assert.equal(
+    (await post("share", { key: grant.key, shared: true })).code,
+    403,
+  );
+  await phone.handle({ type: "share", key: grant.key, shared: true });
+  const visible = (await post("state")).data;
+  assert.equal(visible.tasks[2].activity, undefined);
+  assert.doesNotMatch(
+    JSON.stringify(visible),
+    /Private project|one.ts|Fixed tests/,
+  );
+  const key = visible.tasks[1].activity.key;
+  const { report } = (await post("state", { selected: key })).data;
+  assert.equal(report.checks[0].status, "failed");
+  assert.match(report.checks[0].excerpt, /error on test 4/);
+  assert.deepEqual(report.changed, ["one.ts"]);
+  assert.doesNotMatch(
+    JSON.stringify(report),
+    /first line|private|internal|sample-token|checkout|Users|home|Sensitive text/,
+  );
+  const op = {
+    op: "steer",
+    ticket: report.ticket,
+    key,
+    instruction: "Use the test.",
+    download: true,
+  };
+  await post("action", op);
+  await post("action", op);
+  assert.deepEqual(actions, [
+    {
+      type: "steer",
+      id: shared.id,
+      run: shared.run!.id,
+      instruction: op.instruction,
+    },
+  ]);
+  const fresh = (await post("state", { selected: key, reconcile: op.ticket }))
+    .data;
+  assert.match(fresh.receipt, /received/);
+  await phone.handle({ type: "share", key: grant.key, shared: false });
+  assert.equal((await post("state", { selected: key })).data.report, undefined);
+  await post("action", { ...op, ticket: fresh.report.ticket });
+  assert.equal(actions.length, 1);
   const current = replace();
   assert.equal((await post("stop", { run: state.tasks[0].run })).code, 409);
   assert.equal(current.signal.aborted, false);
@@ -175,4 +307,41 @@ test("private HTTPS pairing needs desktop consent, exact origin, one-use invitat
   advance(3600001);
   assert.equal((await phone.handle({ type: "state" })).session, undefined);
   await assert.rejects(post("state"));
+});
+test("phone controls cannot transfer across a run replacement, project removal, account change or fresh pairing", async () => {
+  const { shared, companion, actions } = fixture();
+  const pair = companion();
+  const grant = pair.projects()[0].key;
+  pair.share(grant, true);
+  const key = pair.state().tasks[0].activity!.key;
+  const offer = pair.state(key).report!;
+  const act = () => pair.act({ ...offer, op: "resume" }, () => true);
+  shared.run!.id = "replacement";
+  assert.match(await act(), /changed/);
+  assert.equal(pair.state(key).report, undefined);
+  const next = pair.state().tasks[0].activity!.key;
+  shared.run!.attempts[0].kind = "checks";
+  const checks = pair.state(next).report!;
+  assert.deepEqual(checks.actions, ["resume"]);
+  await pair.act(
+    { ...checks, op: "steer", instruction: "do this" },
+    () => true,
+  );
+  shared.changed = true;
+  const outdated = pair.state(next).report!;
+  assert.equal(outdated.outdated, true);
+  assert.deepEqual(outdated.checks, []);
+  assert.equal(outdated.changed, undefined);
+  assert.deepEqual(outdated.actions, []);
+  shared.account = "someone else";
+  assert.equal(pair.state(next).report, undefined);
+  shared.account = "alice";
+  const prior = pair.state(next).report!;
+  pair.share(grant, false);
+  pair.share(grant, true);
+  assert.equal(pair.state(next).report, undefined);
+  const other = companion();
+  assert.equal(other.state().shared, 0);
+  await other.act({ ...prior, op: "resume" }, () => true);
+  assert.equal(actions.length, 0);
 });
