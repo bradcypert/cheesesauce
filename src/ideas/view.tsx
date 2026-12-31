@@ -35,7 +35,12 @@ import {
 } from "./model";
 import { Steps, Batch } from "./Tasks";
 
-export type Start = { id?: string; session?: Session };
+export type Start = {
+  id?: string;
+  session?: Session;
+  seed?: string;
+  picked?: number[];
+};
 type Props = {
   owner: Audience;
   model: string;
@@ -50,8 +55,8 @@ export function Ideas(props: Props) {
   const { owner, model, project, start } = props;
   const [rows, list] = useState<Row[]>([]),
     [open, set] = useState<Result>(),
-    [seed, write] = useState(""),
-    [picked, pick] = useState<number[]>([]),
+    [seed, write] = useState(start.seed ?? ""),
+    [picked, pick] = useState<number[]>(start.picked ?? []),
     [busy, wait] = useState(false),
     [error, warn] = useState("");
   const session = start.session;

@@ -1,3 +1,4 @@
+import { PlanFromCommit, draftInstruction } from "./PlanFromCommit";
 import { ArchiveButton } from "../archive/Review";
 import { SchedulesButton } from "../schedules/view";
 import { useStart } from "../schedules/Once";
@@ -488,10 +489,7 @@ export function TaskView({
     checks: lines(value.checks.join("\n")),
   };
   const planningMessage =
-    text ||
-    (t.sourceSession && !t.version
-      ? "Inspect the pinned commit and draft an implementation plan for this task."
-      : "");
+    text || (t.sourceSession && !t.version ? draftInstruction : "");
   const library = useLibrary(),
     project = forTask(library.projects, t);
   const recipient = choosing && choice.selected ? choice.selected : assigned(t);
@@ -1059,34 +1057,12 @@ export function TaskView({
         </Modal>
       )}
       {tip && (
-        <Modal
-          narrow
-          title="Plan from the saved commit?"
+        <PlanFromCommit
+          task={t}
+          tip={tip}
           close={() => confirmTip(undefined)}
-        >
-          <div className="i-pad">
-            {tip !== t.base.sha && (
-              <p>
-                The checkout is now at <code>{tip.slice(0, 10)}</code>. This
-                task still uses <code>{t.base.sha.slice(0, 10)}</code> from the
-                discussion.
-              </p>
-            )}
-            <p>
-              {t.feature?.start
-                ? "Planning and implementation include the accepted prerequisite code."
-                : "Planning and implementation start from committed code only."}{" "}
-              Local edits from the discussion stay in your original checkout.
-            </p>
-            <div className="i-line">
-              <button onClick={() => confirmTip(undefined)}>Cancel</button>
-              <div className="spacer" />
-              <Button onClick={() => run("discuss", tip)}>
-                Plan from {t.base.sha.slice(0, 8)}
-              </Button>
-            </div>
-          </div>
-        </Modal>
+          start={() => run("discuss", tip)}
+        />
       )}
       {confirm && !approved && (
         <Modal

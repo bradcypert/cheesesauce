@@ -84,6 +84,17 @@ export function taskResponse(input) {
         })),
       ],
     };
+  if (text.includes("Return exactly one local task"))
+    return {
+      items: [
+        {
+          kind: "local",
+          title: "Test the counter boundary",
+          goal: "Test the limit",
+          criteria: "Stops at the configured maximum.",
+        },
+      ],
+    };
   if (text.includes("Turn discussion into work."))
     return {
       items: [
@@ -447,7 +458,11 @@ export async function testTask(app, win) {
   );
   await click("Back to Home");
   await win.getByRole("heading", { name: "Home" }).waitFor();
-  await click("Continue");
+  await win
+    .locator(".is-resume")
+    .getByRole("button", { name: /Finish comment/ })
+    .click();
+  await win.locator('textarea[aria-label="Review feedback"]:focus').waitFor();
   await win.getByLabel("Review feedback").waitFor();
   await win.reload();
   await win.getByLabel("Review feedback").waitFor();

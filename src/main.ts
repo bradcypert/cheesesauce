@@ -505,7 +505,7 @@ async function start() {
               owner,
               request.messages,
               request.instruction,
-              true,
+              "feature",
             );
             value.root = prior?.root;
             value.compatible = tasks
@@ -542,6 +542,7 @@ async function start() {
               owner,
               request.messages,
               request.instruction,
+              request.single ? "task" : "mixed",
             );
             break;
           case "keep":

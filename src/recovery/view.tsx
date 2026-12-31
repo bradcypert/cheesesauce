@@ -290,7 +290,15 @@ export function RecoveryPanel({ task: t, act, close, followUp }: Props) {
               </p>
             ) : null}
             {t.checks.map((c) => (
-              <details key={c.command} className="rc-check">
+              <details
+                key={c.command}
+                className="rc-check"
+                open={
+                  !t.changed &&
+                  c.status === "failed" &&
+                  c === t.checks.find((check) => check.status === "failed")
+                }
+              >
                 <summary>
                   <span data-result={t.changed ? "stale" : c.status}>
                     {t.changed

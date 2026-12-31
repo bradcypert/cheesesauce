@@ -1,7 +1,9 @@
-import { diagnosis } from "../recovery/model";
+import type { Memory } from "./memory";
+import { diagnosis, recoverable } from "../recovery/model";
 import { when } from "../schedules/time";
 import {
   assigned,
+  canRetryImplementation,
   agentLabel,
   phaseName,
   runningTask,
@@ -19,7 +21,6 @@ export type View = {
   section?: import("./projects").Section;
   link?: import("../projects/model").Link;
   id?: string;
-  report?: boolean;
   pull?: import("../reading/types").PullKey;
 };
 export type Audience = { provider: string; account: string };
@@ -68,7 +69,22 @@ export type WorkspaceBridge = {
 };
 export type Group =
   "My PRs" | "Needs you" | "Incoming" | "Running" | "Queued" | "Recent";
+// A decision belongs to the row that was clicked. Never persist it in View.
+export type ReviewDestination = {
+  key: string;
+  serial?: number;
+  target:
+    | "diff"
+    | "comment"
+    | "report"
+    | "recovery"
+    | "retry"
+    | "commit"
+    | "push"
+    | "draft";
+};
 export type Item = {
+  destination?: ReviewDestination;
   pull?: import("../reading/types").PullKey;
   agent?: string;
   feature?: string;
@@ -114,10 +130,54 @@ export function reviewKey(t: Task) {
     t.revision?.tree,
   ].join(":");
 }
+export function withComment(item: Item, book: Memory): Item {
+  const dest = item.destination;
+  if (!dest) return item;
+  const pending = book.get<{ key: string } | undefined>(
+    "unfinished:" + item.view?.id,
+    undefined,
+  );
+  if (!pending) return item;
+  if (pending.key !== dest.key)
+    return { ...item, reason: item.reason + " · Earlier comment draft" };
+  return {
+    ...item,
+    reason: item.reason + " · Unsent comment",
+    action: "Finish comment",
+    destination: { ...dest, target: "comment" },
+  };
+}
+
+export function currentDestination(
+  t: Task,
+  book: Memory,
+  request: ReviewDestination,
+) {
+  const current = withComment(taskItem(t), book).destination;
+  if (
+    current?.key === request.key &&
+    current.serial === request.serial &&
+    current.target === request.target
+  )
+    return current.target;
+}
+
 export function taskItem(t: Task): Item {
   const id = "task:" + t.id,
     view: View = { kind: "task", id: t.id };
   const project = t.scope.project;
+  function destination(
+    target: ReviewDestination["target"],
+  ): ReviewDestination | undefined {
+    if (
+      t.phase !== "review" ||
+      !t.revision ||
+      t.archived ||
+      t.review?.reviewing
+    )
+      return;
+    return { target, key: reviewKey(t), serial: t.review?.serial };
+  }
   const item: Item = {
     id,
     view,
@@ -150,7 +210,7 @@ export function taskItem(t: Task): Item {
     icon: Item["icon"],
     reason: string,
     action: string,
-    report = false,
+    target: ReviewDestination["target"] = "diff",
   ): Item {
     return {
       ...item,
@@ -159,7 +219,7 @@ export function taskItem(t: Task): Item {
       icon,
       reason,
       action,
-      view: { ...view, report: report && !!t.revision },
+      destination: destination(target),
     };
   }
   if (t.phase === "queued" && t.queue) {
@@ -232,8 +292,22 @@ export function taskItem(t: Task): Item {
       "Inspect status",
     );
   const stop = diagnosis(t);
-  if (stop)
-    return decision(0, "error", stop.title + " · " + stop.summary, stop.action);
+  if (stop) {
+    const target = t.snapshotError
+      ? "report"
+      : canRetryImplementation(t) && !t.recovery?.proposal
+        ? "retry"
+        : recoverable(t)
+          ? "recovery"
+          : "report";
+    return decision(
+      0,
+      "error",
+      stop.title + " · " + stop.summary,
+      stop.action,
+      target,
+    );
+  }
   if (t.changed)
     return decision(
       0,
@@ -251,7 +325,7 @@ export function taskItem(t: Task): Item {
           ? "Planning stopped"
           : "Run stopped",
       "Inspect result",
-      t.phase === "review",
+      "report",
     );
   if (
     t.sourceSession &&
@@ -285,7 +359,13 @@ export function taskItem(t: Task): Item {
   ) {
     const step = nextStep(t.revision.tree, t.delivery);
     if (step === "draft" && !t.fix)
-      return decision(3, "pull", "Pushed · Ready for a draft PR", "Draft PR");
+      return decision(
+        3,
+        "pull",
+        "Pushed · Ready for a draft PR",
+        "Draft PR",
+        "draft",
+      );
     const last = t.delivery?.commits.at(-1);
     if (step === "commit" || !last)
       return decision(
@@ -293,9 +373,16 @@ export function taskItem(t: Task): Item {
         "diff",
         "Accepted locally · Ready to commit",
         "Review commit",
+        "commit",
       );
     if (last.sha !== t.delivery?.pushed)
-      return decision(3, "diff", "Committed · Ready to push", "Review push");
+      return decision(
+        3,
+        "diff",
+        "Committed · Ready to push",
+        "Review push",
+        "push",
+      );
   }
   if (
     t.routine &&
@@ -308,7 +395,7 @@ export function taskItem(t: Task): Item {
       group: "Recent",
       reason: "No changes · " + (t.summary ?? "Routine complete"),
       action: "View report",
-      view: { ...view, report: true },
+      destination: destination("report"),
     };
   if (t.revision && t.review?.accepted !== t.revision.tree) {
     const failed = t.checks.filter((c) => c.status === "failed").length;
@@ -321,7 +408,7 @@ export function taskItem(t: Task): Item {
           (failed === 1 ? "" : "s") +
           (t.run?.attempts.length ? " · Attempt " + t.run.attempts.length : ""),
         "Inspect failure",
-        true,
+        "report",
       );
     const threads = t.review?.threads.filter((x) => !x.resolved).length ?? 0;
     return decision(

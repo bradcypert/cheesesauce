@@ -31,8 +31,12 @@ import { Sources } from "../combine/view";
 import { nextStep } from "../delivery/types";
 import { CIStatus } from "../delivery/CIStatus";
 import { Guide } from "../reading/Guide";
-import { reviewKey } from "../workspace/model";
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  reviewKey,
+  currentDestination,
+  type ReviewDestination,
+} from "../workspace/model";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   Check,
   ChevronDown,
@@ -61,10 +65,10 @@ type Act = (a: TaskAction) => Promise<Result>;
 type Draft = { point: Point; text: string };
 type Props = TaskNavigation & {
   book: import("../workspace/memory").Memory;
-  report?: boolean;
+  destination?: ReviewDestination;
   combine: () => void;
   source: (id: string) => void;
-  onReportOpened: () => void;
+  onOpened: (value: undefined) => void;
   task: Task;
   act: Act;
   featureDelivery?: () => void;
@@ -105,8 +109,8 @@ export function Review({
   reviewTarget,
   featureDelivery,
   book,
-  report,
-  onReportOpened,
+  destination,
+  onOpened,
   combine,
   source,
   related,
@@ -134,7 +138,7 @@ export function Review({
   });
 
   const [past, view] = useState<number | undefined>(() =>
-      report ? undefined : book.get(key + "past", undefined),
+      destination ? undefined : book.get(key + "past", undefined),
     ),
     [delta, compare] = useState(() => book.getItem(key + "delta") === "true");
   const round = past ? r.history[past - 1] : undefined;
@@ -157,14 +161,7 @@ export function Review({
     [retryNow, retry] = useState(false),
     [modal, show] = useState<
       "send" | "accept" | "report" | "analyze" | "delivery" | undefined
-    >(report ? "report" : undefined);
-  useEffect(() => {
-    if (report) {
-      view(undefined);
-      show("report");
-      onReportOpened();
-    }
-  }, [report]);
+    >();
   const reviewer = useAgentChoice(assigned(t));
   const library = useLibrary();
   const changedPaths = useMemo(
@@ -233,6 +230,33 @@ export function Review({
   const focusMode = useState(false);
   const [panel, open] = useState<"threads" | "files">();
   const body = useRef<HTMLDivElement>(null);
+  // Consume the row click once. Revisiting a task or refreshing its data must
+  // never reopen an old preview, including after a worktree change.
+  useLayoutEffect(() => {
+    if (!destination) return;
+    onOpened(undefined);
+    const target = currentDestination(t, book, destination);
+    if (!target || busy) return;
+    view(undefined);
+    if (target === "comment" && draft) {
+      const editor =
+        body.current?.querySelector<HTMLTextAreaElement>(".r-editor textarea");
+      const file = editor?.closest("details");
+      if (file) file.open = true;
+      editor?.focus({ preventScroll: true });
+      editor?.scrollIntoView({ block: "center" });
+      return;
+    }
+    if (draft) return;
+    if (target === "retry") retry(true);
+    if (target === "recovery") recover(true);
+    if (target === "report") show("report");
+    if (
+      !featureDelivery &&
+      (target === "commit" || target === "push" || target === "draft")
+    )
+      show("delivery");
+  }, [destination, onOpened, t, book, draft, busy, featureDelivery]);
   useEffect(() => {
     book.setItem(key + "selected", JSON.stringify(selected));
   }, [key, selected]);

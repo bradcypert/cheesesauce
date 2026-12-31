@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   combine,
   localItems,
+  withComment,
   type SourceResult,
   type Incoming,
   type Audience,
@@ -101,15 +102,10 @@ export function useWorkspace(
     tasks,
     sources.flatMap((s) => s.rows),
     seen,
-  );
+  ).map((item) => withComment(item, book));
   for (const item of items) {
     if (item.group === "Recent")
       item.updated = book.get("visit:" + item.id, item.updated);
-    if (
-      item.view?.kind === "task" &&
-      book.getItem("unfinished:" + item.view.id)
-    )
-      item.reason += " · Unsent comment";
     if (
       item.view?.kind === "session" &&
       book.getItem("compose:" + item.view.id)

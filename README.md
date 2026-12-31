@@ -16,7 +16,7 @@ Open **Overview → Manage projects** or use the settings button beside **All wo
 
 - **Overview** shows decisions, runs and recent work. **Conversations**, **Issues**, **Tasks**, **Pull requests** and **Features** narrow the list. A shared feature appears in each participating project. Choose **All work** for unassigned work and cross-project triage.
 - **New** starts a conversation, issue, local task or local diff review. In a conversation, use **Preview** to inspect the project snapshot before sharing code. Selecting a project leaves running tasks alone and sends no code to an agent.
-- **Home** and **Find work** span projects. **Activity** counts tasks across projects, including those queued or running. The project overview also includes other decisions, such as incoming reviews. Choose **Resume** on a work item to pick it back up.
+- **Home** and **Find work** span projects. **Activity** counts tasks across projects, including those queued or running. The project overview also includes other decisions, such as incoming reviews. Look for **Last opened** to see where you left off. Each row keeps its specific next action.
 
 ### Find your next task
 
@@ -114,8 +114,15 @@ Run `npm run test:projects` with the six tools installed to exercise a trial and
 1. Choose **Add repository** in chat and select a trusted local Git checkout. Pick a branch or enter a commit ID. **Use commit only** keeps all working changes out. At the checked-out commit you can expand changed files, check individual files and choose **Use selected edits**. This includes the previewed working copy of each whole file, including staged and unstaged changes together.
 2. Ask a question. The desktop sends your question, recent messages for this snapshot, eligible file names, search matches and requested text excerpts to the selected agent. A single investigation can use several model requests. The agent can search and read, with no commands, tests or code changes. Expand **files read** to see which files supplied text. Click a reference to inspect the cited lines. A verified location tells you what the agent saw. You still need to assess its interpretation.
 3. Follow-ups use the same snapshot even if the branch or working files change. Open the repository name above the message box to review a new selection. Applying it starts fresh code context and leaves earlier messages and citations intact. Start a new session to switch repositories.
-4. Choose **Turn into work** and select up to 12 messages. Preview, edit and check the local tasks, GitHub drafts or Linear drafts you want. Choose the repository or team for each issue. **Save selected** keeps the items on this device. You can retry failed items individually. **Source session** returns to the discussion.
-5. Open a saved task from the preview or Home and choose **Draft plan** when ready. Planning uses the saved commit and excludes local edits. Confirm the starting point if the checkout changed or edits were selected. Review each issue draft in Issues before publishing. Check the text for private information.
+4. Choose **Turn into work** and select up to 12 messages. Only your selection and optional instructions go into the breakdown request.
+
+| Goal | Next step |
+| --- | --- |
+| Fix one thing | Choose **One task** → **Preview task**. Edit the goal and acceptance criteria. **Save for later** creates a local task. **Save & draft plan** also asks the selected agent for a plan. You review it before coding starts. |
+| Coordinate several tasks | Choose **Feature** → **Plan a feature** for linked tasks with individual plan approvals. For one batch approval, choose **Start with a brief**. Review the idea and included messages before saving or asking the agent. |
+| Keep tasks and issue drafts together | Choose **Tasks & drafts** → **Preview work**. Select the items to keep and choose a repository or team for each draft. **Save selected** keeps them locally. Retry failed items individually. Review each draft for private information in Issues before publishing. |
+
+**Source session** returns to the discussion. A saved task can also start planning later from Home with **Draft plan**. Planning reads committed code at the saved revision. Confirm the starting point when the checkout moved or the discussion included local edits. Cancelling that confirmation leaves the task saved.
 
 The picker previews up to 100 changed files totaling 2 MB. Selected edits must fit within 512 KB. Text reads are limited to 256 KB per file. Common credential paths, symlinks and binary content are excluded. File restrictions cannot detect secrets embedded in ordinary source files. Choose only repositories and edits you can share with your agent.
 
@@ -133,7 +140,7 @@ Ideas are stored on this desktop under the current provider account. A project i
 
 ## Plan and deliver a feature
 
-1. From a repository discussion, choose **Turn into work**, select the messages to share and choose **Plan a feature**. Edit the proposed outcome, tasks, acceptance criteria and checks. Add a prerequisite with a reason, or link a compatible existing task. **Save feature** stores the breakdown locally. Saving makes no tracker updates and starts no coding runs.
+1. From a repository discussion, choose **Turn into work** → **Feature**, select the messages to share and choose **Plan a feature**. Edit the proposed outcome, tasks, acceptance criteria and checks. Add a prerequisite with a reason, or link a compatible existing task. **Save feature** stores the breakdown locally. Saving makes no tracker updates and starts no coding runs.
 2. Open **Features** or find the feature on **Home**. Select a task to see what it needs and what it unlocks. **Plan task** opens the task planner. Approve each task individually. Independent tasks use the normal coding queue.
 3. **Accept locally** unlocks dependent tasks before merge. Review any overlapping inputs, then inspect **View inherited code** before drafting the next plan. Each task's review shows its contribution against the inherited files. Use **Feature** to see the cumulative diff. If a prerequisite changes, review the new input and rebuild affected tasks. Previous work remains available in Task activity.
 4. Once all contributions are accepted, choose **Test feature** to review the complete diff and run the combined checks with approval. For an early subset use **Test together** and select prerequisites first. Keep results local or choose a delivery strategy in **Edit feature** before delivery starts.
@@ -198,7 +205,9 @@ For a multi-repository feature with one combined GitHub PR per repository, choos
 
 Open **Home** with **Ctrl+Shift+H** on Windows or Linux and **Cmd+Shift+H** on macOS. Use **Ctrl/Cmd+K** to jump directly to a task, conversation, issue, saved draft or review request by project, title, issue key or PR number. Arrow keys move through matches and Enter opens the selection. The project filter on Home leaves the issue desk’s current destination alone. Opening a specific assignment or draft switches the desk to that project.
 
-- **Resume** appears on the most recently worked task or conversation in the list.
+- **Last opened** marks your most recent work in the list. Select a task in Home, Overview or Activity to open its next decision. **Finish comment** returns to the unsent comment on the matching revision. An earlier draft stays separate when the revision changes.
+- **Investigate failure** opens recovery with the first failed check expanded for supported local tasks. **Review proposed changes** opens the amendment, and **Retry implementation** opens the guidance prompt. Choose the action inside the panel to start work.
+- For an accepted standalone task, **Review commit**, **Review push** and **Draft PR** open the corresponding preview. The preview can check Git and GitHub state. Only explicit approval writes a commit, pushes a branch or opens a PR. Closing a preview or restarting the desktop leaves it closed.
 - **Needs you** prioritizes uncertain operations, setup problems, failed checks, plans and reviews. A running repair stays in **Running**. Opening an item never approves a plan, starts a command or publishes a change.
 - **Incoming** shows open assignments across accessible GitHub repositories and Linear teams, direct GitHub review requests and Linear review notifications. GitHub discovery skips archived repositories and checks direct requests separately. Enable **Team reviews** to also fetch requests for your teams. Linear supplies an opaque PR identifier in notifications. Open the Linear inbox to check whether the request is still outstanding.
 - Pin work to keep it at the top. Marking something seen changes only this desktop’s queue. Search and **Recent** still include acknowledged items. Updated issues, new notifications and changed PR heads can return to Incoming.
@@ -420,7 +429,7 @@ Review history, saved comments, agent replies and check logs are stored locally 
 
 ## Deliver a reviewed change
 
-After **Accept locally**, use the next action at the bottom of the review. Each button opens a separate preview. Closing a preview leaves the next action unapproved.
+After **Accept locally**, choose **Review commit**. The same panel prepares a fresh push preview after committing and a draft PR preview after publishing a new branch. Each write requires its own approval. Choose **Stop here** to continue later from the review or Home. If the next preview fails, the previous confirmed step stays complete. **Refresh preview** checks the current state again.
 
 1. **Review commit** shows the task worktree, Git identity, parent, reviewed tree, local check status and exact patch since the last commit. Edit the subject and optional body. **Approve commit** records that tree on the task branch. The original checkout and its index stay untouched. Set your Git user name and email first. Use a no-reply email for public work if desired.
 2. **Review push** checks the GitHub CLI account, repository visibility, published base branch and remote task branch. **Approve push** sends the listed commits over HTTPS. This can trigger CI. The app sends one branch without force or tags. It rejects unexpected remote history and unpublished base commits.

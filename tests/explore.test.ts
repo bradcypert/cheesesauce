@@ -1,3 +1,4 @@
+import { freshTask } from "../src/explore/handoff";
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -267,12 +268,34 @@ test("mixed work saves only selected items, survives partial failure and retries
       s.context!.base,
       owner,
       local.title,
-      local.goal,
+      local.goal + "\n\n## Acceptance criteria\n\n" + local.criteria,
       { session: s.id, message: 1, edits: 1, identity: s.repository!.identity },
     );
   await service.keep(self, local, keepTask);
   assert.equal(tasks.busy, false);
   assert.equal(saved.length, 1);
+  const task = saved[0];
+  assert.equal(freshTask(saved, self, local, task.base.sha), task);
+  for (const change of [
+    { version: 1 },
+    { account: "other" },
+    { sourceSession: undefined },
+    { messages: [{ role: "user" as const, text: "already planning" }] },
+  ])
+    assert.throws(
+      () => freshTask([{ ...task, ...change }], self, local, task.base.sha),
+      /saved task changed/,
+    );
+  assert.throws(
+    () =>
+      freshTask(
+        saved,
+        self,
+        { ...local, criteria: "Other criteria" },
+        task.base.sha,
+      ),
+    /saved task changed/,
+  );
   assert.equal(taskItem(saved[0]).group, "Recent");
   assert.equal(existsSync(saved[0].folder), false);
   let allowed = false,
@@ -461,11 +484,48 @@ test("feature proposals share selected messages only and cannot assign existing 
       i ? { ...s, needs: [{ key: "format", reason: "Use it" }] } : s,
     ),
   });
-  const proposal = await service.propose(self, [1], "Split by client", true);
+  const proposal = await service.propose(
+    self,
+    [1],
+    "Split by client",
+    "feature",
+  );
   assert.equal(proposal?.mode, "one");
   assert.equal(proposal?.steps[0].existing, undefined);
   assert.doesNotMatch(prompts.at(-1)!, /My private question|DUMMY_SECRET/);
   assert.match(prompts.at(-1)!, /Export a report/);
   assert.equal(open().snapshot().sessions[0].batch, undefined);
-  await assert.rejects(service.propose(self, [1, 1], "", true), /12 messages/);
+  await assert.rejects(
+    service.propose(self, [1, 1], "", "feature"),
+    /12 messages/,
+  );
+});
+test("one task shares only selected messages and rejects extra items or tracker drafts without replacing the preview", async (t) => {
+  const { service, self, replies, prompts, ask, open } = await chat(t);
+  replies.push({ answer: "Restore the session" });
+  await ask(service, "Question to exclude");
+  const task = {
+    kind: "local",
+    title: "Session",
+    goal: "Restore",
+    criteria: "Works after restart",
+  };
+  replies.push(
+    { items: [task] },
+    { items: [task, task] },
+    { items: [{ ...task, kind: "github" }] },
+  );
+  await service.propose(self, [1], "Cover restarts", "task");
+  assert.match(prompts.at(-1)!, /Return exactly one local task/);
+  assert.match(prompts.at(-1)!, /Restore the session/);
+  assert.doesNotMatch(prompts.at(-1)!, /Question to exclude|DUMMY_SECRET/);
+  const saved = open().snapshot().sessions[0].batch!;
+  assert.equal(saved.single, true);
+  assert.equal(saved.items.length, 1);
+  for (let i = 0; i < 2; i++)
+    await assert.rejects(
+      service.propose(self, [1], "", "task"),
+      /one local task/,
+    );
+  assert.deepEqual(open().snapshot().sessions[0].batch, saved);
 });

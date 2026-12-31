@@ -1371,6 +1371,23 @@ Use disposable repositories and simulated providers on Linux, macOS and Windows.
 
 Try an earlier checkpoint in a separate worktree. Verify the original files and staging area are unchanged after restart. Decline an expanded scope, then approve a narrower correction without reapproving the batch. Change a file between proposal and approval and verify the stale proposal cannot run. Compare attempts and accept one. Verify the dependent starts exactly once with the chosen code, an independent task finishes normally and no remote write occurs.
 
+## Milestone 31 · Go straight to the next decision
+
+**Direct navigation.** Open a task from Home, project Overview or Activity and arrive at the decision named on the row. Keep the last opened item recognizable without replacing its action with a generic Resume button.
+
+- Show **Finish comment** for an unsent inline draft on the current revision. Focus the original editor. Keep drafts on earlier revisions separate.
+- Open a failed check in recovery with its output expanded. For implementation that stopped before editing, open the retry prompt. For an agent-proposed amendment, open the proposal. Keep the existing report for tasks that use specialized recovery controls.
+- After local acceptance, open the matching standalone commit, push or draft PR preview. Show updated evidence and require the existing approval before writing.
+- Treat each selection as a single navigation request. Verify the task, revision and review state. Closing a panel, changing worktrees or restarting the app must never replay it. Keep Quick look read-only.
+
+### How to verify
+
+Using disposable projects, return to an unsent comment through Home and Overview. Open Activity from a task and follow a retry or a plan change on that same task. Make sure the decision is visible before any new work starts. Open a commit preview from Home, cancel it and verify the task still offers the same commit for approval.
+
+**Conversation handoff.** Ask for one task from selected messages. Edit the result, choose an agent, inspect project memory and save with or without a read-only planning request. Confirm the starting commit if local edits were included or the checkout moved. Verify that cancelling leaves the saved task available. For a feature, compare individual approvals with the editable brief and batch approval path. Preserve mixed local tasks and private tracker drafts.
+
+**Delivery.** Keep the panel open from commit through push and draft PR. Verify each new preview against the accepted revision and current destination. Stop after committing, reopen from the review, then publish to a disposable remote. Confirm that no commit message is copied into the PR form, each write waits for approval, and updating an existing PR skips draft creation.
+
 ## Deferred proposal · Verify releases and investigate regressions
 
 **Proposed outcome.** Answer “Which versions contain this feature, and can I reproduce the reported failure there?” Start from a merged PR, a feature or an archived review. Finish with a verified comparison and, when needed, a linked follow-up ready for planning.

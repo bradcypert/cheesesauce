@@ -231,3 +231,40 @@
 .x-item select {
   max-width: 210px;
 }
+.x-modes {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  padding: 4px;
+  border-radius: var(--radius-panel);
+  background: var(--slab);
+}
+.x-modes button {
+  justify-content: center;
+  background: transparent;
+  color: var(--muted);
+}
+.x-modes button[aria-pressed="true"] {
+  color: var(--accent);
+  background: #ffcf6714;
+  box-shadow: inset 0 0 0 1px #ffcf6744;
+}
+.x-base,
+.x-planning p {
+  font-size: var(--caption);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.x-base {
+  color: var(--agent);
+}
+.x-footer {
+  flex-wrap: wrap;
+}
+.x-earlier {
+  color: var(--agent);
+  font-size: var(--caption);
+}
+.x-planning p {
+  margin: 8px 0;
+}

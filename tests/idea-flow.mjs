@@ -174,7 +174,12 @@ export async function testIdeaBatch(win) {
     .locator(".ft-actions")
     .getByRole("button", { name: "Open review" })
     .click({ timeout: 45000 });
-  await click("Retry implementation");
+  await click("Task activity");
+  await win
+    .getByRole("dialog", { name: "Task activity" })
+    .getByRole("button", { name: /Read reports.*Retry implementation/ })
+    .click();
+  await win.getByRole("dialog", { name: "Retry implementation" }).waitFor();
   await win.getByLabel("Retry guidance").fill("Preserve existing exports.");
   await click("Confirm retry");
   await win
@@ -214,6 +219,13 @@ export async function testIdeaBatch(win) {
   await panel
     .getByText("Proposed changes", { exact: true })
     .waitFor({ timeout: 30000 });
+  await panel.getByLabel("Close panel").click();
+  await click("Task activity");
+  await win
+    .getByRole("dialog", { name: "Task activity" })
+    .getByRole("button", { name: /Read reports.*Review proposed changes/ })
+    .click();
+  await panel.getByText("Proposed changes", { exact: true }).waitFor();
   await win.screenshot({ path: "release/recovery-plan.png", scale: "css" });
   await panel.getByText("Review and edit full plan", { exact: true }).click();
   await panel

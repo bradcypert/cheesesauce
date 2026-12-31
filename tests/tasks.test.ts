@@ -1,3 +1,4 @@
+import { deliveryReceipt } from "../src/delivery/types";
 import { Companion } from "../src/phone/companion";
 import { DatabaseSync } from "node:sqlite";
 import { ProjectMemory } from "../src/memory/service";
@@ -1025,7 +1026,21 @@ test("commit, push and draft each require a separate approval, selected CI and P
   assert.equal(preview.step, "commit");
   assert.match(preview.patch!, /module.exports = 42/);
   assert.equal(git(first.folder, "rev-parse", "HEAD"), first.base.sha);
-  await approve(preview.token);
+  const ref = at(cur());
+  const committed = await approve(preview.token);
+  assert.match(
+    deliveryReceipt(ref, preview, committed.tasks)!,
+    /Committed locally/,
+  );
+  assert.equal(
+    deliveryReceipt(
+      { ...ref, serial: ref.serial + 1 },
+      preview,
+      committed.tasks,
+    ),
+    undefined,
+  );
+  assert.equal(deliveryReceipt(ref, preview, []), undefined);
   const head = git(first.folder, "rev-parse", "HEAD");
   assert.equal(
     git(first.folder, "rev-parse", "HEAD^{tree}"),
@@ -1041,7 +1056,13 @@ test("commit, push and draft each require a separate approval, selected CI and P
   const push = await prepare();
   assert.equal(push.step, "push");
   assert.equal(state.pushes, 0);
-  await approve(push.token);
+  const pushed = await approve(push.token);
+  assert.match(deliveryReceipt(ref, push, pushed.tasks)!, /Branch pushed/);
+  assert.equal(deliveryReceipt(ref, preview, pushed.tasks), undefined);
+  assert.equal(
+    deliveryReceipt(ref, { ...push, head: "moved" }, pushed.tasks),
+    undefined,
+  );
   assert.equal(git(remote, "rev-parse", "refs/heads/" + first.branch), head);
   assert.equal(
     git(remote, "for-each-ref", "--format=%(refname)"),
@@ -1050,7 +1071,8 @@ test("commit, push and draft each require a separate approval, selected CI and P
   const draft = await prepare();
   assert.equal(draft.step, "draft");
   assert.equal(state.drafts, 0);
-  await approve(draft.token);
+  const opened = await approve(draft.token);
+  assert.equal(deliveryReceipt(ref, draft, opened.tasks), undefined);
   assert.equal(state.drafts, 1);
   const inbox = await prepare();
   assert.equal(inbox.step, "feedback");
@@ -1084,7 +1106,9 @@ test("commit, push and draft each require a separate approval, selected CI and P
   const second = await prepare();
   assert.match(second.patch!, /-module.exports = 42/);
   await approve(second.token);
-  await approve((await prepare()).token);
+  const update = await prepare();
+  const updated = await approve(update.token);
+  assert.equal(deliveryReceipt(at(cur()), update, updated.tasks), undefined);
   assert.equal((await prepare()).step, "feedback");
   assert.equal(state.drafts, 1);
   assert.equal(state.pushes, 2);

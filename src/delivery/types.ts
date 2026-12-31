@@ -105,3 +105,33 @@ export function nextStep(tree: string, d?: Delivery): Step {
   if (last.sha !== d?.pushed) return "push";
   return d.pull ? "feedback" : "draft";
 }
+
+// Only advance from a confirmed write on the exact reviewed revision. Preparing
+// the next step will recheck the worktree and host and mint its own token.
+export function deliveryReceipt(
+  ref: Pick<DeliveryAction, "id" | "tree" | "serial">,
+  preview: Preview,
+  tasks: import("../tasks/types").Task[],
+) {
+  if (preview.step !== "commit" && preview.step !== "push") return;
+  const task = tasks.find((t) => t.id === ref.id);
+  const d = task?.delivery;
+  const last = d?.commits.at(-1);
+  if (
+    !task ||
+    task.review?.serial !== ref.serial ||
+    task.review.accepted !== ref.tree ||
+    task.revision?.tree !== ref.tree ||
+    !d ||
+    !last ||
+    last.tree !== ref.tree ||
+    d.pendingCommit ||
+    d.pendingPush
+  )
+    return;
+  const next = nextStep(ref.tree, d);
+  if (preview.step === "commit" && next === "push" && last.sha !== preview.head)
+    return "Committed locally · " + last.sha.slice(0, 10);
+  if (preview.step === "push" && next === "draft" && last.sha === preview.head)
+    return "Branch pushed · " + last.sha.slice(0, 10);
+}

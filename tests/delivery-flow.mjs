@@ -4,6 +4,15 @@ export async function testDelivery(app, win, git) {
   const click = (name) =>
     win.getByRole("button", { name, exact: true }).click({ timeout: 8000 });
   const dialog = win.getByRole("dialog");
+  await win.keyboard.press("Control+Shift+h");
+  await win
+    .locator(".w-item")
+    .filter({ hasText: "Session history disappears after a restart" })
+    .filter({ hasText: "Review commit" })
+    .click();
+  await dialog.getByLabel("Commit subject").waitFor();
+  await click("Cancel");
+  await dialog.waitFor({ state: "hidden" });
   await click("Review commit");
   await dialog
     .getByLabel("Commit subject")
@@ -12,8 +21,6 @@ export async function testDelivery(app, win, git) {
     .getByLabel("Commit body")
     .fill("Cover the first launch and empty values.");
   await win.screenshot({ path: "release/delivery-commit.png", scale: "css" });
-  await click("Approve commit");
-  await dialog.waitFor({ state: "hidden" });
   const branch = git(
     "for-each-ref",
     "--format=%(refname:short)",
@@ -21,26 +28,26 @@ export async function testDelivery(app, win, git) {
   )
     .toString()
     .trim();
-  const sha = git("rev-parse", branch).toString().trim();
   const base = git("rev-parse", "HEAD").toString().trim();
-  assert.notEqual(sha, base);
   await app.evaluate(
-    (_, { sha, base, branch }) => {
+    (_, { base, branch }) => {
       const cp = process.getBuiltinModule("node:child_process");
       const prev = cp.execFile;
       globalThis.restoreGitHub = () => {
         cp.execFile = prev;
       };
       globalThis.prWrites = [];
+      globalThis.offlinePreview = true;
       globalThis.remotePublished = false;
-      const pull = {
-        number: 91,
-        draft: true,
-        state: "open",
-        head: { ref: branch, sha, repo: { full_name: "northstar/orbit" } },
-        base: { ref: "main" },
-      };
       cp.execFile = (bin, args, opts, callback) => {
+        const sha = globalThis.publishedSha ?? base;
+        const pull = {
+          number: 91,
+          draft: true,
+          state: "open",
+          head: { ref: branch, sha, repo: { full_name: "northstar/orbit" } },
+          base: { ref: "main" },
+        };
         if (!/(^|[\\/])gh(\.exe)?$/.test(bin))
           return prev(bin, args, opts, callback);
         const target = args[5]
@@ -124,6 +131,8 @@ export async function testDelivery(app, win, git) {
           stdin: {
             on() {},
             end(input) {
+              if (globalThis.offlinePreview && target === "branches/main")
+                return callback(new Error("offline"), "", "offline");
               if (input) globalThis.prWrites.push(JSON.parse(input));
               callback(
                 null,
@@ -135,17 +144,31 @@ export async function testDelivery(app, win, git) {
         };
       };
     },
-    { sha, base, branch },
+    { base, branch },
   );
-  await click("Review push");
+  await click("Approve commit");
+  await dialog.getByText(/Committed locally/).waitFor();
+  const sha = git("rev-parse", branch).toString().trim();
+  assert.notEqual(sha, base);
+  await dialog
+    .getByRole("button", { name: "Refresh preview", disabled: false })
+    .waitFor();
+  await app.evaluate((_, head) => {
+    globalThis.publishedSha = head;
+    globalThis.offlinePreview = false;
+  }, sha);
+  await click("Refresh preview");
   await dialog.getByRole("button", { name: "Approve push" }).waitFor();
+  assert.equal(git("rev-parse", branch).toString().trim(), sha);
   await win.screenshot({ path: "release/delivery-push.png", scale: "css" });
-  await click("Cancel");
+  assert.equal(await app.evaluate(() => globalThis.prWrites.length), 0);
+  await click("Stop here");
   // Simulate an already published head. Never send the desktop fixture to a network remote.
   await app.evaluate(() => {
     globalThis.remotePublished = true;
   });
   await click("Review push");
+  assert.equal(await dialog.getByLabel("PR description").inputValue(), "");
   await dialog
     .getByLabel("PR description")
     .fill("Restore session history and cover the empty state.");

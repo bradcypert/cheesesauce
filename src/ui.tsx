@@ -28,7 +28,11 @@ import type { Task } from "./tasks/types";
 import { Combine } from "./combine/view";
 import { RepositoryBar, Sources } from "./explore/view";
 import { activity, ActivityButton, ActivityPanel } from "./workspace/Activity";
-import { reviewKey } from "./workspace/model";
+import {
+  reviewKey,
+  withComment,
+  type ReviewDestination,
+} from "./workspace/model";
 import { ProjectRail, useCatalog, sectionPage } from "./workspace/ProjectRail";
 import { useNavigation } from "./workspace/navigation";
 import {
@@ -145,7 +149,7 @@ function App() {
   const [groupSeed, combine] = useState<{ task?: Task }>();
   const [activityOpen, displayActivity] = useState(false);
   const entries = useMemo(() => activity(tasks.list), [tasks.list]);
-  function visitActivity(i: Pick<Item, "view">) {
+  function visitActivity(i: Pick<Item, "view" | "destination">) {
     if (!screens.stack.leave()) return;
     displayActivity(false);
     const id = i.view?.id;
@@ -155,15 +159,14 @@ function App() {
         task: tasks.id,
         place,
         returnTo: returnTo.current,
-        report,
       };
-      openTask(id, i.view?.report, true);
-    } else if (i.view?.report) setReport(true);
+      openTask(id, i.destination, true);
+    } else setDestination(i.destination);
   }
   const task = tasks.task;
   const [pullFocus, focusPull] = useState<AuthorTarget>();
   const [fixThread, focusFixThread] = useState<string>();
-  const [report, setReport] = useState(false);
+  const [destination, setDestination] = useState<ReviewDestination>();
   const owner = useMemo(
     () => ({ provider: provider?.id ?? "", account: active?.id ?? "" }),
     [provider?.id, active?.id],
@@ -272,7 +275,7 @@ function App() {
     focusFixThread(undefined);
     focusPull(undefined);
     tasks.select("");
-    setReport(false);
+    setDestination(undefined);
     ws.find(undefined);
     ws.inspect(undefined);
     returnTo.current = undefined;
@@ -327,14 +330,18 @@ function App() {
     );
     focusFixThread(thread);
   }
-  function openTask(id: string, showReport = false, fromActivity = false) {
+  function openTask(
+    id: string,
+    target?: ReviewDestination,
+    fromActivity = false,
+  ) {
     if (!fromActivity) previousActivity.current = undefined;
     navigation.current++;
     returnTo.current = home || issues ? nav.origin() : undefined;
     const p = index.member({ view: { kind: "task", id } }, project);
     nav.set({ kind: "task", id, project: p?.id });
     tasks.select(id);
-    setReport(showReport);
+    setDestination(target);
   }
   function switchProject(p?: Project) {
     if (!p) {
@@ -409,7 +416,7 @@ function App() {
 
     if (!carry) attach([]);
     pick("");
-    setReport(false);
+    setDestination(undefined);
     returnTo.current = undefined;
     setTrackerChoice(undefined);
     const view = book.get<View>(
@@ -568,7 +575,7 @@ function App() {
     const v = item.view,
       r = item.source;
     if (v?.kind === "task" && v.id) {
-      openTask(v.id, v.report);
+      openTask(v.id, item.destination);
       return;
     }
     if (v?.kind === "session") {
@@ -624,7 +631,7 @@ function App() {
       nav.set(restore.place);
       focusPull(undefined);
       returnTo.current = restore.returnTo;
-      setReport(restore.report);
+      setDestination(undefined);
       return;
     }
     if (returnTo.current) {
@@ -1286,6 +1293,17 @@ function App() {
               {active && model && (
                 <RepositoryBar
                   planFeature={features.begin}
+                  handoff={{
+                    act: tasks.act,
+                    project: chatProject,
+                    brief: (picked, seed) =>
+                      openIdea({
+                        ...owner,
+                        session: selectedSession,
+                        picked,
+                        seed,
+                      }),
+                  }}
                   key={JSON.stringify([owner, selected])}
                   owner={{
                     ...owner,
@@ -1666,7 +1684,10 @@ function App() {
       )}
       {activityOpen && active && (
         <ActivityPanel
-          entries={entries}
+          entries={entries.map(({ task, item }) => ({
+            task,
+            item: withComment(item, book),
+          }))}
           combine={() => {
             displayActivity(false);
             combine({});
@@ -1762,8 +1783,8 @@ function App() {
           }
           related={related}
           book={book}
-          report={report}
-          onReportOpened={() => setReport(false)}
+          destination={destination}
+          onOpened={setDestination}
           reviewTarget={features.reviewTarget(task)}
           featureDelivery={features.destination(task)}
           key={reviewKey(task)}

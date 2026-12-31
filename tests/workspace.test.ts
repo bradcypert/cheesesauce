@@ -1,12 +1,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
+import { makeMemory } from "../src/workspace/memory";
+import { emptyReview } from "../src/review/types";
 import { journal } from "../src/workspace/journal";
 import {
   combine,
   localItems,
   taskItem,
   reviewKey,
+  currentDestination,
+  withComment,
   type Incoming,
 } from "../src/workspace/model";
 import { Discovery, type Source } from "../src/workspace/discovery";
@@ -77,7 +81,7 @@ test("rank current evidence, avoid duplicate assignment rows and never join by t
     revision: { patch: "", stats: "", tree: "abc", captured: 1 },
     checks: [{ command: "test", output: "", status: "failed" }],
   };
-  assert.equal(taskItem(review).view?.report, true);
+  assert.equal(taskItem(review).destination?.target, "report");
   assert.equal(
     reviewKey(review),
     reviewKey({ ...review, revision: { ...review.revision!, captured: 45 } }),
@@ -416,4 +420,75 @@ test("archived reviews stay directly addressable without suppressing new incomin
   const [incoming] = combine([], [saved], [row], {});
   assert.equal(incoming.group, "Incoming");
   assert.equal(incoming.source?.id, row.id);
+});
+
+function failedReview(): Task {
+  return {
+    ...task,
+    phase: "review",
+    review: emptyReview(),
+    revision: { patch: "changed", stats: "1 file", tree: "abc", captured: 12 },
+    plan: { body: "Fix", files: ["session.js"], checks: ["node check.js"] },
+    approved: task.version,
+    checks: [
+      { command: "node check.js", status: "failed", output: "failed output" },
+    ],
+    run: { step: "check", attempts: [] } as unknown as Task["run"],
+  };
+}
+
+test("task decisions target recovery and reject stale attempts without entering the saved view", () => {
+  const t = failedReview(),
+    book = makeMemory({}, () => {});
+  const row = taskItem(t);
+  assert.equal(row.action, "Investigate failure");
+  assert.deepEqual(row.view, { kind: "task", id: t.id });
+  assert.equal(currentDestination(t, book, row.destination!), "recovery");
+  t.review!.serial++;
+  assert.equal(currentDestination(t, book, row.destination!), undefined);
+  t.review!.serial--;
+  t.branch = "another";
+  t.attemptName = "From starting commit";
+  assert.equal(currentDestination(t, book, row.destination!), undefined);
+  t.snapshotError = "missing";
+  assert.equal(taskItem(t).destination?.target, "report");
+  t.archived = 12;
+  assert.equal(taskItem(t).destination, undefined);
+});
+
+test("a current comment wins over the failure panel and stays private to its revision", () => {
+  const t = failedReview(),
+    book = makeMemory({}, () => {});
+  const row = taskItem(t);
+  book.put("unfinished:" + t.id, { key: reviewKey(t), text: "private draft" });
+  const choice = withComment(row, book);
+  assert.equal(choice.action, "Finish comment");
+  assert.equal(currentDestination(t, book, choice.destination!), "comment");
+  assert.doesNotMatch(JSON.stringify(choice), /private draft/);
+  assert.equal(currentDestination(t, book, row.destination!), undefined);
+  t.revision!.tree = "abc2";
+  assert.equal(currentDestination(t, book, choice.destination!), undefined);
+  const next = withComment(taskItem(t), book);
+  assert.equal(next.action, "Investigate failure");
+  assert.match(next.reason, /Earlier comment draft/);
+});
+
+test("delivery destinations follow the accepted tree and never replay an earlier preview", () => {
+  const t = failedReview(),
+    book = makeMemory({}, () => {});
+  t.checks[0].status = "passed";
+  t.review!.accepted = t.revision!.tree;
+  const commit = taskItem(t).destination!;
+  assert.equal(commit.target, "commit");
+  t.delivery = {
+    commits: [{ tree: t.revision!.tree, sha: "123", message: "Test" }],
+  };
+  assert.equal(currentDestination(t, book, commit), undefined);
+  const push = taskItem(t).destination!;
+  assert.equal(push.target, "push");
+  t.delivery.pushed = "123";
+  assert.equal(currentDestination(t, book, push), undefined);
+  assert.equal(taskItem(t).destination?.target, "draft");
+  t.review!.accepted = undefined;
+  assert.equal(taskItem(t).destination?.target, "diff");
 });

@@ -12,7 +12,6 @@ export function useNavigation() {
     | {
         place: View;
         task: string;
-        report: boolean;
         returnTo?: Destination;
       }
     | undefined

@@ -148,25 +148,11 @@
 .project-tools:empty {
   display: none;
 }
-.project-tools button,
-.w-continue {
+.project-tools button {
   font-size: var(--control);
   color: var(--accent);
   white-space: normal;
   overflow-wrap: anywhere;
-}
-.w-continue {
-  font-size: var(--caption);
-  gap: 5px;
-}
-.w-continue svg {
-  width: 14px;
-}
-.w-entry:has(.w-continue) .w-action {
-  display: none;
-}
-.w-entry:has(.w-continue) .w-item {
-  grid-template-columns: 22px 1fr auto;
 }
 .project-page .w-item .w-project {
   display: none;
@@ -217,9 +203,6 @@
   }
   .w-page .w-item {
     row-gap: var(--space-1);
-  }
-  .w-page .w-entry:has(.w-continue) .w-item {
-    grid-template-columns: 20px 1fr;
   }
 }
 .t-work .task-header,

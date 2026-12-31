@@ -44,7 +44,12 @@ export type Work = {
   kind: "local" | "github" | "linear";
   saved?: boolean;
 };
-export type Batch = { messages: number[]; items: Work[]; version: string };
+export type Batch = {
+  single?: boolean;
+  messages: number[];
+  items: Work[];
+  version: string;
+};
 export type Owner = Audience & { session?: string; model: string };
 export type Request =
   | { type: "planFeature"; messages: number[]; instruction: string }
@@ -58,7 +63,12 @@ export type Request =
   | { type: "choose"; project?: { id: string; version: number } }
   | { type: "preview"; ticket: string; ref: string }
   | { type: "bind"; ticket: string; paths: string[] }
-  | { type: "propose"; messages: number[]; instruction: string }
+  | {
+      type: "propose";
+      single?: boolean;
+      messages: number[];
+      instruction: string;
+    }
   | { type: "keep"; item: Work; scope?: Scope };
 export type Result = {
   root?: string;

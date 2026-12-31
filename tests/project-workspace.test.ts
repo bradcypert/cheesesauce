@@ -13,6 +13,7 @@ import {
   type Item,
 } from "../src/workspace/model";
 import { makeMemory } from "../src/workspace/memory";
+import { emptyReview } from "../src/review/types";
 import type { Project } from "../src/projects/model";
 import type { Task } from "../src/tasks/types";
 import type { Feature } from "../src/features/model";
@@ -129,7 +130,7 @@ test("the current delivery step is visible before discovery and a matching hoste
   const task = {
     ...t,
     phase: "review",
-    review: { accepted: "tree" },
+    review: { ...emptyReview(), accepted: "tree" },
     revision: { tree: "tree" },
   } as Task;
   assert.equal(taskItem(task).action, "Review commit");

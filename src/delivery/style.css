@@ -145,3 +145,40 @@
   overflow-wrap: anywhere;
   max-width: 100%;
 }
+.d-steps {
+  display: flex;
+  list-style: none;
+  padding: 0;
+  margin: 0 0 18px;
+  gap: 6px;
+  font-size: var(--control);
+  color: var(--muted);
+}
+.d-steps li {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex: 1;
+  border-bottom: 2px solid var(--line);
+  padding-bottom: 10px;
+}
+.d-steps :is(span, svg) {
+  width: 19px;
+  height: 19px;
+  border-radius: 50%;
+  background: var(--slab);
+  text-align: center;
+  font-size: 12px;
+}
+.d-steps li[aria-current] {
+  color: var(--accent);
+  border-color: currentColor;
+}
+.d-steps .done,
+.d-receipt {
+  color: var(--success);
+}
+.d-receipt {
+  margin-bottom: 12px;
+  font-size: var(--control);
+}

@@ -256,7 +256,11 @@ export async function testExplore(app, win, requests) {
   await button("Archive task").waitFor();
   await button("Overview").click();
   assert.equal(requests.length, beforeRoutine + 1);
-  await rows.filter({ hasText: "Restore saved sessions" }).click();
+  await rows
+    .filter({ hasText: "Restore saved sessions" })
+    .filter({ hasText: "Finish comment" })
+    .click();
+  await win.locator('textarea[aria-label="Review feedback"]:focus').waitFor();
   await button("Archive task").click();
   await button("Archive and keep files").click();
   await win
@@ -371,6 +375,31 @@ export async function testExplore(app, win, requests) {
     "Project membership, scoped filters, linked PR, inline draft and restart passed.",
   );
   await button("Turn into work").click();
+  await button("Feature").click();
+  const beforeBrief = requests.length;
+  await win.getByRole("dialog").getByRole("checkbox").first().uncheck();
+  await win.getByLabel("Breakdown instructions").fill("Export to CSV");
+  await button("Start with a brief").click();
+  assert.equal(await win.getByLabel("New idea").inputValue(), "Export to CSV");
+  await win
+    .getByText(/Include messages from this conversation · 1\/12/)
+    .waitFor();
+  await win.getByText(/Include messages from this conversation/).click();
+  assert.equal(
+    await win
+      .getByRole("dialog")
+      .getByRole("checkbox", { checked: true })
+      .count(),
+    1,
+  );
+  assert.equal(
+    await win.getByRole("dialog").getByRole("checkbox").first().isChecked(),
+    false,
+  );
+  assert.equal(requests.length, beforeBrief);
+  await win.keyboard.press("Escape");
+  await button("Turn into work").click();
+  await button("Feature").click();
   await button("Plan a feature").click();
   await win.getByLabel("Feature title").fill("Coordinated export");
   await button("Add project").click();
@@ -424,6 +453,7 @@ export async function testExplore(app, win, requests) {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [dir] });
   }, dir);
   await button("Turn into work").click();
+  await button("Feature").click();
   await button("Plan a feature").click();
   await win.getByLabel("Feature title").waitFor({ timeout: 15000 });
   const featureCount = requests.length;
@@ -485,6 +515,7 @@ export async function testExplore(app, win, requests) {
   await button("Close panel").click();
   await button("Source session").click();
   await button("Turn into work").click();
+  await button("Tasks & drafts").click();
   await button("Preview work").click();
   await win.getByLabel("Keep Test the counter").check({ timeout: 15000 });
   await win.getByLabel("Keep Document counter").check();
@@ -520,6 +551,35 @@ export async function testExplore(app, win, requests) {
     .last()
     .waitFor();
   await win.getByText(/Include an example using the default limit/).waitFor();
+  assert.equal(await writes(), baseline);
+  await button("Source session").click();
+  await button("Turn into work").click();
+  await button("Choose messages").click();
+  await button("One task").click();
+  await win.screenshot({ path: "release/work-choice.png", scale: "css" });
+  await button("Preview task").click();
+  await button("Save & draft plan").waitFor();
+  await win.screenshot({ path: "release/work-task.png", scale: "css" });
+  const beforePlan = requests.length;
+  await button("Save & draft plan").click();
+  await win.getByText(/checkout is now at/).waitFor();
+  assert.equal(requests.length, beforePlan);
+  await button(/Plan from [0-9a-f]/).click();
+  await win
+    .getByText("I checked the original counter.")
+    .waitFor({ timeout: 15000 });
+  assert.match(JSON.stringify(requests.at(-1).input), /step = 1;/);
+  assert.equal(await writes(), baseline);
+  await button("Source session").click();
+  await button("Turn into work").click();
+  await button("Choose messages").click();
+  await button("Preview task").click();
+  await button("Save for later").waitFor();
+  const beforeSave = requests.length;
+  await button("Save for later").click();
+  await button("Open task").click();
+  await button("Draft plan").waitFor();
+  assert.equal(requests.length, beforeSave);
   assert.equal(await writes(), baseline);
   await button("Source session").click();
   await button("Turn into work").waitFor();

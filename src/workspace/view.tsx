@@ -349,6 +349,12 @@ export function Home({
             <span>
               <strong>{i.title}</strong>
               <small title={[i.agent, i.latest].filter(Boolean).join(" · ")}>
+                {i === resume && !q && (
+                  <span className="w-last">
+                    <RotateCcw aria-hidden="true" />
+                    Last opened ·{" "}
+                  </span>
+                )}
                 {meta(i)} <Elapsed since={i.started} />{" "}
                 {i.latest && " · " + i.latest}
               </small>
@@ -360,17 +366,6 @@ export function Home({
               {i.action}
               <ChevronRight />
             </span>
-          </button>
-        )}
-        {i === resume && !q && (
-          <button
-            className="w-continue"
-            aria-label="Continue"
-            title={"Continue " + i.title}
-            onClick={() => enter(i)}
-          >
-            <RotateCcw />
-            Resume
           </button>
         )}
         {i.linked

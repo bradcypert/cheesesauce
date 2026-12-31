@@ -41,10 +41,12 @@ export function AgentPicker({
   value,
   disabled,
   review = false,
+  label = review ? "Review with" : "Implement with",
 }: {
   value: ReturnType<typeof useAgentChoice>;
   disabled?: boolean;
   review?: boolean;
+  label?: string;
 }) {
   const { providers, settings } = useContext(AgentContext);
   const { selected, choose, ready } = value;
@@ -59,7 +61,6 @@ export function AgentPicker({
         }))
       : [],
   );
-  const label = review ? "Review with" : "Implement with";
   return (
     <div className="agent-choice">
       <label>

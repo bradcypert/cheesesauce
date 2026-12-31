@@ -1,6 +1,6 @@
 import { Button, Modal, Note } from "../design/Controls";
 import { assigned, agentLabel } from "../tasks/types";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ArrowRight,
   Check,
@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import { message } from "../issues/components";
 import type { Task, TaskBridge } from "../tasks/types";
-import { nextStep, type Preview } from "./types";
+import { deliveryReceipt, nextStep, type Preview } from "./types";
 const labels = {
   commit: "Review commit",
   push: "Review push",
@@ -68,13 +68,26 @@ export function DeliveryPanel({
   const [preview, set] = useState<Preview>();
   const [busy, wait] = useState(true),
     [error, warn] = useState("");
-  const [title, name] = useState((t.fix?.title ?? t.issue.title).slice(0, 200)),
-    [body, write] = useState("");
+  const initial = {
+    title: (t.fix?.title ?? t.issue.title).slice(0, 200),
+    body: "",
+  };
+  const [commit, editCommit] = useState(initial);
+  const [draft, editDraft] = useState(initial);
+  const [receipt, report] = useState("");
+  const panel = useRef<HTMLDivElement>(null);
+  const submitting = useRef(false);
   const [selection, pick] = useState<string[]>([]);
   const [confirm, review] = useState(false);
-  const ref = { id: t.id, tree: t.revision!.tree, serial: t.review!.serial };
+  const [ref] = useState(() => ({
+    id: t.id,
+    tree: t.revision!.tree,
+    serial: t.review!.serial,
+  }));
   const d = t.delivery,
     step = preview?.step ?? nextStep(ref.tree, d);
+  const { title, body } = step === "commit" ? commit : draft;
+  const edit = step === "commit" ? editCommit : editDraft;
   const dest = preview?.destination,
     inbox = preview?.inbox;
   async function load() {
@@ -85,6 +98,7 @@ export function DeliveryPanel({
     review(false);
     try {
       const next = (await act({ type: "prepareDelivery", ...ref })).preview;
+      if (!panel.current) return;
       if (!next) close();
       else set(next);
     } catch (e) {
@@ -98,7 +112,7 @@ export function DeliveryPanel({
     void load();
   }, []);
   async function approve() {
-    if (!preview) return;
+    if (!preview || submitting.current || busy) return;
     if (step === "feedback" && !confirm) {
       review(true);
       return;
@@ -106,31 +120,73 @@ export function DeliveryPanel({
     wait(true);
     warn("");
     try {
-      await act({
+      submitting.current = true;
+      const result = await act({
         type: "confirmDelivery",
         ...ref,
         token: preview.token,
-        title,
-        body,
+        title: metadata ? title : "",
+        body: metadata ? body : "",
         selection,
       });
-      close();
+      const done = deliveryReceipt(ref, preview, result.tasks);
+      if (!done) return close();
+      report(done);
+      panel.current?.scrollTo(0, 0);
+      panel.current?.focus();
+      await load();
     } catch (e) {
       warn(message(e));
       set(undefined);
       review(false);
     } finally {
+      submitting.current = false;
       wait(false);
     }
   }
   const metadata = step === "commit" || step === "draft";
   const current = d?.commits.at(-1);
+  // A read-only follow-up can be dismissed even if the host is slow.
+  const locked = busy && (!receipt || !!preview);
   return (
     <Modal
       title={confirm ? "Review selected feedback" : labels[step]}
-      close={busy ? undefined : close}
+      close={locked ? undefined : close}
     >
-      <div className="i-scroll d-panel">
+      <div className="i-scroll d-panel" ref={panel} tabIndex={-1}>
+        {step !== "feedback" && (
+          <ol className="d-steps" aria-label="Delivery progress">
+            {(["commit", "push", "draft"] as const).map((key, i) => {
+              const done =
+                key !== step && (key === "commit" || step === "draft");
+              return (
+                <li
+                  key={key}
+                  aria-current={key === step ? "step" : undefined}
+                  className={done ? "done" : ""}
+                >
+                  {done ? (
+                    <Check aria-label="Completed" />
+                  ) : (
+                    <span>{i + 1}</span>
+                  )}
+                  {key === "commit"
+                    ? "Commit"
+                    : key === "push"
+                      ? "Push"
+                      : d?.pull
+                        ? "PR #" + d.pull.number
+                        : "Draft PR"}
+                </li>
+              );
+            })}
+          </ol>
+        )}
+        {receipt && (
+          <div className="d-receipt" role="status">
+            {receipt}
+          </div>
+        )}
         <div className="d-route">
           <GitBranch />
           {step === "commit" ? t.branch : (d?.branch ?? t.branch)}
@@ -207,8 +263,9 @@ export function DeliveryPanel({
                   <pre>{preview.patch}</pre>
                 </details>
                 <p>
-                  Only the task branch changes. Check the patch and message for
-                  private data before publishing.
+                  This updates only the local task branch. Next, Cheesesauce
+                  checks GitHub for a push preview. Publishing needs separate
+                  approval.
                 </p>
               </>
             )}
@@ -274,8 +331,9 @@ export function DeliveryPanel({
                   {step === "commit" ? "Commit subject" : "PR title"}
                   <input
                     maxLength={200}
+                    disabled={busy}
                     value={title}
-                    onChange={(e) => name(e.target.value)}
+                    onChange={(e) => edit({ title: e.target.value, body })}
                   />
                 </label>
                 <label>
@@ -288,8 +346,9 @@ export function DeliveryPanel({
                         ? "Why is this change needed?"
                         : "Describe the change and how you tested it."
                     }
+                    disabled={busy}
                     value={body}
-                    onChange={(e) => write(e.target.value)}
+                    onChange={(e) => edit({ title, body: e.target.value })}
                   />
                 </label>
               </>
@@ -425,8 +484,11 @@ export function DeliveryPanel({
         )}
       </div>
       <div className="i-line i-bottom">
-        <button disabled={busy} onClick={confirm ? () => review(false) : close}>
-          {confirm ? "Back" : "Cancel"}
+        <button
+          disabled={locked}
+          onClick={confirm ? () => review(false) : close}
+        >
+          {confirm ? "Back" : receipt ? "Stop here" : "Cancel"}
         </button>
         <div className="spacer" />
         {!preview ? (
