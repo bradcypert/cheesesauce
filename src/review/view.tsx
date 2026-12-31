@@ -149,6 +149,7 @@ export function Review({
     );
   const [busy, wait] = useState(false),
     [error, warn] = useState(""),
+    [retryNow, retry] = useState(false),
     [modal, show] = useState<
       "send" | "accept" | "report" | "analyze" | "delivery" | undefined
     >(report ? "report" : undefined);
@@ -377,7 +378,8 @@ export function Review({
       />
     );
   }
-  const approval = r.accepted === t.revision!.tree;
+  const interrupted = !past && canRetryImplementation(t);
+  const approval = !interrupted && r.accepted === t.revision!.tree;
   const emptyRoutine = !!t.routine && !past && !t.revision!.patch;
   const status = (round ? round.changed : t.changed)
     ? "Checks outdated"
@@ -439,11 +441,13 @@ export function Review({
         )}
         <div className="i-line">
           <Status tone={approval ? "success" : "attention"}>
-            {emptyRoutine
-              ? "No changes"
-              : approval
-                ? "Accepted locally"
-                : "Awaiting review"}
+            {interrupted
+              ? "Implementation stopped"
+              : emptyRoutine
+                ? "No changes"
+                : approval
+                  ? "Accepted locally"
+                  : "Awaiting review"}
           </Status>
           <span className="t-model" title={agentLabel(assigned(t))}>
             {agentLabel(assigned(t))}
@@ -746,7 +750,7 @@ export function Review({
               <Rich text={(round ? round.summary : t.summary)!} />
             </details>
           )}
-          {!past && !emptyRoutine && (
+          {!past && !emptyRoutine && !interrupted && (
             <small>
               Click a line number to comment · Shift-click to extend
             </small>
@@ -762,7 +766,11 @@ export function Review({
           </div>
         )}
         {files.length === 0 && (
-          <p className="r-empty">No file changes in this comparison.</p>
+          <p className="r-empty">
+            {interrupted
+              ? "No edits were made. Retry the approved plan or add guidance for the agent."
+              : "No file changes in this comparison."}
+          </p>
         )}
       </Guide>
       <div className="r-foot i-line">
@@ -778,7 +786,7 @@ export function Review({
             <Square />
             Stop review
           </button>
-        ) : emptyRoutine ? (
+        ) : emptyRoutine || interrupted ? (
           <Button kind="secondary" onClick={() => show("report")}>
             View run report
           </Button>
@@ -796,7 +804,12 @@ export function Review({
           </button>
         )}
         <div className="spacer" />
-        {emptyRoutine ? null : past ? (
+        {interrupted ? (
+          <Button disabled={locked || !!draft} onClick={() => retry(true)}>
+            <Sparkles />
+            Retry implementation
+          </Button>
+        ) : emptyRoutine ? null : past ? (
           <Button
             onClick={() => {
               view(undefined);
@@ -854,6 +867,17 @@ export function Review({
           </>
         )}
       </div>
+      {interrupted && retryNow && (
+        <Modal title="Retry implementation" narrow close={() => retry(false)}>
+          <div className="i-scroll t-confirm">
+            <p>
+              No edits were made. Add guidance or run the same plan again in
+              this worktree.
+            </p>
+            <CheckActions task={t} act={act} retryNow={() => retry(false)} />
+          </div>
+        </Modal>
+      )}
       {modal === "delivery" ? (
         <DeliveryPanel
           reviewTarget={reviewTarget}

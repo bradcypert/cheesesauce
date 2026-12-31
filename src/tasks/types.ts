@@ -158,7 +158,9 @@ export type Task = {
   local?: boolean;
   parentId?: string;
   sourceSession?: (
-    { session: string; backlog?: never } | { backlog: true; session?: never }
+    | { session: string; backlog?: never; idea?: never }
+    | { backlog: true; session?: never; idea?: never }
+    | { idea: string; session?: never; backlog?: never }
   ) & {
     message: number;
     edits: number;
@@ -179,7 +181,10 @@ export function canRetryImplementation(t: Task) {
     !t.archived &&
     !t.changed &&
     !t.combined &&
-    !t.review?.accepted &&
+    !!t.review &&
+    !t.delivery?.commits.length &&
+    !t.delivery?.pendingCommit &&
+    !t.delivery?.pull &&
     t.approved &&
     t.approved === t.version &&
     t.plan.files.length &&

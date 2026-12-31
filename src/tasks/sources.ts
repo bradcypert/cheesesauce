@@ -7,7 +7,11 @@ export const taskFileLimit = 4_000_000;
 const contextLimit = 450_000;
 const size = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
 
-export async function taskText(t: Task, path: string, oid: string) {
+export async function taskText(
+  t: Pick<Task, "root">,
+  path: string,
+  oid: string,
+) {
   try {
     return await blob(t, oid, taskFileLimit);
   } catch (e) {
@@ -118,10 +122,11 @@ function view(q: Query, text: string): View {
 export class TaskSources {
   private views = new Map<string, { value: View; bytes: number }>();
   constructor(
-    private task: Task,
+    private task: Pick<Task, "root">,
     private files: Map<string, string>,
     private signal: AbortSignal,
     private log: (s: string) => void,
+    private onRead?: (path: string) => void,
   ) {}
   private add(key: string, value: View) {
     this.views.delete(key);
@@ -163,17 +168,18 @@ export class TaskSources {
       this.log("Read " + name);
       try {
         this.add(key, view(q, await taskText(this.task, name, oid)));
+        this.onRead?.(name);
       } catch (e) {
         if (required) throw e;
         this.add(key, { path: name, text: "[Unreadable or too large]" });
       }
     }
   }
-  input(data: object, correction: string) {
+  input(data: object, correction: string, limit = contextLimit) {
     const contents: Record<string, string> = Object.create(null),
       excerpts: View[] = [];
     const payload = { ...data, contents, excerpts, correction };
-    let remaining = contextLimit - size(payload);
+    let remaining = limit - size(payload);
     // A later request can bring any omitted range back into view.
     for (const { value, bytes } of [...this.views.values()].reverse()) {
       if (bytes > remaining) continue;
@@ -182,7 +188,7 @@ export class TaskSources {
       else excerpts.push(value);
     }
     const input = JSON.stringify(payload);
-    if (Buffer.byteLength(input) > contextLimit)
+    if (Buffer.byteLength(input) > limit)
       throw Error(
         "Task details exceed the request limit. Shorten the plan or feedback.",
       );

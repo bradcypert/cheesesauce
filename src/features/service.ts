@@ -130,6 +130,37 @@ export class Features {
       throw Error("Include the original saved checkout and starting branch.");
     return { ...f, bindings };
   }
+  fromIdea(
+    i: import("../ideas/model").Idea,
+    root: string,
+    base: Feature["base"],
+    identity: string,
+    plan: import("./model").Breakdown,
+    project: import("../projects/model").Snapshot,
+    scopes: import("../ideas/model").Scope[],
+  ) {
+    if (this.records.some((f) => f.id === i.id))
+      throw Error("This idea already has a feature.");
+    return this.save({
+      ...validateBreakdown(plan, true),
+      id: i.id,
+      root,
+      base,
+      version: 1,
+      updated: Date.now(),
+      provider: i.provider,
+      account: i.account,
+      model: i.model,
+      source: { idea: i.id, message: 0, edits: 0, identity },
+      batch: { version: 1, ideaVersion: i.version, project, scopes, holds: [] },
+    });
+  }
+  holdStep(f: Feature, key: string, reason: string) {
+    if (!f.batch || this.get(f.id) !== f || !this.store.saveFeature) return;
+    const batch = { ...f.batch, holds: [...f.batch.holds, { key, reason }] };
+    this.store.saveFeature({ ...f, batch });
+    f.batch = batch;
+  }
   async fromBacklog(
     owner: Owner,
     id: string,
@@ -310,6 +341,12 @@ export class Features {
     const f = this.get(m.id),
       s = f.steps.find((x) => x.key === m.key);
     if (!s) throw Error("This task was removed from the feature.");
+    if (
+      t.queue &&
+      m.batch &&
+      (!f.batch || f.batch.holds.some((h) => h.key === m.key))
+    )
+      throw Error("The approved feature plan changed.");
     const row = this.current(f, s);
     if (row.stale || (m.deliveryOf ? row.branch : row.task) !== t)
       throw Error(
@@ -351,6 +388,7 @@ export class Features {
   }
   async handle(
     a: Exclude<FeatureAction, { type: "featureDiff" | "distribute" }>,
+    stage?: (t: Task) => void,
   ): Promise<Result> {
     const result = () => ({ tasks: this.list(), features: this.all() });
     if (a.type === "features") return result();
@@ -362,7 +400,7 @@ export class Features {
     if (f.version !== a.version || this.locked.has(f.id))
       throw Error("The feature changed or is busy. Reopen it.");
     if (a.type === "editFeature") {
-      const plan = validateBreakdown(a.plan);
+      const plan = validateBreakdown(a.plan, !!f.source.idea);
       if (
         this.list().some(
           (t) =>
@@ -387,6 +425,25 @@ export class Features {
         this.list().some((t) => t.combined?.feature === f.id && started(t))
       )
         throw Error("The feature changed. Reopen it.");
+      if (f.batch) {
+        const holds = [...f.batch.holds];
+        for (const step of next.steps) {
+          const chain = [...parents(next, step), step];
+          if (
+            !holds.some((h) => h.key === step.key) &&
+            (next.projects ||
+              chain.some((s) => {
+                const previous = f.steps.find((x) => x.key === s.key);
+                return !previous || spec(previous, f) !== spec(s, next);
+              }))
+          )
+            holds.push({
+              key: step.key,
+              reason: "The approved scope or a prerequisite changed.",
+            });
+        }
+        next.batch = { ...f.batch, holds };
+      }
       this.save(next);
       return result();
     }
@@ -526,6 +583,7 @@ export class Features {
         resolutions: a.resolutions,
         generation: (row.task?.feature?.generation ?? 0) + 1,
       };
+      stage?.(t);
       this.add(t);
       return { ...result(), id };
     } finally {

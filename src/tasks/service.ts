@@ -12,6 +12,7 @@ import { distribute } from "../features/planning";
 import { taskDependencies } from "../dependencies/task";
 import { verifyProject } from "../projects/runner";
 import { mergeChecks, projectChecks, setupCommands } from "../projects/model";
+import { Batches } from "../ideas/batch";
 import { Features } from "../features/service";
 import type { Feature } from "../features/model";
 import { Combinations, verifyCombined } from "../combine/service";
@@ -85,6 +86,10 @@ export class Tasks {
   private archive: TaskArchive;
   private operations = new Map<string, number>();
   readonly features: Features;
+  private batches: Batches;
+  advanceIdea(id: string) {
+    return this.batches.advance(id);
+  }
   readonly routines: Routines;
   private lastTick?: number;
   private connected = () =>
@@ -237,6 +242,20 @@ export class Tasks {
       () => this.list(),
       this.notify,
       async (t) => {
+        if (t.feature?.batch && t.queue && t.project && this.projects) {
+          const repo = await this.projects.checkout(
+            t,
+            t.project.id,
+            t.project.version,
+          );
+          if (
+            repo.root !== t.root ||
+            !repo.branches.some(
+              (b) => b.name === t.base.name && b.sha === t.base.sha,
+            )
+          )
+            throw Error("The approved branch changed. Recheck the plan.");
+        }
         if ((t.scheduled || t.routine) && t.project && this.projects)
           await this.projects.checkout(t, t.project.id, t.project.version);
         this.memories?.resolve(t, this.memories.task(t), t.queue?.memory);
@@ -256,6 +275,12 @@ export class Tasks {
       (t, policy, memory) => this.startPlan(t, policy, memory),
       this.now,
     );
+    this.batches = new Batches(
+      this.features,
+      () => this.list(),
+      (t) => this.queue.stageApproved(t, options(t)),
+      () => this.queue.dispatch(),
+    );
     this.routines = new Routines(
       store,
       (o) =>
@@ -266,7 +291,7 @@ export class Tasks {
       () => this.tasks,
       (o, r) => this.prepareRoutine(o, r),
       (t, r) =>
-        this.queue.stageRoutine(
+        this.queue.stageApproved(
           t,
           options(t, { repairs: r.recipe.repairs }),
           r.recipe.memory,
@@ -433,6 +458,8 @@ export class Tasks {
     // lock for background Git operations while signed out.
     for (const t of this.list().filter((t) => t.phase === "review"))
       await this.refresh(t);
+    for (const f of this.features.all())
+      if (f.batch) await this.advanceIdea(f.id);
   }
   remoteStatus(decorate?: (t: Task, row: RemoteTask) => void): RemoteTask[] {
     return this.list()
@@ -477,6 +504,7 @@ export class Tasks {
   }
   get busy() {
     return (
+      this.batches.busy ||
       this.archive.busy ||
       this.features.busy ||
       this.groups.busy ||
@@ -571,6 +599,10 @@ export class Tasks {
   }
   private async reviewAction(t: Task, a: ReviewAction) {
     verify(t, a);
+    if (a.type === "accept" && canRetryImplementation(t))
+      throw Error(
+        "Implementation stopped without changes. Retry the approved plan first.",
+      );
     if (a.type === "accept" && t.requiresChecks)
       throw Error("Rerun checks on the restored worktree first.");
     if (this.runs.has(t.id) || this.checking.has(t.id))
@@ -642,6 +674,8 @@ export class Tasks {
     }
     change(t, a);
     this.persist(t);
+    if (a.type === "accept" && t.feature?.batch)
+      await this.advanceIdea(t.feature.id);
   }
   private async capture(t: Task) {
     try {

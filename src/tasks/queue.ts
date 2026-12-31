@@ -247,7 +247,7 @@ export class CodingQueue {
     this.save(t, entry);
     this.dispatch();
   }
-  stageRoutine(t: Task, policy: RunOptions, memory?: Task["memory"]) {
+  stageApproved(t: Task, policy: RunOptions, memory?: Task["memory"]) {
     if (this.suspended || !t.checkoutIdentity)
       throw Error("Reopen the project.");
     t.phase = "queued";
@@ -257,7 +257,7 @@ export class CodingQueue {
       order: this.position("last"),
       since: this.now(),
       identity: t.checkoutIdentity,
-      tip: t.base.sha,
+      tip: t.sourceSession ? undefined : t.base.sha,
       memory,
       approval: approval(t, policy, memory),
     };

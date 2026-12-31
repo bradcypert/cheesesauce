@@ -60,6 +60,7 @@ export type Action =
       files: Attachment[];
     };
 export type Bridge = {
+  ideas: import("./ideas/model").Bridge;
   downloadProgress: (
     approval: string,
     listener: (count: number) => void,

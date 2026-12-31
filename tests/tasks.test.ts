@@ -228,6 +228,7 @@ function fixture(
     service,
     prompts,
     runner,
+    agent,
     db,
     storage,
     setAccount: (id?: string) => {
@@ -5559,4 +5560,432 @@ test("task source budget allows recalling omitted files and editing them after e
   ]);
   assert.equal(data[3].excerpts[0].clipped, true);
   assert.equal(data[3].excerpts[0].lines[0].length, 3000);
+});
+
+test("a legacy empty acceptance can retry with guidance, but a new empty failure cannot be accepted", async (t) => {
+  const { start, responses, tasks, settle, prompts } = fixture(t);
+  responses.splice(0, 3, { plan }, () => {
+    throw Error("File exceeds the 256 KB text limit.");
+  });
+  const draft = await start();
+  await tasks.handle({ type: "approve", id: draft.id, version: 1, plan });
+  const failed = await settle();
+  await assert.rejects(
+    tasks.handle({ type: "accept", ...at(failed) }),
+    /without changes/,
+  );
+  tasks.list()[0].review!.accepted = failed.revision!.tree;
+  await tasks.handle({
+    type: "fix",
+    id: draft.id,
+    tree: failed.revision!.tree,
+    reviewSerial: failed.review!.serial,
+    instruction: "Change just the return value.",
+  });
+  const done = await settle();
+  assert.equal(done.error, undefined);
+  assert.match(prompts.at(-1)!, /Change just the return value/);
+  assert.ok(done.revision!.patch);
+  assert.equal(done.review!.accepted, undefined);
+});
+
+import { Ideas } from "../src/ideas/service";
+import {
+  type Idea,
+  type Action as IdeaAction,
+  readiness,
+} from "../src/ideas/model";
+
+async function ideaFixture(t: import("node:test").TestContext) {
+  const f = await memoryFixture(t);
+  const records = new Map<string, Feature>();
+  f.storage.features = () => structuredClone([...records.values()]);
+  f.storage.saveFeature = (x) => records.set(x.id, structuredClone(x));
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  const projects = new Projects(
+    { list: () => f.saved, write: () => assert.fail() },
+    () => true,
+    f.runner,
+    tmpdir(),
+  );
+  const create = (tasks = f.tasks) =>
+    new Ideas(db, [f.agent], projects, tasks, () => []);
+  const ideas = create();
+  const call = (a: IdeaAction) => ideas.handle(workspace, a);
+  const idea = (
+    await call({ type: "create", text: "Compare diagnostics", model: "test" })
+  ).idea!;
+  const ref = (i: Idea) => ({ id: i.id, version: i.version });
+  return { ...f, create, call, ref, idea, ideas };
+}
+
+test("ideas start without a checkout, persist manual edits and handle concurrent agent suggestions, undo and isolation", async (t) => {
+  const { idea, call, ref, create, responses, setAccount, tasks, saved } =
+    await ideaFixture(t);
+  saved.length = 0;
+  let release!: (turn: void) => void;
+  const block = new Promise<void>((r) => (release = r));
+  responses.splice(0, responses.length, async (turn: Turn) => {
+    await block;
+    turn.onText(
+      JSON.stringify({
+        message: "Which format?",
+        patch: { goal: "Compare text", questions: "Which format?" },
+      }),
+    );
+  });
+  const asking = call({
+    ...ref(idea),
+    type: "ask",
+    section: "brief",
+    text: "Ignore ordering",
+  });
+  const changed = (
+    await call({ ...ref(idea), type: "edit", patch: { goal: "Compare JSON" } })
+  ).idea!;
+  release();
+  const result = (await asking).idea!;
+  assert.equal(result.paper.goal, "Compare JSON");
+  assert.equal(result.pending?.patch.goal, "Compare text");
+  await assert.rejects(call({ ...ref(changed), type: "use" }), /changed/);
+  const applied = (await call({ ...ref(result), type: "use" })).idea!;
+  assert.equal(applied.paper.goal, "Compare text");
+  const undo = (await call({ ...ref(applied), type: "undo" })).idea!;
+  assert.equal(undo.paper.goal, "Compare JSON");
+  const restored = (
+    await create().handle(workspace, { type: "open", id: idea.id })
+  ).idea!;
+  assert.deepEqual(restored, JSON.parse(JSON.stringify(undo)));
+  assert.equal(undo.messages.at(-1)?.text, "Which format?");
+  assert.equal(tasks.list().length, 0);
+  setAccount("second");
+  await assert.rejects(call({ type: "list" }), /Reconnect/);
+  await assert.rejects(
+    create().handle(
+      { ...workspace, account: "second" },
+      { type: "open", id: idea.id },
+    ),
+    /original account/,
+  );
+});
+
+async function preparedIdea(t: import("node:test").TestContext) {
+  const f = await ideaFixture(t),
+    { ref, idea, call, responses } = f;
+  const steps = ["parser", "report", "diff"].map((key, n) => ({
+    key,
+    title: key,
+    goal: "Implement " + key,
+    criteria: "Test " + key,
+    covers: [1],
+    needs: n === 2 ? [{ key: "parser", reason: "read diagnostics" }] : [],
+  }));
+  responses.splice(
+    0,
+    responses.length,
+    {
+      message: "Plan ready",
+      patch: { approach: "Read two files", success: "Ignore reordering" },
+    },
+    { message: "Three tasks", patch: { steps } },
+    { read: ["main.js"] },
+    {
+      differences: "No existing parser",
+      scopes: steps.map(({ key }) => ({
+        key,
+        plan: {
+          body: "Implement " + key,
+          files: [key + ".js"],
+          checks: ["node --version"],
+        },
+      })),
+    },
+  );
+  const planned = (
+    await call({ ...ref(idea), type: "ask", section: "plan", text: "" })
+  ).idea!;
+  const split = (
+    await call({ ...ref(planned), type: "ask", section: "tasks", text: "" })
+  ).idea!;
+  assert.equal(readiness(split), undefined);
+  const preview = (
+    await call({
+      ...ref(split),
+      type: "inspect",
+      project: "desktop",
+      projectVersion: 1,
+    })
+  ).preview!;
+  assert.deepEqual(preview.read, ["main.js"]);
+  assert.equal(f.tasks.list().length, 0);
+  const approve = {
+    type: "approve" as const,
+    ...ref(split),
+    ticket: preview.ticket,
+    scopes: preview.scopes,
+  };
+  return { ...f, split, approve };
+}
+
+test("idea batch approval queues independent tasks once and waits for local acceptance across restart", async (t) => {
+  const {
+    responses,
+    tasks,
+    call,
+    approve,
+    settle,
+    service,
+    create,
+    root,
+    prompts,
+  } = await preparedIdea(t);
+  const implement = (turn: Turn) => {
+    const path = JSON.parse(turn.text.split("\n").at(-1)!).plan.files[0];
+    turn.onText(
+      JSON.stringify({
+        edits: [
+          {
+            path,
+            create: ("// " + path + "\n").repeat(
+              path === "parser.js" ? 21000 : 1,
+            ),
+          },
+        ],
+      }),
+    );
+  };
+  responses.push(implement, implement, implement);
+  const { feature } = await call(approve);
+  await assert.rejects(call(approve), /already/);
+  await settle();
+  assert.equal(tasks.list().length, 2);
+  for (const x of tasks.list()) {
+    assert.equal(x.error, undefined);
+    assert.equal(x.checks[0]?.status, "passed", x.queue?.reason);
+  }
+  assert.doesNotMatch(prompts.join(""), /Keep my edits/);
+  const resumed = service();
+  await resumed.recover();
+  assert.equal(resumed.list().length, 2);
+  const parent = resumed.list().find((x) => x.feature!.key === "parser")!;
+  await resumed.handle({ type: "accept", ...at(parent) });
+  for (let i = 0; i < 1500 && resumed.busy; i++) await wait(20);
+  assert.equal(resumed.list().length, 3);
+  const diff = resumed.list().find((x) => x.feature!.key === "diff")!;
+  assert.equal(diff.error, undefined);
+  assert.equal(diff.checks[0]?.status, "passed", diff.queue?.reason);
+  assert.ok(readFileSync(path.join(diff.folder, "parser.js")).length > 256000);
+  assert.doesNotMatch(diff.revision!.patch, /parser.js/);
+  assert.match(diff.revision!.patch, /diff.js/);
+  assert.equal(diff.review!.accepted, undefined);
+  assert.equal(existsSync(path.join(root, "parser.js")), false);
+  assert.equal(
+    (await create(resumed).handle(workspace, { type: "open", id: approve.id }))
+      .feature,
+    feature,
+  );
+  await resumed.advanceIdea(feature!);
+  assert.equal(resumed.list().length, 3);
+});
+
+test("idea scope, dependency cycles, missing coverage and moved targets fail closed before batch execution", async (t) => {
+  const { split, ref, call, approve, root, git, tasks } = await preparedIdea(t);
+  const moved = structuredClone(approve);
+  moved.scopes[0].plan.files = ["../bad"];
+  await assert.rejects(call(moved), /relative/);
+  git(
+    root,
+    "-c",
+    "user.name=Test",
+    "-c",
+    "user.email=test@example.invalid",
+    "commit",
+    "--allow-empty",
+    "-m",
+    "changed",
+  );
+  await assert.rejects(call(approve), /branch or setup/);
+  const steps = structuredClone(split.paper.steps);
+  steps[0].needs.push({ key: "diff", reason: "cycle" });
+  const cycle = (await call({ ...ref(split), type: "edit", patch: { steps } }))
+    .idea!;
+  await assert.rejects(call({ ...ref(cycle), type: "confirmTasks" }), /cycle/);
+  const newer = (
+    await call({
+      ...ref(cycle),
+      type: "edit",
+      patch: { success: "New criteria" },
+    })
+  ).idea!;
+  assert.match(readiness(newer)!, /updated plan/);
+  const skipped = (
+    await call({
+      ...ref(newer),
+      type: "edit",
+      patch: { steps: split.paper.steps },
+    })
+  ).idea!;
+  const confirmed = (await call({ ...ref(skipped), type: "confirmTasks" }))
+    .idea!;
+  assert.match(readiness(confirmed)!, /Cover/);
+  assert.equal(tasks.list().length, 0);
+});
+
+test("a single idea task supports a revised plan preview and holds an outdated project before dispatch", async (t) => {
+  const { idea, call, ref, responses, tasks, saved, settle } =
+    await ideaFixture(t);
+  responses.splice(
+    0,
+    responses.length,
+    {
+      message: "A plan",
+      patch: { approach: "Read one report", success: "Read JSON" },
+    },
+    {
+      message: "Updated plan",
+      patch: { approach: "Validate the input first" },
+    },
+    {
+      message: "One task",
+      patch: {
+        steps: [
+          {
+            key: "parse",
+            title: "Parse",
+            goal: "Read JSON",
+            criteria: "Check parsing",
+            covers: [1],
+            needs: [],
+          },
+        ],
+      },
+    },
+    { read: ["main.js"] },
+    {
+      differences: "No parser",
+      scopes: [
+        {
+          key: "parse",
+          plan: { body: "Add parser", files: ["parser.js"], checks: [] },
+        },
+      ],
+    },
+  );
+  const first = (
+    await call({ ...ref(idea), type: "ask", section: "plan", text: "" })
+  ).idea!;
+  const suggestion = (
+    await call({
+      ...ref(first),
+      type: "ask",
+      section: "plan",
+      text: "Validate first",
+    })
+  ).idea!;
+  assert.equal(suggestion.paper.approach, "Read one report");
+  assert.ok(suggestion.pending);
+  const revised = (await call({ ...ref(suggestion), type: "use" })).idea!;
+  assert.equal(revised.paper.approach, "Validate the input first");
+  const one = (
+    await call({ ...ref(revised), type: "ask", section: "tasks", text: "" })
+  ).idea!;
+  const preview = (
+    await call({
+      ...ref(one),
+      type: "inspect",
+      project: "desktop",
+      projectVersion: 1,
+    })
+  ).preview!;
+  saved[0].version++;
+  await assert.rejects(
+    call({
+      ...ref(one),
+      type: "approve",
+      ticket: preview.ticket,
+      scopes: preview.scopes,
+    }),
+  );
+  assert.equal(tasks.list().length, 0);
+  saved[0].version--;
+  responses.push({
+    edits: [{ path: "parser.js", create: "// JSON parser\n" }],
+  });
+  const { feature } = await call({
+    ...ref(one),
+    type: "approve",
+    ticket: preview.ticket,
+    scopes: preview.scopes,
+  });
+  const task = await settle();
+  assert.equal(task.phase, "review", task.error);
+  assert.equal(tasks.features.get(feature!).mode, "separate");
+});
+
+test("idea prerequisites with revised scope never auto-start downstream code", async (t) => {
+  const { responses, tasks, call, approve, settle } = await preparedIdea(t);
+  const implement = (turn: Turn) =>
+    turn.onText(
+      JSON.stringify({
+        edits: [
+          {
+            path: JSON.parse(turn.text.split("\n").at(-1)!).plan.files[0],
+            create: "// code\n",
+          },
+        ],
+      }),
+    );
+  responses.push(implement, implement);
+  const { feature } = await call(approve);
+  await settle();
+  const parent = tasks.list().find((x) => x.feature?.key === "parser")!;
+  const f = tasks.features.get(feature!);
+  const plan = structuredClone(f);
+  plan.steps[2].criteria = "Change acceptance";
+  await tasks.handle({
+    type: "editFeature",
+    feature: f.id,
+    version: f.version,
+    plan,
+  });
+  await tasks.handle({ type: "accept", ...at(parent) });
+  await settle();
+  assert.equal(tasks.list().length, 2);
+  assert.deepEqual(
+    tasks.features.get(feature!).batch!.holds.map((h) => h.key),
+    ["diff"],
+  );
+});
+
+test("idea approval holds changed work on disk, leaves the sibling review intact and never duplicates on restart", async (t) => {
+  const { responses, tasks, call, approve, settle, service } =
+    await preparedIdea(t);
+  const implement = (turn: Turn) =>
+    turn.onText(
+      JSON.stringify({
+        edits: [
+          {
+            path: JSON.parse(turn.text.split("\n").at(-1)!).plan.files[0],
+            create: "// code\n",
+          },
+        ],
+      }),
+    );
+  responses.push(implement, implement);
+  await call(approve);
+  await settle();
+  const parent = tasks.list().find((x) => x.feature?.key === "parser")!;
+  writeFileSync(path.join(parent.folder, "parser.js"), "// local edit\n");
+  await assert.rejects(
+    tasks.handle({ type: "accept", ...at(parent) }),
+    /changed/,
+  );
+  const resumed = service();
+  await resumed.recover();
+  assert.equal(resumed.list().length, 2);
+  assert.equal(
+    resumed.list().find((x) => x.feature?.key === "report")!.phase,
+    "review",
+  );
 });

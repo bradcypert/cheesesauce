@@ -3,6 +3,7 @@ import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { git, blob, permitted, MergeConflict } from "../tasks/git";
+import { taskFileLimit } from "../tasks/sources";
 import { checkText } from "../delivery/git";
 import type { Task } from "../tasks/types";
 import type { Selection, Preview, Combined, Conflict, FileInfo } from "./types";
@@ -11,15 +12,21 @@ type Edit = { index: number; old: string; next: string; mode: string };
 type Output = { path: string; mode: string; body: string | null };
 export const digest = (data: unknown) =>
   createHash("sha256").update(JSON.stringify(data)).digest("hex");
-export function validateText(text: string | null, file: string) {
+export function validateText(
+  text: string | null,
+  file: string,
+  limit = 256000,
+) {
   if (text === null) return;
   if (
     typeof text !== "string" ||
-    Buffer.byteLength(text) > 256000 ||
+    Buffer.byteLength(text) > limit ||
     /[\0\uFFFD]/.test(text) ||
     !text.isWellFormed()
   )
-    throw Error("Expected UTF-8 text up to 256 KB for " + file);
+    throw Error(
+      "Expected UTF-8 text up to " + limit / 1000 + " KB for " + file,
+    );
   if (/^(<<<<<<< |>>>>>>> )/m.test(text))
     throw Error("Remove conflict markers from " + file);
   checkText(text);
@@ -118,13 +125,13 @@ export async function preview(tasks: Task[], selection: Selection) {
   const first = tasks[0];
   const read = async (oid: string, file: string) => {
     if (/^0+$/.test(oid)) return null;
-    const value = await blob(first, oid).catch(() => {
-      throw Error("Cannot read " + file + ". Use UTF-8 files up to 256 KB.");
+    const value = await blob(first, oid, taskFileLimit).catch(() => {
+      throw Error("Cannot read " + file + ". Use UTF-8 files up to 4 MB.");
     });
     size += Buffer.byteLength(value);
     if (size > 4 * 1024 * 1024)
       throw Error("Selection exceeds 4 MB. Choose fewer tasks.");
-    validateText(value, file);
+    validateText(value, file, taskFileLimit);
     return value;
   };
   try {
@@ -187,7 +194,7 @@ export async function preview(tasks: Task[], selection: Selection) {
         value = decided.result;
         kind = "Resolved";
       }
-      validateText(value, file);
+      validateText(value, file, taskFileLimit);
       files.push({
         path: file,
         contributors,

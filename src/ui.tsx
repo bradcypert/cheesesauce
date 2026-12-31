@@ -17,6 +17,7 @@ import { ChatContext, LiveChat } from "./design/ContextPreview";
 import { Gallery } from "./design/Gallery";
 import { AgentIdentity, AgentText } from "./design/Agent";
 import { Button, Note } from "./design/Controls";
+import { Ideas, type Start as IdeaStart } from "./ideas/view";
 import { Modal } from "./design/Controls";
 import { ScreenContext, useScreens } from "./workspace/Screen";
 import { AgentContext } from "./tasks/AgentPicker";
@@ -178,7 +179,25 @@ function App() {
     project?.id,
   );
   const { book } = ws;
+  const [idea, openIdea] = useState<
+    IdeaStart & { account: string; provider: string }
+  >();
+  const visitIdeas = (id?: string) =>
+    active && model
+      ? openIdea({
+          ...owner,
+          id,
+          session:
+            !id &&
+            place.kind === "session" &&
+            selectedSession?.account === owner.account &&
+            selectedSession.provider === owner.provider
+              ? selectedSession
+              : undefined,
+        })
+      : show(true);
   const features = useFeatures({
+    idea: visitIdeas,
     homeVisible: home && !pull && !task,
     book,
     tasks: tasks.list,
@@ -953,6 +972,7 @@ function App() {
     />
   );
   const create = {
+    idea: () => visitIdeas(),
     session: () => go(),
     issue: () => capture("create"),
     drafts: () => capture("drafts"),
@@ -985,6 +1005,11 @@ function App() {
       )}
       {taskPull(task) && (
         <button onClick={openFixPR}>Review PR #{taskPull(task)!.number}</button>
+      )}
+      {task.sourceSession?.idea && (
+        <button onClick={() => visitIdeas(task.sourceSession?.idea)}>
+          Source idea
+        </button>
       )}
       {features.back(task)}
       <Related tasks={tasks} />
@@ -1588,6 +1613,7 @@ function App() {
           toggle={() => toggle(!panel)}
           quick={
             <>
+              <button onClick={create.idea}>New idea</button>
               <button onClick={create.session}>Start a conversation</button>
               <button onClick={() => capture("create")}>New issue</button>
               <button
@@ -1609,6 +1635,24 @@ function App() {
         />
       )}
       {active && features.modal}
+      {active &&
+        model &&
+        idea &&
+        idea.account === owner.account &&
+        idea.provider === owner.provider && (
+          <Ideas
+            owner={owner}
+            model={model.id}
+            projects={projects}
+            project={project?.id}
+            start={idea}
+            close={() => openIdea(undefined)}
+            feature={async (id) => {
+              await features.fromBacklog(id);
+              openIdea(undefined);
+            }}
+          />
+        )}
       {groupSeed && active && (
         <Combine
           seed={groupSeed.task}

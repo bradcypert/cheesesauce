@@ -77,10 +77,12 @@ export type Draft = {
   base: Branch;
   name: string;
   revision?: number;
+  idea?: boolean;
   key?: string;
 };
 export type Begin = (d: Draft) => void;
 type Props = {
+  idea: (id: string) => void;
   followUp: (draft: { title: string; body: string }) => void;
   tasks: Task[];
   act: TaskBridge["act"];
@@ -428,6 +430,7 @@ export function useFeatures(props: Props) {
             drafts.find((x) => x.id === feature.id) ?? {
               id: feature.id,
               revision: feature.version,
+              idea: !!feature.source.idea,
               owner: { ...owner, model: feature.model },
               base: feature.base,
               root: feature.root,
@@ -479,6 +482,7 @@ function rowsReady(f: Feature, tasks: Task[]) {
   return progress(f, tasks).every((r) => r.ok);
 }
 function Workspace({
+  idea,
   report,
   setReport,
   impacts,
@@ -717,6 +721,9 @@ function Workspace({
                       ? "Resume sharing"
                       : "Share plan"}
             </button>
+            {f.source.idea && (
+              <button onClick={() => idea(f.source.idea!)}>Source idea</button>
+            )}
             <button onClick={() => edit()}>
               <Pencil />
               Edit feature
@@ -733,6 +740,19 @@ function Workspace({
             · {count} of {rows.length} accepted
           </small>
           <p>{f.outcome}</p>
+          {f.batch && (
+            <small>
+              {
+                "Batch approved · Accept each prerequisite locally to unlock its dependents."
+              }
+            </small>
+          )}
+          {!task &&
+            f.batch?.holds
+              .filter((h) => h.key === s.key)
+              .map((h) => (
+                <Note key={h.key}>{h.reason} Prepare this task manually.</Note>
+              ))}
           {fullyMerged(f, repositories, combined, rows) && <FeatureFinish />}
           <StepTrack
             steps={rows.map((r) => ({

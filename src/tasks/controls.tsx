@@ -304,10 +304,20 @@ export function History({ task: t }: { task: Task }) {
   );
 }
 
-export function CheckActions({ task: t, act }: { task: Task; act: Act }) {
+export function CheckActions({
+  task: t,
+  act,
+  retryNow,
+}: {
+  task: Task;
+  act: Act;
+  retryNow?: () => void;
+}) {
   const unused =
     t.run?.guidance.slice(t.run.used).join("\n").slice(0, 4000) ?? "";
-  const [choice, choose] = useState<"fix" | "rerun">(),
+  const [choice, choose] = useState<"fix" | "rerun" | undefined>(
+      retryNow ? "fix" : undefined,
+    ),
     [note, write] = useState(unused),
     [busy, wait] = useState(false),
     [error, warn] = useState("");
@@ -376,7 +386,7 @@ export function CheckActions({ task: t, act }: { task: Task; act: Act }) {
                 </code>
               ))}
               <AgentText
-                aria-label="Repair guidance"
+                aria-label={retry ? "Retry guidance" : "Repair guidance"}
                 maxLength={4000}
                 placeholder="Optional guidance for this pass"
                 value={note}
@@ -401,7 +411,10 @@ export function CheckActions({ task: t, act }: { task: Task; act: Act }) {
           ))}
           {error && <Note tone="danger">{error}</Note>}
           <div className="i-line">
-            <button disabled={busy} onClick={() => choose(undefined)}>
+            <button
+              disabled={busy}
+              onClick={() => (retryNow ? retryNow() : choose(undefined))}
+            >
               Cancel
             </button>
             <Button disabled={busy} onClick={confirm}>

@@ -1304,6 +1304,32 @@ Use a phone-sized browser over loopback, a fake clock, simulated agents and disp
 
 Pair with only one of two projects selected. Check that the other project's detailed reports and controls stay unavailable, including after switching views. Withdraw access while a report is open and verify that the phone clears it. Simulate three missed dates, tap **Run once now** twice and lose the first response. Verify a single catch-up task, an unchanged next date and an accurate result when the phone reconnects. Separately skip a missed routine group and a missed one-time start. Confirm neither starts work and the one-time plan remains available.
 
+## Milestone 29 · Take an idea from conversation to implementation
+
+**Confirmed direction.** Start with an idea, even before a repository exists. Have the agent ask focused questions and keep an editable brief up to date. Work out the approach together, then split the plan into tasks. Approve implementation once for the batch and review each task’s changes before its dependents start.
+
+### The first five minutes
+
+Choose **New idea** from Home and write “I want a tool that lets me compare two compiler runs.” No project, issue or checkout is required. The agent asks “What decision should the comparison help you make?” Answer “I want to see which diagnostics changed, even if their order changed.” Watch the brief update beside the conversation. Edit the example, mark performance comparisons out of scope and leave the input format undecided. Close the app and resume from the open question.
+
+Choose **Draft plan** when ready. Compare reading two saved reports with running the compiler directly. Choose saved reports and ask the agent to revise the approach. Then choose **Break into tasks**. Review a parser, a comparison step and an output formatter. See why the comparison needs the parser and whether work on formatting can proceed independently. Save this plan without choosing where to build it.
+
+### Build order
+
+1. **Capture and resume an idea.** Create a local record tied to its owner and conversation, with an optional project link. Start from Home, a project or an existing conversation. Keep unassigned ideas easy to find after restart. Attaching a project later preserves the discussion and earlier drafts.
+2. **Develop the brief together.** Ask one consequential question at a time. Show the goal, intended user, examples, constraints, exclusions, decisions and open questions. Let the developer type directly, defer questions or proceed with explicit assumptions. Highlight agent edits and support undo. If a reply arrives after a manual edit, show the competing change for review.
+3. **Agree on the plan before splitting it up.** Keep the proposed approach, alternatives, risks and success criteria editable alongside the brief. Let the agent revise a section on request. Show which decisions and criteria each proposed task covers, what it depends on and why. Support a single task for small ideas. Flag missing coverage and cycles. When the brief changes, preview affected plan sections and tasks without erasing accepted decisions or completed work.
+4. **Connect the plan to code.** Choose a checkout and base commit when ready. Use read-only repository inspection to verify assumptions and propose concrete files, agents, checks and dependency setup for each task. Show differences from the original plan. Reuse the existing feature workspace, local tasks and project settings. Keep the idea and brief accessible from the resulting work. Saving drafts never starts execution or publishes to a tracker.
+5. **Approve and run the batch.** Preview each task’s scope and checks, the dependency order and which tasks can run now. Approve the reviewed batch once. Queue independent tasks within existing capacity limits. Stop each completed task for local review. Only **Accept locally** unlocks its dependents, which inherit the exact accepted changes. A request for revisions keeps those dependents waiting. Preserve separate approvals for downloads, tracker writes, commits, pushes and PRs.
+
+### Changes and recovery
+
+Bind approval to the reviewed plan version, checkout, base, task scopes, agents, checks and dependency graph. The expected arrival of accepted prerequisite code within that plan needs no extra approval. If implementation needs broader access, a new command or a different dependency, pause the affected work and show the changes for approval. Replacing an accepted prerequisite invalidates affected downstream inputs. Keep unrelated branches moving. Resume after restart without duplicating work or losing review history.
+
+### Exit demo
+
+Start without a repository, edit the brief while the agent is responding, undo an agent change and resume after restart. Revise the plan and split it into tasks before attaching a checkout. Reconcile an incorrect assumption against the actual code. Approve three tasks together, with two ready and one dependent. Request changes on a prerequisite and verify the dependent stays blocked. Accept the revision and confirm the dependent runs once against the accepted code. Review the combined result and run the approved checks. Verify that no issue, commit, push or PR was created.
+
 ## Deferred proposal · Verify releases and investigate regressions
 
 **Proposed outcome.** Answer “Which versions contain this feature, and can I reproduce the reported failure there?” Start from a merged PR, a feature or an archived review. Finish with a verified comparison and, when needed, a linked follow-up ready for planning.

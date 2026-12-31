@@ -1,6 +1,11 @@
 import { contextBridge, ipcRenderer } from "electron";
 import type { Bridge, Snapshot } from "./shared";
 const api: Bridge = {
+  ideas: (owner, action) =>
+    ipcRenderer.invoke("ideas", owner, action).then((r) => {
+      if (r.error) throw Error(r.error);
+      return r.value;
+    }),
   downloadProgress(approval, listener) {
     const handler = (_: unknown, key: string, count: number) => {
       if (key === approval) listener(count);

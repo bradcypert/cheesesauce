@@ -1,3 +1,4 @@
+import { testIdeas, testIdeaBatch, ideaResponse } from "./idea-flow.mjs";
 import { queueFixture } from "./queue-flow.mjs";
 import { testPhone } from "./phone-flow.mjs";
 // All mocks run in a temporary test profile, never in the shipped bundle.
@@ -51,7 +52,9 @@ export async function testInference(app, win, authorization) {
             { kind: "create", fields: { title: "Test an empty session" } },
           ],
         }
-      : ((await queue.reply(input)) ?? taskResponse(input));
+      : ((await queue.reply(input)) ??
+        ideaResponse(input) ??
+        taskResponse(input));
     if (!task) regular++;
     if (!task && regular === 2) return;
     const answer = task
@@ -213,9 +216,11 @@ export async function testInference(app, win, authorization) {
       .first()
       .click();
     await win.getByText("Response stopped.").waitFor();
+    await testIdeas(win);
     await testIssues(app, win);
     await testExplore(app, win, requests);
     await queue.exercise(win);
+    await testIdeaBatch(win);
     assert.equal(
       await app.evaluate(
         () =>

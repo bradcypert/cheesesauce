@@ -1,0 +1,353 @@
+.ds-dialog.center.id-library {
+  width: min(580px, 94vw);
+  max-height: 88vh;
+}
+.id-scroll {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 22px 26px;
+  overflow-wrap: anywhere;
+}
+.id-library .id-scroll {
+  padding: 0;
+}
+.id-library section {
+  border-top: 1px solid var(--line);
+  padding: 16px 25px 24px;
+}
+.id-starter {
+  padding: 24px 26px 22px;
+}
+.id-lamp {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  width: 46px;
+  height: 46px;
+  background: var(--selection);
+  color: var(--accent);
+  margin-bottom: 14px;
+}
+.id-starter .id-lamp svg {
+  height: 26px;
+  width: 26px;
+  stroke-width: 1.7;
+}
+.id-starter h2,
+.id-batch h2 {
+  font-size: 23px;
+  letter-spacing: -0.5px;
+  margin: 0;
+}
+.id-starter p,
+.id-batch p,
+.id-pending p {
+  margin: 6px 0 16px;
+  color: var(--muted);
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
+.id-editor small,
+.id-library small {
+  color: var(--muted);
+  font-size: var(--caption);
+}
+.id-starter textarea,
+.id-editor textarea,
+.id-editor input:not([type="checkbox"]) {
+  display: block;
+  width: 100%;
+  background: var(--field);
+  color: var(--ink);
+  font: var(--body)/1.5 var(--sans);
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  padding: 9px 10px;
+  resize: vertical;
+  field-sizing: content;
+  max-height: 260px;
+}
+.id-starter textarea {
+  min-height: 106px;
+  margin-bottom: 14px;
+}
+.id-starter details,
+.id-editor details {
+  margin-bottom: 14px;
+  cursor: pointer;
+}
+.id-row,
+.id-line,
+.id-toolbar,
+.id-byline,
+.id-actions,
+.id-tabs,
+.id-update,
+.id-steps button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.id-library .id-row {
+  width: 100%;
+  text-align: left;
+  padding: 12px 4px;
+  gap: 12px;
+  border-radius: 6px;
+}
+.id-row strong,
+.id-steps strong,
+.id-update span {
+  flex: 1;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.id-row small,
+.id-steps small,
+.id-toolbar small {
+  flex-shrink: 0;
+}
+.id-library h3,
+.id-batch h3 {
+  font-size: 16px;
+  margin: 6px 0 12px;
+}
+.id-row .lucide,
+.id-highlight,
+.id-tabs button[aria-pressed="true"] svg {
+  color: var(--accent);
+}
+.ds-dialog.center.id-editor {
+  width: min(1170px, 96vw);
+  height: min(880px, 94vh);
+  max-height: 94vh;
+}
+.id-editor .ds-title {
+  min-height: 46px;
+  padding: 8px 20px;
+  font-size: 14px;
+  color: var(--muted);
+}
+.id-toolbar {
+  padding: 10px 19px;
+  border-bottom: 1px solid var(--line);
+}
+.id-editor .id-toolbar input {
+  font-size: 18px;
+  font-weight: 600;
+  background: transparent;
+  letter-spacing: -0.3px;
+}
+.id-toolbar input:hover {
+  border-color: var(--outline);
+}
+.id-split {
+  display: grid;
+  grid-template-columns: minmax(270px, 0.87fr) minmax(385px, 1.13fr);
+  min-height: 0;
+  flex: 1;
+}
+.id-talk,
+.id-paper {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+.id-talk {
+  background: var(--rail);
+  border-right: 1px solid var(--line);
+}
+.id-talk article {
+  line-height: 1.6;
+  margin: 0 0 22px;
+  color: var(--text);
+}
+.id-talk article > strong {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  margin-bottom: 5px;
+}
+.id-talk .id-assistant > strong,
+.id-byline svg,
+.id-update svg {
+  color: var(--agent);
+}
+.id-talk article p {
+  margin: 5px 0;
+}
+.id-talk .id-assistant {
+  border-left: 2px solid var(--agent);
+  padding-left: 14px;
+}
+.id-byline,
+.id-tabs {
+  padding: 0 16px;
+  min-height: 50px;
+  border-bottom: 1px solid var(--line);
+}
+.id-editor .id-tabs {
+  gap: 4px;
+  overflow-x: auto;
+  flex-shrink: 0;
+}
+.id-editor .id-tabs button {
+  white-space: nowrap;
+  flex: 1;
+  justify-content: center;
+  padding: 7px 8px;
+  color: var(--muted);
+}
+.id-editor .id-tabs button[aria-pressed="true"],
+.id-steps button[aria-pressed="true"] {
+  background: var(--selection);
+  color: var(--accent);
+}
+.id-split .id-scroll {
+  flex: 1;
+}
+.id-compose {
+  margin: 0 16px 16px;
+  background: var(--field);
+  border: 1px solid var(--outline);
+  border-radius: 12px;
+  padding: 8px;
+}
+.id-compose textarea {
+  margin-bottom: 8px;
+  min-height: 72px;
+  max-height: 24vh;
+}
+.id-paper fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.id-paper label:not(.id-check) {
+  display: block;
+  font-weight: 600;
+  font-size: 13px;
+  margin-bottom: 18px;
+}
+.id-paper label:not(.id-check) :is(input, textarea) {
+  margin-top: 6px;
+  font-weight: 400;
+}
+.id-paper textarea {
+  min-height: 43px;
+}
+.id-paper .id-highlight textarea {
+  border-left: 3px solid var(--agent);
+}
+.id-update,
+.id-pending {
+  margin-bottom: 16px;
+  background: var(--agent-wash);
+  padding: 10px 14px;
+  border-radius: 8px;
+  color: var(--agent);
+  font-size: 13px;
+}
+.id-actions {
+  justify-content: flex-end;
+  padding: 12px 20px;
+  border-top: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+.id-steps {
+  display: grid;
+  gap: 3px;
+  margin-bottom: 9px;
+}
+.id-steps button {
+  padding: 9px;
+  text-align: left;
+}
+.id-steps button > span {
+  font: 12px var(--mono);
+  color: var(--muted);
+}
+.id-steps + button,
+.id-paper .id-check + .ds-note,
+.id-batch details,
+.id-batch .ds-note {
+  margin: 8px 0 16px;
+}
+.id-check {
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+  margin: 10px 0;
+  line-height: 1.5;
+  color: var(--text);
+}
+.id-paper h4 {
+  margin: 18px 0 8px;
+}
+.id-batch code {
+  display: block;
+  white-space: pre-wrap;
+}
+.id-batch .id-line {
+  flex-wrap: wrap;
+  margin-bottom: 9px;
+}
+.id-batch select {
+  max-width: 100%;
+  flex: 1;
+}
+.id-batch h3 {
+  margin-top: 20px;
+}
+.id-batch fieldset {
+  border-top: 1px solid var(--outline);
+  margin-top: 16px;
+}
+.id-batch .id-code {
+  font: 13px/1.5 var(--mono);
+}
+@media (max-width: 1000px) {
+  .id-tabs svg {
+    display: none;
+  }
+  .id-editor .id-tabs {
+    padding: 0 6px;
+  }
+  .id-editor .id-tabs button {
+    padding: 6px;
+  }
+  .id-editor .id-scroll {
+    padding: 14px;
+  }
+  .id-compose {
+    margin: 0 8px 8px;
+  }
+}
+@media (max-width: 710px) {
+  .id-split {
+    grid-template-columns: 1fr;
+    grid-template-rows: 38% 62%;
+  }
+  .id-byline {
+    display: none;
+  }
+  .id-compose {
+    display: flex;
+    align-items: center;
+    padding: 4px;
+  }
+  .id-compose textarea {
+    min-height: 38px;
+    margin: 0;
+    max-height: 70px;
+  }
+  .id-compose button:not(.ds-button) {
+    display: none;
+  }
+  .id-toolbar small {
+    display: none;
+  }
+}

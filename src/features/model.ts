@@ -27,6 +27,7 @@ export type Breakdown = {
   mode: "one" | "separate";
 };
 export type Feature = Breakdown & {
+  batch?: import("../ideas/batch").Batch;
   bindings?: Binding[];
   history?: Receipt[];
   merge?: import("./merges").MergeBatch;
@@ -41,6 +42,7 @@ export type Feature = Breakdown & {
   model: string;
 };
 export type Membership = {
+  batch?: number;
   project?: string;
   external?: string[];
   references?: Reference[];
@@ -165,9 +167,20 @@ export function validateProjects(plan: Breakdown) {
     );
   return projects;
 }
-export function validateBreakdown(p: Breakdown): Breakdown {
-  if (!Array.isArray(p?.steps) || p.steps.length < 2 || p.steps.length > 12)
-    throw Error("Choose 2 to 12 tasks for this feature.");
+export function validateBreakdown(
+  p: Breakdown,
+  allowSingle = false,
+): Breakdown {
+  if (
+    !Array.isArray(p?.steps) ||
+    p.steps.length < (allowSingle ? 1 : 2) ||
+    p.steps.length > 12
+  )
+    throw Error(
+      allowSingle
+        ? "Choose 1 to 12 tasks for this idea."
+        : "Choose 2 to 12 tasks for this feature.",
+    );
   if (
     !Array.isArray(p.checks) ||
     p.checks.length > 12 ||
@@ -202,7 +215,7 @@ export function validateBreakdown(p: Breakdown): Breakdown {
     projects: validateProjects({ ...p, steps }),
     title: field(p.title, 256),
     outcome: field(p.outcome),
-    mode: p.mode,
+    mode: steps.length === 1 ? ("separate" as const) : p.mode,
     steps,
     checks: p.checks.map((c) => field(c, 2048)),
   };

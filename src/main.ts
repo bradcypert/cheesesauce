@@ -1,3 +1,4 @@
+import { Ideas } from "./ideas/service";
 import { Companion } from "./phone/companion";
 import { ProjectMemory } from "./memory/service";
 import { Dependencies } from "./dependencies/service";
@@ -258,6 +259,23 @@ async function start() {
         a.info().id === o?.provider && (a.info().active ?? "") === o.account,
     );
   }
+  const ideas = new Ideas(
+    memoryDb,
+    agents,
+    projects,
+    tasks,
+    () => sessions.snapshot().sessions,
+  );
+  ipcMain.handle("ideas", async (e, o, a) => {
+    trust(e);
+    try {
+      const value = await ideas.handle(o, a);
+      if (!authorized(o)) throw Error("Account changed.");
+      return { value };
+    } catch (e) {
+      return { error: describe(e) };
+    }
+  });
   const reading = new Reading(
     new Map([["github", new GitHubReviews()]]),
     () => tasks.list(),

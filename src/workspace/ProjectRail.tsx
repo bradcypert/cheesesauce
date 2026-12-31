@@ -11,6 +11,7 @@ import {
   GitFork,
   GitPullRequest,
   LayoutDashboard,
+  Lightbulb,
   ListChecks,
   MessagesSquare,
   Plus,
@@ -78,6 +79,7 @@ const icons = {
   Features: GitFork,
 };
 export type Creation = {
+  idea: () => void;
   session: () => void;
   issue: () => void;
   task: () => void;
@@ -196,6 +198,10 @@ export function ProjectRail({
               Conversation{" "}
               <kbd>{navigator.platform.includes("Mac") ? "⌘" : "Ctrl"} N</kbd>
             </button>
+            <button onClick={create.idea}>
+              <Lightbulb />
+              Idea
+            </button>
             <button onClick={create.issue}>
               <CircleDot />
               Issue
@@ -239,6 +245,12 @@ export function ProjectRail({
             </div>
           );
         })}
+        <div className="rail-section">
+          <button onClick={create.idea}>
+            <Lightbulb />
+            Ideas
+          </button>
+        </div>
         {!!drafts && (
           <button className="i-draftlink" onClick={create.drafts}>
             <ClipboardList />
@@ -297,7 +309,7 @@ export function sectionPage(
           "Pull requests":
             "Open your GitHub PR by URL or refresh to check for reviews.",
           Features:
-            "Plan a feature from a repository conversation or a selection of issues.",
+            "Start in Ideas, a repository conversation or a selection of issues.",
         }[section],
         empty: {
           Overview: project ? "No activity yet" : "No work yet",

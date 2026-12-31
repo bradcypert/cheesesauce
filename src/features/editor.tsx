@@ -329,10 +329,13 @@ export function Editor({
                 warn("");
                 try {
                   await save(
-                    validateBreakdown({
-                      ...p,
-                      checks: p.checks.filter((c) => c.trim()),
-                    }),
+                    validateBreakdown(
+                      {
+                        ...p,
+                        checks: p.checks.filter((c) => c.trim()),
+                      },
+                      d.idea,
+                    ),
                   );
                 } catch (e) {
                   warn(message(e));
