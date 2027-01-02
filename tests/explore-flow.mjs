@@ -379,14 +379,20 @@ export async function testExplore(app, win, requests) {
   await button("Use 2 projects").click();
   await win.screenshot({ path: "release/new-work-projects.png", scale: "css" });
   await button("Save for later").click();
-  await button("Choose projects · 2 projects").waitFor();
+  // The starter also has this selector while the save is in flight.
+  const details = win.getByRole("dialog", { name: "Work details" });
+  const savedProjects = details.getByRole("button", {
+    name: "Choose projects · 2 projects",
+  });
+  await savedProjects.waitFor();
   await win.keyboard.press("Escape");
+  await details.waitFor({ state: "hidden" });
   await button("Ideas").click();
   await win
     .locator(".id-row")
     .filter({ hasText: "Export the report from both apps" })
     .click();
-  await button("Choose projects · 2 projects").click();
+  await savedProjects.click();
   await options.getByRole("button", { name: /^Counter/ }).click();
   await button("Use 1 project").click();
   await button("Draft one task").click();
@@ -400,6 +406,7 @@ export async function testExplore(app, win, requests) {
     "Export the report from both apps",
   );
   await win.keyboard.press("Escape");
+  await setup.waitFor({ state: "hidden" });
   assert.equal(requests.length, beforeWork);
   await button("New").click();
   await win.getByLabel("Work goal").fill("Compare across both projects");
@@ -411,7 +418,6 @@ export async function testExplore(app, win, requests) {
   await button("Plan this work").click({ timeout: 20000 });
   await button("Break into tasks").click({ timeout: 20000 });
   await button("Review projects").click({ timeout: 20000 });
-  const details = win.getByRole("dialog", { name: "Work details" });
   await details.getByText("Report CLI", { exact: true }).waitFor();
   await win.screenshot({ path: "release/work-assignments.png", scale: "css" });
   await details.getByRole("button", { name: "Plan remaining tasks" }).click();

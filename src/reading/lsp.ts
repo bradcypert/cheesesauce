@@ -20,8 +20,9 @@ type Packet = {
   method?: string;
   params?: { items?: unknown[] };
   result?: unknown;
-  error?: unknown;
+  error?: { code?: number };
 };
+class ContentModified extends Error {}
 class Client {
   private buffer = Buffer.alloc(0);
   private next = 0;
@@ -96,13 +97,15 @@ class Client {
         this.send({ id: packet.id, result });
       } else if (typeof packet.id === "number") {
         const pending = this.requests.get(packet.id);
-        if (packet.error)
+        if (packet.error) {
           this.diagnostic?.(JSON.stringify(packet.error).slice(0, 1200));
-        if (packet.error)
+          const message = "Language server could not resolve this symbol.";
           pending?.fail(
-            Error("Language server could not resolve this symbol."),
+            packet.error.code === -32801
+              ? new ContentModified(message)
+              : Error(message),
           );
-        else pending?.ok(packet.result);
+        } else pending?.ok(packet.result);
       }
     }
   }
@@ -113,7 +116,25 @@ class Client {
       "Content-Length: " + Buffer.byteLength(body) + "\r\n\r\n" + body,
     );
   }
-  request<T>(method: string, params: object, signal: AbortSignal) {
+  async request<T>(method: string, params: object, signal: AbortSignal) {
+    // The review files are immutable, but a server can invalidate a lookup
+    // while indexing them. Keep the original deadline across all attempts.
+    const delays = [100, 300, 900];
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await this.requestOnce<T>(method, params, signal);
+      } catch (error) {
+        if (
+          !(error instanceof ContentModified) ||
+          method === "initialize" ||
+          attempt >= delays.length
+        )
+          throw error;
+        await wait(delays[attempt], undefined, { signal });
+      }
+    }
+  }
+  private requestOnce<T>(method: string, params: object, signal: AbortSignal) {
     const id = ++this.next;
     const stop = () => {
       this.requests.get(id)?.fail(Error("Lookup cancelled or timed out."));
