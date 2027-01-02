@@ -1,3 +1,6 @@
+import { agentLabel, assigned } from "../tasks/types";
+import { BatchPanel } from "./BatchPanel";
+import { remaining } from "./approval";
 import { dependencyApproval } from "../recovery/dependency";
 import { PlanChanges } from "../recovery/view";
 import { FeatureFinish } from "../art";
@@ -92,6 +95,8 @@ type Props = {
   open: (id: string) => void;
   capacity: boolean;
   homeVisible: boolean;
+  activityOpen: boolean;
+  acceptances: number;
   owner: Omit<Owner, "model">;
 };
 const repo = (f: Feature) =>
@@ -153,7 +158,9 @@ export function useFeatures(props: Props) {
   };
   const [inspectTargets, inspect] = useState(false);
   const sharing = useSharing(features, props.homeVisible, view, tasks);
-  function visit(id: string, review = false, targets = false) {
+  const [planning, planBatch] = useState(false);
+  function visit(id: string, review = false, targets = false, batch = false) {
+    planBatch(batch);
     inspect(targets);
     reviewOnOpen(review);
     show(id);
@@ -179,8 +186,8 @@ export function useFeatures(props: Props) {
     book.removeItem("features:draft:" + id);
   }
   useLayoutEffect(() => {
-    let live = true;
     set([]);
+    planBatch(false);
     show(book.get("features:view", ""));
     write(
       book
@@ -190,23 +197,11 @@ export function useFeatures(props: Props) {
         ),
     );
     warn("");
-    if (owner.account)
-      void window.desktop.tasks
-        .act({ type: "features" })
-        .then((r) => {
-          if (live) set(r.features ?? []);
-        })
-        .catch((e) => {
-          if (live) warn(message(e));
-        });
-    return () => {
-      live = false;
-    };
   }, [book]);
-  // Batch holds are recorded by the task service when a prerequisite is
-  // accepted. Reopen the workspace with the resulting dependency decisions.
+  // Acceptance can create a hold even when it doesn't create a new task.
+  // Refresh after the desktop finishes advancing all affected batches.
   useEffect(() => {
-    if (!view || view === "list" || view.startsWith("edit:")) return;
+    if (!owner.account) return;
     let live = true;
     void window.desktop.tasks
       .act({ type: "features" })
@@ -219,7 +214,7 @@ export function useFeatures(props: Props) {
     return () => {
       live = false;
     };
-  }, [view, book]);
+  }, [view, book, props.activityOpen, props.acceptances]);
   const close = () => visit("");
   const feature = features.find((f) => f.id === view);
   const destination = (t: Task) => {
@@ -254,7 +249,7 @@ export function useFeatures(props: Props) {
       <ArrowRight />
     </button>
   ));
-  const save = async (plan: Breakdown) => {
+  const save = async (plan: Breakdown, batch = false) => {
     if (!draft) return;
     if (draft.revision) {
       const r = await props.act({
@@ -275,7 +270,7 @@ export function useFeatures(props: Props) {
       set((await props.act({ type: "features" })).features!);
     }
     discard(draft.id);
-    visit(draft.id);
+    visit(draft.id, false, false, batch);
   };
 
   function back(t: Task) {
@@ -415,9 +410,29 @@ export function useFeatures(props: Props) {
     home,
     items,
     openFeature,
-    async fromBacklog(id: string) {
+    decisions: features.flatMap((f) =>
+      !f.batch
+        ? []
+        : progress(f, tasks).flatMap(({ s, task, blocked }) => {
+            const hold = f.batch!.holds.find((h) => h.key === s.key);
+            if (task || blocked.length || !hold) return [];
+            return [
+              {
+                id: f.id + "-" + s.key,
+                title: s.title,
+                feature: f.title,
+                reason: hold.reason,
+                open: () => {
+                  book.put("feature:step:" + f.id, s.key);
+                  visit(f.id);
+                },
+              },
+            ];
+          }),
+    ),
+    async fromBacklog(id: string, batch = false) {
       set((await props.act({ type: "features" })).features!);
-      visit(id);
+      visit(id, false, false, batch);
     },
     modal: draft ? (
       <Editor
@@ -430,6 +445,8 @@ export function useFeatures(props: Props) {
     ) : feature ? (
       <Workspace
         key={feature.id}
+        planning={planning}
+        planBatch={planBatch}
         reload={set}
         impacts={targets.state.get(feature.id) ?? []}
         refreshTargets={refreshTargets}
@@ -501,6 +518,8 @@ function rowsReady(f: Feature, tasks: Task[]) {
   return progress(f, tasks).every((r) => r.ok);
 }
 function Workspace({
+  planning,
+  planBatch,
   idea,
   report,
   setReport,
@@ -529,6 +548,8 @@ function Workspace({
   refreshTargets: () => void;
   inspectTargets: boolean;
   inspect: (show: boolean) => void;
+  planning: boolean;
+  planBatch: (v: boolean) => void;
   reload: (features: Feature[]) => void;
   f: Feature;
   close: () => void;
@@ -567,6 +588,10 @@ function Workspace({
   }>();
   const row = rows.find((r) => r.s.key === key) ?? next,
     { s, task, blocked, ok, stale } = row;
+  const approvedScope = f.batch?.scopes.find((scope) => scope.key === s.key);
+  const reviewInputs =
+    !task &&
+    f.batch?.holds.some((h) => h.key === s.key && h.recheck === f.version);
   const ancestors = parents(f, s);
   const prereqs = ancestors
     .filter((p) => p.project === s.project)
@@ -678,13 +703,17 @@ function Workspace({
             !r.blocked.length &&
             !r.ok &&
             (r.stale ||
+              (!r.task && f.batch?.holds.some((h) => h.key === r.s.key)) ||
               (!!r.task &&
                 ["paused", "review", "draft"].includes(r.task.phase)) ||
               !!r.task?.queue?.hold),
         },
         {
           label: "Ready to plan",
-          test: (r: typeof row) => !r.task && !r.blocked.length,
+          test: (r: typeof row) =>
+            !r.task &&
+            !r.blocked.length &&
+            !f.batch?.holds.some((h) => h.key === r.s.key),
         },
         {
           label: "In progress",
@@ -701,6 +730,23 @@ function Workspace({
       ];
   return (
     <Screen title="Feature workspace" close={busy ? undefined : close}>
+      {planning && (
+        <BatchPanel
+          f={f}
+          act={act}
+          tasks={tasks}
+          close={() => planBatch(false)}
+          open={go}
+          decision={(key) => {
+            planBatch(false);
+            select(key);
+          }}
+          complete={(updated) => {
+            reload(updated);
+            planBatch(false);
+          }}
+        />
+      )}
       {sharing && (
         <SharePanel
           followUp={(draft) => {
@@ -759,6 +805,21 @@ function Workspace({
             · {count} of {rows.length} accepted
           </small>
           <p>{f.outcome}</p>
+          {remaining(f, tasks).length > 0 && (
+            <div className="fb-start">
+              <Button
+                disabled={busy || hasDraft}
+                onClick={() => planBatch(true)}
+              >
+                Plan remaining tasks
+              </Button>
+              <small>
+                {hasDraft
+                  ? "Finish your feature edits before planning."
+                  : "Review the remaining work together or plan a task below."}
+              </small>
+            </div>
+          )}
           {f.batch && (
             <small>
               {
@@ -766,70 +827,6 @@ function Workspace({
               }
             </small>
           )}
-          {!task &&
-            f.batch?.holds
-              .filter((h) => h.key === s.key)
-              .map((h) => (
-                <Note key={h.key}>
-                  {h.reason}{" "}
-                  {h.recheck === f.version && !blocked.length ? (
-                    <details className="rc-dependency">
-                      <summary>Review changed prerequisites</summary>
-                      {prereqs.map((p) => {
-                        const before = f.batch!.scopes.find(
-                          (x) => x.key === p.feature?.key,
-                        )?.plan;
-                        return (
-                          <div key={p.id}>
-                            <strong>
-                              {p.issue.title} · {p.revision!.tree.slice(0, 9)}
-                            </strong>
-                            {before && (
-                              <PlanChanges before={before} after={p.plan} />
-                            )}
-                          </div>
-                        );
-                      })}
-                      <p>
-                        Continue {s.title} with its approved scope and these
-                        accepted revisions.
-                      </p>
-                      {f
-                        .batch!.scopes.filter((x) => x.key === s.key)
-                        .map((x) => (
-                          <div key={x.key}>
-                            <p>{x.plan.body}</p>
-                            {x.plan.files.map((p) => (
-                              <code key={p} className="t-path">
-                                {p}
-                              </code>
-                            ))}
-                            {x.plan.checks.map((c) => (
-                              <code className="t-path" key={c}>
-                                $ {c}
-                              </code>
-                            ))}
-                          </div>
-                        ))}
-                      <Button
-                        disabled={busy}
-                        onClick={() =>
-                          run(async () => {
-                            const result = await act(
-                              dependencyApproval(f, s, tasks),
-                            );
-                            if (result.id) go(result.id);
-                          })
-                        }
-                      >
-                        Approve inputs &amp; queue task
-                      </Button>
-                    </details>
-                  ) : (
-                    "Prepare this task manually."
-                  )}
-                </Note>
-              ))}
           {fullyMerged(f, repositories, combined, rows) && <FeatureFinish />}
           <StepTrack
             steps={rows.map((r) => ({
@@ -942,6 +939,83 @@ function Workspace({
                 change={change}
               />
             )}
+            {!task &&
+              f.batch?.holds
+                .filter((h) => h.key === s.key)
+                .map((h) => (
+                  <Note key={h.key}>
+                    {h.reason}{" "}
+                    {h.recheck === f.version && !blocked.length ? (
+                      <details className="rc-dependency">
+                        <summary>
+                          {approvedScope?.reviewReferences
+                            ? "Review inputs and references"
+                            : "Review changed prerequisites"}
+                        </summary>
+                        {[...prereqs, ...external].map((p) => {
+                          const before =
+                            approvedScope?.prior?.find((x) => x.id === p.id)
+                              ?.plan ??
+                            f.batch!.scopes.find(
+                              (x) => x.key === p.feature?.key,
+                            )?.plan;
+                          return (
+                            <div key={p.id}>
+                              <strong>
+                                {p.issue.title} · {p.revision!.tree.slice(0, 9)}
+                              </strong>
+                              {before && (
+                                <PlanChanges before={before} after={p.plan} />
+                              )}
+                            </div>
+                          );
+                        })}
+                        <p>
+                          Continue {s.title} with its approved scope and these
+                          accepted revisions.
+                        </p>
+                        {f
+                          .batch!.scopes.filter((x) => x.key === s.key)
+                          .map((x) => (
+                            <div key={x.key}>
+                              <strong>
+                                {agentLabel(x.executor ?? assigned(f))}
+                              </strong>
+                              <p>{x.plan.body}</p>
+                              {x.plan.files.map((p) => (
+                                <code key={p} className="t-path">
+                                  {p}
+                                </code>
+                              ))}
+                              {x.plan.checks.map((c) => (
+                                <code className="t-path" key={c}>
+                                  $ {c}
+                                </code>
+                              ))}
+                            </div>
+                          ))}
+                        <Button
+                          disabled={busy}
+                          onClick={() =>
+                            run(async () => {
+                              const result = await act({
+                                ...dependencyApproval(f, s, tasks),
+                                references: current,
+                              });
+                              if (result.id) go(result.id);
+                            })
+                          }
+                        >
+                          {current.length
+                            ? "Approve inputs, share files & queue task"
+                            : "Approve inputs & queue task"}
+                        </Button>
+                      </details>
+                    ) : (
+                      "Prepare this task manually."
+                    )}
+                  </Note>
+                ))}
             <div className="ft-actions">
               {task && (
                 <Button
@@ -955,7 +1029,7 @@ function Workspace({
                       : "Open task"}
                 </Button>
               )}
-              {(!task || stale) && !blocked.length && (
+              {(!task || stale) && !blocked.length && !reviewInputs && (
                 <Button
                   disabled={busy}
 

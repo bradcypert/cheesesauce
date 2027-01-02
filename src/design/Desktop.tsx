@@ -14,6 +14,7 @@ const shortcuts = [
   ["Switch projects", "Mod Shift P"],
   ["Home", "Mod Shift H"],
   ["Task activity", "Mod Shift A"],
+  ["Start new work", "Mod Shift N"],
   ["New conversation", "Mod N"],
   ["Draft an issue", "Mod I"],
   ["Issue inbox", "Mod Shift I"],

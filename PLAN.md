@@ -1388,6 +1388,43 @@ Using disposable projects, return to an unsent comment through Home and Overview
 
 **Delivery.** Keep the panel open from commit through push and draft PR. Verify each new preview against the accepted revision and current destination. Stop after committing, reopen from the review, then publish to a disposable remote. Confirm that no commit message is copied into the PR form, each write waits for approval, and updating an existing PR skips draft creation.
 
+## Milestone 32 · Approve the remaining work on a feature
+
+**Outcome.** Start from a repository chat, a GitHub or Linear backlog, or an Idea. Open the same feature workspace, inspect the remaining work by repository and approve it once. Keep individual planning available. Every completed task still stops for local review.
+
+### The first five minutes
+
+You planned an export feature from three issues. The API contract is already in review. The API writer depends on that contract, the CLI exporter depends on the writer, and the CLI help text can start immediately.
+
+Choose **Plan remaining tasks**. The preview reads **3 to approve · 1 ready now · 2 waiting · 1 already in review**. Expand either repository to see its branch, pinned commit, setup, proposed edits and checks. Open the contract review directly from the waiting task. Edit a proposed path and choose **Approve 3 tasks**. The help task joins the queue. The contract review keeps its worktree, comments and checks.
+
+Accept the contract locally. The writer can now use that exact accepted code. The CLI exporter waits for the writer’s review. If the contract changes beyond the reviewed plan, show the affected inputs and ask for a decision there. The help task keeps moving.
+
+### What counts as remaining work
+
+| Feature step | What the preview does |
+| --- | --- |
+| No task or live approval yet | Include it, even when it needs a prerequisite. Show whether it can queue immediately or what it awaits. |
+| Already prepared or linked, including a draft, stopped run or review | Show its status and link to it. Preserve its plan, agent, approvals, files, checks and discussion. It follows its current workflow. |
+| Previously approved and waiting, queued, running or accepted | Keep its existing authorization and state. Never queue a second copy. |
+| Changed inputs, a conflict or an invalidated approval | Link to the exact comparison or recovery decision. Never revive a withdrawn approval through batch planning. |
+
+The approval covers **all** remaining steps. No silent omissions or subset picker. If any included task lacks a valid plan, explain what needs fixing before approval. Allow saving the feature or planning tasks individually instead. If none remain, show the next review, recovery or verification action.
+
+### Build order
+
+1. **Give every entry point the same handoff.** Offer **Save feature** and **Plan remaining tasks** from chat and backlog breakdowns. Let Ideas continue directly to the same preview or assign tasks to additional saved projects first. Preserve the brief, source messages, issue coverage, task keys and delivery choices. Reopen an existing feature in place. Saving alone creates no runs or tracker writes.
+2. **Inspect each repository separately.** Reuse the read-only Ideas inspection for each affected checkout. Identify the saved project, named branch, pinned commit, setup and excluded local edits before inspection. Let the developer connect a missing project without losing the breakdown. Send only the relevant plan and permitted context to each agent. Keep private issue excerpts and other repositories’ files out unless explicitly selected. Show missing inputs and corrected assumptions beside the affected task.
+3. **Review one editable batch.** Lead with counts and dependency order. Group tasks by repository. Show each goal, acceptance criteria, implementation plan, agent, editable paths, required project checks, additional commands and setup. Distinguish local code inheritance from cross-repository dependencies. Preview optional cross-repository text references separately. Keep required checks and make any absence of checks visible. Preserve edits while switching repositories. Cancelling grants no permission.
+4. **Record approval before dispatch.** Move batch ownership into the feature service. Retain existing Ideas approvals and holds across upgrades. Store the exact approved steps, repository snapshots, agent choices, scopes, dependencies and expected prerequisite versions. Recheck the entire preview before recording it. If another task started, a branch moved or setup changed, show the difference and start nothing from the stale preview. Repeated clicks and restart must yield one approval and at most one run per step.
+5. **Release only the right work.** Use the existing queue, capacity limits and overlap checks. Observe local acceptance even when a prerequisite was created manually, linked from outside the feature or approved earlier. Recheck the accepted revision and scope before starting a dependent. Inherit code only within the same repository. For another repository, wait for local acceptance and use only explicitly approved references. If a reference needs selection or has changed, pause that consumer. Surface affected decisions in the feature and Activity. Keep unrelated approvals intact.
+
+### Boundaries and exit demo
+
+Desktop approval covers local implementation and the displayed task checks. Dependency downloads, expanded scope, combined integration checks, tracker writes, commits, pushes, PRs and merges keep their existing approvals. Defer arbitrary subset selection and unattended acceptance.
+
+Use disposable checkouts and simulated agents and trackers on Linux, macOS and Windows. Reach the same preview from chat, Ideas and both backlog providers. Verify a single-project feature and the two-repository example above. Cancel once, then change a branch between preview and approval. Neither attempt should start work. Refresh, approve twice rapidly and restart while tasks wait. Confirm one run per approved step, intact issue coverage and no changes to the original review. Request a revision before accepting the contract. Verify that only the correct dependents advance, that a changed reference holds only its consumer and that no remote writes occur. Reopen a pre-upgrade Ideas batch and verify that its existing holds and approvals still apply.
+
 ## Deferred proposal · Verify releases and investigate regressions
 
 **Proposed outcome.** Answer “Which versions contain this feature, and can I reproduce the reported failure there?” Start from a merged PR, a feature or an archived review. Finish with a verified comparison and, when needed, a linked follow-up ready for planning.

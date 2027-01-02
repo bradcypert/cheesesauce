@@ -133,7 +133,13 @@ export async function testBacklog(app, win) {
   await click("Choose checkout");
   await click("Choose checkout");
   await win.locator(".bl-page input[type=checkbox]").check({ timeout: 5000 });
-  await click("Save feature");
+  await click("Plan remaining tasks");
+  const batch = win.getByRole("dialog", { name: "Plan remaining tasks" });
+  await batch
+    .getByText(/to approve/)
+    .first()
+    .waitFor();
+  await batch.getByRole("button", { name: "Cancel" }).click();
   await button("Issue coverage").waitFor({ timeout: 8000 });
   await click("Close panel");
   await click("Open feature");

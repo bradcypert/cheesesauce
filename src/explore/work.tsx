@@ -251,7 +251,7 @@ export function WorkPanel({
                 ? "Preview one editable local task, then save it or ask for a plan."
                 : mode === "mixed"
                   ? "Choose a mix of local tasks and private GitHub or Linear drafts. Nothing gets published."
-                  : "Preview linked tasks and approve each plan separately. For one batch approval, start with a brief in Ideas."}
+                  : "Preview linked tasks, then approve the remaining work together or plan each task separately. Start with a brief if you want to explore the idea first."}
             </p>
             {mode !== "mixed" && (
               <div className="x-base">

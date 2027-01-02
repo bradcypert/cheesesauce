@@ -33,9 +33,11 @@ import {
   type Result,
   type Field,
 } from "./model";
+import { NewWork, ScopeButton, AcrossProjects, scopeLabel } from "./Work";
 import { Steps, Batch } from "./Tasks";
 
 export type Start = {
+  work?: boolean;
   id?: string;
   session?: Session;
   seed?: string;
@@ -48,7 +50,8 @@ type Props = {
   project?: string;
   start: Start;
   close: () => void;
-  feature: (id: string) => Promise<void>;
+  feature: (id: string, batch?: boolean) => Promise<void>;
+  task: (title: string, body: string, project: string) => void;
 };
 const send = (owner: Audience, a: Action) => window.desktop.ideas(owner, a);
 export function Ideas(props: Props) {
@@ -60,6 +63,21 @@ export function Ideas(props: Props) {
     [busy, wait] = useState(false),
     [error, warn] = useState("");
   const session = start.session;
+  const [search, filter] = useState("");
+  const visible = rows.filter((r) =>
+    [
+      r.title,
+      r.stage,
+      ...(r.scope?.length
+        ? r.scope.map((p) => p.name)
+        : r.project
+          ? [props.projects.find((p) => p.id === r.project)?.name]
+          : ["No project"]),
+    ]
+      .join(" ")
+      .toLowerCase()
+      .includes(search.trim().toLowerCase()),
+  );
   const launch = useRef(false);
   async function load(a: Action) {
     wait(true);
@@ -86,13 +104,14 @@ export function Ideas(props: Props) {
   useEffect(() => {
     void load(start.id ? { type: "open", id: start.id } : { type: "list" });
   }, []);
-  const create = (ask: boolean) => {
+  const create = (ask: boolean, projects?: string[]) => {
     if (!seed.trim() || busy) return;
     void load({
       type: "create",
       text: seed.trim(),
       model,
-      project,
+      project: projects ? undefined : project,
+      projects,
       session: picked.length ? session?.id : undefined,
       messages: picked,
     });
@@ -113,80 +132,106 @@ export function Ideas(props: Props) {
       />
     );
   return (
-    <Modal className="id-library" title="Ideas" narrow close={props.close}>
+    <Modal
+      className="id-library"
+      title={start.work ? "New work" : "Ideas"}
+      narrow
+      close={busy ? undefined : props.close}
+    >
       <div className="id-scroll">
-        <div className="id-starter">
-          <div className="id-lamp">
-            <Lightbulb />
-          </div>
-          <h2>What are you imagining?</h2>
-          <p>
-            Start with a problem, a hunch, or a rough example. You can choose a
-            repository later.
-          </p>
-          <textarea
-            aria-label="New idea"
-            autoFocus
-            value={seed}
-            maxLength={4000}
-            placeholder="I wish I could…"
-            onChange={(e) => write(e.target.value)}
-            onKeyDown={(e) => {
-              if ((e.metaKey || e.ctrlKey) && e.key === "Enter") create(true);
-            }}
+        {start.work ? (
+          <NewWork
+            projects={props.projects}
+            current={project}
+            busy={busy}
+            submit={create}
+            {...{ seed, write, model }}
           />
-          {session && (
-            <details>
-              <summary>
-                Include messages from this conversation · {picked.length}/12
-              </summary>
-              {session.messages.map(
-                (m, n) =>
-                  m.role !== "notice" && (
-                    <label className="id-check" key={n}>
-                      <input
-                        type="checkbox"
-                        disabled={!picked.includes(n) && picked.length >= 12}
-                        checked={picked.includes(n)}
-                        onChange={(e) =>
-                          pick(
-                            e.target.checked
-                              ? [...picked, n]
-                              : picked.filter((x) => x !== n),
-                          )
-                        }
-                      />
-                      <span>
-                        {m.role === "user" ? "You" : "Agent"} ·{" "}
-                        {m.text.slice(0, 220)}
-                      </span>
-                    </label>
-                  ),
-              )}
-            </details>
-          )}
-          <div className="id-line">
-            <button
-              disabled={!seed.trim() || busy}
-              onClick={() => create(false)}
-            >
-              Save for later
-            </button>
-            <div className="spacer" />
-            <Button
-              disabled={!seed.trim() || busy}
-              onClick={() => create(true)}
-            >
-              <Sparkles />
-              Develop with agent
-            </Button>
+        ) : (
+          <div className="id-starter">
+            <div className="id-lamp">
+              <Lightbulb />
+            </div>
+            <h2>What are you imagining?</h2>
+            <p>
+              Start with a problem, a hunch, or a rough example. You can choose
+              a repository later.
+            </p>
+            <textarea
+              aria-label="New idea"
+              autoFocus
+              value={seed}
+              maxLength={4000}
+              placeholder="I wish I could…"
+              onChange={(e) => write(e.target.value)}
+              onKeyDown={(e) => {
+                if ((e.metaKey || e.ctrlKey) && e.key === "Enter") create(true);
+              }}
+            />
+            {session && (
+              <details>
+                <summary>
+                  Include messages from this conversation · {picked.length}/12
+                </summary>
+                {session.messages.map(
+                  (m, n) =>
+                    m.role !== "notice" && (
+                      <label className="id-check" key={n}>
+                        <input
+                          type="checkbox"
+                          disabled={!picked.includes(n) && picked.length >= 12}
+                          checked={picked.includes(n)}
+                          onChange={(e) =>
+                            pick(
+                              e.target.checked
+                                ? [...picked, n]
+                                : picked.filter((x) => x !== n),
+                            )
+                          }
+                        />
+                        <span>
+                          {m.role === "user" ? "You" : "Agent"} ·{" "}
+                          {m.text.slice(0, 220)}
+                        </span>
+                      </label>
+                    ),
+                )}
+              </details>
+            )}
+            <div className="id-line">
+              <button
+                disabled={!seed.trim() || busy}
+                onClick={() => create(false)}
+              >
+                Save for later
+              </button>
+              <div className="spacer" />
+              <Button
+                disabled={!seed.trim() || busy}
+                onClick={() => create(true)}
+              >
+                <Sparkles />
+                Develop with agent
+              </Button>
+            </div>
           </div>
-        </div>
+        )}
         {error && <Note tone="danger">{error}</Note>}
         {!!rows.length && (
           <section>
-            <h3>Pick up an idea</h3>
-            {rows.map((r) => (
+            <h3>Pick up where you left off</h3>
+            {rows.length > 4 && (
+              <input
+                className="nw-search"
+                type="search"
+                aria-label="Find saved work"
+                placeholder="Search by title, project or stage"
+                value={search}
+                onChange={(e) => filter(e.target.value)}
+              />
+            )}
+            {!visible.length && <p>No matching work.</p>}
+            {visible.map((r) => (
               <button
                 className="id-row"
                 key={r.id}
@@ -195,6 +240,14 @@ export function Ideas(props: Props) {
               >
                 <NotebookPen />
                 <strong>{r.title}</strong>
+                {r.scope && (
+                  <small
+                    className="nw-row-scope"
+                    title={r.scope.map((p) => p.name).join(", ")}
+                  >
+                    {scopeLabel(r.scope)}
+                  </small>
+                )}
                 <small>{r.stage}</small>
                 <ArrowRight />
               </button>
@@ -223,6 +276,7 @@ function Editor({
   close,
   back,
   startChat,
+  task,
 }: Props & {
   idea: Idea;
   linked?: string;
@@ -247,7 +301,9 @@ function Editor({
     [error, warn] = useState(""),
     [draft, write] = useState(""),
     [preview, review] = useState<Preview>(),
-    [chosen, pick] = useState(idea.project ?? project ?? ""),
+    [chosen, pick] = useState(
+      idea.project ?? (idea.scope ? undefined : project) ?? "",
+    ),
     [saved, mark] = useState(true);
   const thread = useRef<HTMLDivElement>(null),
     once = useRef(false);
@@ -260,7 +316,7 @@ function Editor({
     show({ ...i, paper: { ...i.paper, ...dirty.current } });
   }
   function edit(patch: Change) {
-    if (linked) return;
+    if (linked || record.finished) return;
     Object.assign(dirty.current, patch);
     mark(false);
     review(undefined);
@@ -268,6 +324,7 @@ function Editor({
       ...i,
       paper: { ...i.paper, ...patch },
       previous: undefined,
+      suggestion: undefined,
     }));
   }
   function flush(): Promise<void> {
@@ -309,7 +366,14 @@ function Editor({
     }
   }
   function command(
-    type: "use" | "keep" | "undo" | "confirmPlan" | "confirmTasks",
+    type:
+      | "use"
+      | "keep"
+      | "undo"
+      | "confirmPlan"
+      | "confirmTasks"
+      | "finish"
+      | "reopen",
   ) {
     void run("Saving", async () => {
       display((await send(owner, { ...ref(), type })).idea!);
@@ -335,7 +399,26 @@ function Editor({
   useEffect(() => {
     if (thread.current) thread.current.scrollTop = thread.current.scrollHeight;
   }, [record.messages.length, busy]);
-  const disable = !!busy || !!pending || !!linked;
+  const readOnly = !!linked || !!record.finished;
+  const disable = !!busy || !!pending || readOnly;
+  const selected = record.scope ?? [];
+  const multi = selected.length > 1;
+  const canDraft =
+    selected.length === 1 &&
+    !!p.goal.trim() &&
+    !!p.title.trim() &&
+    projects.some((x) => x.id === selected[0].id);
+  const draftOne = () =>
+    void run("Opening", () =>
+      task(
+        p.title,
+        Object.entries(briefFields)
+          .filter(([k]) => p[k as Field].trim())
+          .map(([k, label]) => label + "\n" + p[k as Field])
+          .join("\n\n"),
+        selected[0].id,
+      ),
+    );
   const issue = readiness(record);
   const updatePlan = record.planned !== basis(p, "plan");
   const updateTasks = record.split !== basis(p, "tasks");
@@ -344,7 +427,7 @@ function Editor({
   return (
     <Modal
       className="id-editor"
-      title="Idea workspace"
+      title={record.scope ? "Work details" : "Idea workspace"}
       narrow
       close={busy ? undefined : () => closeWith(close)}
     >
@@ -356,13 +439,57 @@ function Editor({
         <input
           aria-label="Idea title"
           maxLength={256}
-          readOnly={!!linked || tab === "batch"}
+          readOnly={readOnly || tab === "batch"}
           value={p.title}
           onChange={(e) => edit({ title: e.target.value })}
         />
+        {readOnly && record.scope && (
+          <small className="nw-row-scope">{scopeLabel(selected)}</small>
+        )}
+        {!readOnly && (
+          <ScopeButton
+            value={
+              record.scope ?? projects.filter((p) => p.id === record.project)
+            }
+            projects={projects}
+            current={project}
+            planned={!!p.approach}
+            busy={disable}
+            apply={(ids) =>
+              run("Saving", async () => {
+                const next = (
+                  await send(owner, { ...ref(), type: "scope", projects: ids })
+                ).idea!;
+                display(next);
+                pick(next.project ?? "");
+                review(undefined);
+                if (tab === "batch")
+                  visit(next.paper.approach ? "plan" : "brief");
+              })
+            }
+          />
+        )}
         <small role="status">
           {busy ? busy + "…" : saved ? "Saved locally" : "Saving…"}
         </small>
+        {!linked &&
+          (record.finished ? (
+            <Button disabled={!!busy} onClick={() => command("reopen")}>
+              Reopen work
+            </Button>
+          ) : (
+            <button
+              title="Keep this discussion and mark it finished"
+              disabled={disable}
+              onClick={() => {
+                if (tab === "batch") visit("tasks");
+                command("finish");
+              }}
+            >
+              <Check />
+              Finish
+            </button>
+          ))}
         {linked && (
           <Button onClick={() => void run("Opening", () => feature(linked))}>
             Open feature
@@ -370,6 +497,11 @@ function Editor({
           </Button>
         )}
       </div>
+      {record.finished && (
+        <Note tone="success">
+          Finished. Your discussion and notes are saved in Ideas.
+        </Note>
+      )}
       {error && (
         <Note tone="danger" clear={() => warn("")}>
           {error}
@@ -389,13 +521,35 @@ function Editor({
                 <Rich text={entry.text} />
               </article>
             ))}
+            {tab === "brief" && !disable && record.suggestion && (
+              <div className="nw-next">
+                {record.suggestion === "task" && canDraft ? (
+                  <button onClick={draftOne}>
+                    Review a task for {selected[0].name}
+                    <ArrowRight />
+                  </button>
+                ) : record.suggestion === "plan" && p.goal.trim() ? (
+                  <button
+                    onClick={() => (p.approach ? visit("plan") : ask("plan"))}
+                  >
+                    {p.approach ? "See the plan" : "Plan this work"}
+                    <ArrowRight />
+                  </button>
+                ) : record.suggestion === "finish" ? (
+                  <button onClick={() => command("finish")}>
+                    <Check />
+                    Keep this answer and finish
+                  </button>
+                ) : null}
+              </div>
+            )}
             {busy === "Thinking" && (
               <article className="id-assistant">
                 <Sparkles /> Updating the {stage}…
               </article>
             )}
           </div>
-          {!linked && tab !== "batch" && (
+          {!readOnly && tab !== "batch" && (
             <div className="id-compose">
               <textarea
                 aria-label="Discuss idea"
@@ -447,7 +601,7 @@ function Editor({
           <div className="id-tabs">
             {tabs.map(
               ([key, label, Icon]) =>
-                (!linked || key !== "batch") && (
+                (!readOnly || key !== "batch") && (
                   <button
                     key={key}
                     disabled={!!busy}
@@ -520,7 +674,7 @@ function Editor({
                 </div>
               </div>
             )}
-            {!linked && tab !== "batch" && !pending && record.previous && (
+            {!readOnly && tab !== "batch" && !pending && record.previous && (
               <div className="id-update">
                 <Sparkles />
                 <span>
@@ -538,6 +692,26 @@ function Editor({
             {tab === "batch" ? (
               issue ? (
                 <Note>{issue}</Note>
+              ) : multi ? (
+                <AcrossProjects
+                  record={record}
+                  projects={projects}
+                  busy={disable}
+                  back={() => visit("tasks")}
+                  save={(list, batch) =>
+                    void run("Saving", async () => {
+                      const result = await send(owner, {
+                        ...ref(),
+                        type: "createFeature",
+                        projects: list.map(({ id, version }) => ({
+                          id,
+                          version,
+                        })),
+                      });
+                      await feature(result.feature!, batch);
+                    })
+                  }
+                />
               ) : (
                 <Batch
                   key={preview?.ticket ?? "new"}
@@ -549,6 +723,18 @@ function Editor({
                     pick(id);
                     review(undefined);
                   }}
+                  workspace={(batch) =>
+                    void run("Saving", async () => {
+                      const project = projects.find((x) => x.id === chosen)!;
+                      const result = await send(owner, {
+                        type: "saveFeature",
+                        ...ref(),
+                        project: chosen,
+                        projectVersion: project.version,
+                      });
+                      await feature(result.feature!, batch);
+                    })
+                  }
                   inspect={() =>
                     void run("Inspecting", async () => {
                       const project = projects.find((x) => x.id === chosen)!;
@@ -583,11 +769,12 @@ function Editor({
                 {tab === "tasks" ? (
                   <Steps
                     paper={p}
-                    locked={!!linked}
+                    scope={selected}
+                    locked={readOnly}
                     edit={(steps) => edit({ steps })}
                   />
                 ) : (
-                  <fieldset disabled={!!linked}>
+                  <fieldset disabled={readOnly}>
                     {Object.entries(
                       tab === "brief" ? briefFields : planFields,
                     ).map(([k, label]) => (
@@ -620,8 +807,13 @@ function Editor({
               </>
             )}
           </div>
-          {!linked && tab !== "batch" && (
+          {!readOnly && tab !== "batch" && (
             <div className="id-actions">
+              {tab === "brief" && canDraft && (
+                <button disabled={disable} onClick={draftOne}>
+                  Draft one task
+                </button>
+              )}
               {tab === "brief" ? (
                 <Button
                   disabled={disable || !p.goal.trim()}
@@ -681,7 +873,7 @@ function Editor({
                       disabled={disable || !!issue}
                       onClick={() => visit("batch")}
                     >
-                      Connect project
+                      {multi ? "Review projects" : "Connect project"}
                       <ArrowRight />
                     </Button>
                   )}

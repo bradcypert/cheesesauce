@@ -60,7 +60,7 @@ import type { RunOptions } from "./types";
 import { SharePlan } from "../phone/share";
 import { regressionContext } from "../delivery/status";
 type Start =
-  | { followUp: { title: string; body: string } }
+  | { followUp: { title: string; body: string; project?: string } }
   | { parent: Task }
   | { scope: Scope; issue: Issue }
   | "local";
@@ -68,6 +68,7 @@ type Act = (a: TaskAction) => Promise<Result>;
 type LocalDraft = { version: number; edit?: Plan; text: string };
 export function useTasks(account?: string, provider?: string) {
   const [limit, setLimit] = useState(2);
+  const [acceptances, recordAcceptance] = useState(0);
   const [list, set] = useState<Task[]>([]);
   const [routines, setRoutines] = useState<
     import("../schedules/model").Routine[]
@@ -103,6 +104,7 @@ export function useTasks(account?: string, provider?: string) {
     if (result.routines) setRoutines(result.routines);
     if (result.limit) setLimit(result.limit);
     if (result.error) throw Error(result.error);
+    if (action.type === "accept") recordAcceptance((n) => n + 1);
     if (result.id) {
       select(result.id);
       prepare(undefined);
@@ -116,6 +118,7 @@ export function useTasks(account?: string, provider?: string) {
   return {
     id,
     limit,
+    acceptances,
     routines: routines.filter(
       (r) => r.provider === provider && r.account === account,
     ),
@@ -284,6 +287,7 @@ export function Setup({
         )}
         {!parent && (
           <ProjectSelect
+            preferred={followUp?.project}
             preferCurrent
             disabled={busy}
             selected={repo?.root}

@@ -59,6 +59,8 @@
   font-weight: 650;
 }
 .rail-create {
+  display: grid;
+  grid-template-columns: 1fr auto;
   position: relative;
   margin: 12px 0;
 }
@@ -66,6 +68,13 @@
   width: 100%;
   justify-content: flex-start;
   padding: 8px 10px;
+}
+.rail-create > button.ds-button:first-child {
+  border-radius: var(--radius-control) 0 0 var(--radius-control);
+}
+.rail-create > button.ds-button[aria-expanded] {
+  border-radius: 0 var(--radius-control) var(--radius-control) 0;
+  box-shadow: inset 1px 0 #271e0e38;
 }
 .project-mark {
   flex: none;

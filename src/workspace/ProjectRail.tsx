@@ -7,6 +7,7 @@ import {
   CircleDot,
   ClipboardList,
   FolderGit2,
+  ChevronDown,
   ChevronsUpDown,
   GitFork,
   GitPullRequest,
@@ -79,6 +80,7 @@ const icons = {
   Features: GitFork,
 };
 export type Creation = {
+  work: () => void;
   idea: () => void;
   session: () => void;
   issue: () => void;
@@ -183,13 +185,28 @@ export function ProjectRail({
           if (e.key === "Escape" && menu) {
             e.stopPropagation();
             expand(false);
-            e.currentTarget.querySelector("button")?.focus();
+            e.currentTarget
+              .querySelector<HTMLButtonElement>("button[aria-expanded]")
+              ?.focus();
           }
         }}
       >
-        <Button aria-expanded={menu} onClick={() => expand(!menu)}>
+        <Button
+          title="Start new work"
+          onClick={() => {
+            expand(false);
+            create.work();
+          }}
+        >
           <Plus />
           New
+        </Button>
+        <Button
+          aria-label="More ways to start"
+          aria-expanded={menu}
+          onClick={() => expand(!menu)}
+        >
+          <ChevronDown />
         </Button>
         {menu && (
           <div className="rail-menu" onClick={() => expand(false)}>
@@ -324,9 +341,9 @@ export function sectionPage(
             {section === "Overview" && (
               <>
                 {!project && <ProjectsButton label="Manage projects" />}
-                <button onClick={create.session}>
-                  <SquarePen />
-                  Start conversation
+                <button onClick={create.work}>
+                  <Plus />
+                  Start new work
                 </button>
                 <button onClick={create.task}>
                   <Plus />

@@ -28,7 +28,7 @@ export type Breakdown = {
   mode: "one" | "separate";
 };
 export type Feature = Breakdown & {
-  batch?: import("../ideas/batch").Batch;
+  batch?: import("./approval").Batch;
   bindings?: Binding[];
   history?: Receipt[];
   merge?: import("./merges").MergeBatch;

@@ -413,3 +413,153 @@
   color: var(--agent);
   user-select: text;
 }
+
+.ds-dialog.center.fb-panel {
+  width: min(945px, 96vw);
+  height: min(830px, 94vh);
+  overflow-wrap: anywhere;
+}
+.fb-heading,
+.fb-panel footer {
+  padding: 14px 22px;
+  border-block: 1px solid var(--line);
+}
+.fb-heading h2 {
+  font-size: var(--heading);
+  margin: 0 0 6px;
+}
+.fb-heading div,
+.fb-panel footer p,
+.fb-idea,
+.fb-required {
+  color: var(--muted);
+  font-size: var(--control);
+}
+.fb-heading strong {
+  color: var(--accent);
+}
+.fb-split {
+  display: grid;
+  grid-template-columns: minmax(215px, 31%) minmax(0, 1fr);
+  min-height: 0;
+  flex: 1;
+}
+.fb-split aside {
+  background: var(--rail);
+  padding: 14px 12px;
+  border-right: 1px solid var(--line);
+}
+.fb-split aside section + section {
+  margin-top: 19px;
+}
+.fb-split aside h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--body);
+  margin: 0 8px 4px;
+}
+.fb-split aside button {
+  display: flex;
+  align-items: baseline;
+  width: 100%;
+  text-align: left;
+  justify-content: flex-start;
+  padding: 10px;
+  gap: 9px;
+  background: transparent;
+  white-space: normal;
+}
+.fb-split aside button:hover {
+  background: var(--field);
+}
+.fb-split aside button[aria-pressed="true"] {
+  background: var(--selection);
+  color: var(--accent);
+}
+.fb-split aside svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  align-self: flex-start;
+}
+.fb-split small {
+  display: block;
+  margin: 4px 0 6px;
+}
+.fb-split aside section > small {
+  margin: 0 8px 10px;
+}
+.fb-split .id-batch h2 {
+  margin: 8px 0;
+}
+.fb-panel footer p {
+  margin: 0 0 10px;
+  line-height: 1.45;
+}
+.fb-panel footer {
+  max-height: 34%;
+  overflow: auto;
+}
+.fb-input {
+  border-left: 2px solid var(--agent);
+  padding: 3px 0 3px 12px;
+  margin: 12px 0;
+  font-size: var(--control);
+}
+.fb-required {
+  margin: 12px 0;
+}
+.fb-required code {
+  color: var(--agent);
+}
+.fb-idea {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  margin-top: 16px;
+}
+.fb-idea button {
+  flex-shrink: 0;
+}
+.fb-start {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.fb-repo h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--accent);
+}
+.fb-repo h3 small {
+  margin-left: auto;
+  font-weight: 400;
+}
+.fb-split aside .fb-all {
+  margin-bottom: 15px;
+  font-weight: 600;
+}
+.fb-scope {
+  border-top: 1px solid var(--line);
+  padding: 12px 0;
+}
+.fb-scope .i-line button {
+  color: var(--agent);
+}
+.fb-scope code {
+  color: var(--agent);
+  font: var(--caption)/1.6 var(--mono);
+}
+.fb-scope .fb-checks {
+  color: var(--success);
+}
+.fb-panel .id-paper .agent-choice label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 0;
+}

@@ -20,7 +20,7 @@ export function Editor({
   planning?: boolean;
   tasks: Task[];
   update: (d: Draft) => void;
-  save: (plan: Breakdown) => Promise<void>;
+  save: (plan: Breakdown, batch?: boolean) => Promise<void>;
   close: () => void;
 }) {
   const [error, warn] = useState(""),
@@ -43,6 +43,23 @@ export function Editor({
       (d.compatible ? d.compatible.includes(t.id) : t.root === d.root) &&
       !p.steps.some((x) => x.existing === t.id),
   );
+  async function submit(batch: boolean) {
+    wait(true);
+    warn("");
+    try {
+      await save(
+        validateBreakdown(
+          { ...p, checks: p.checks.filter((c) => c.trim()) },
+          d.idea,
+        ),
+        batch,
+      );
+    } catch (e) {
+      warn(message(e));
+    } finally {
+      wait(false);
+    }
+  }
   function add(t?: Task) {
     const key = "task-" + crypto.randomUUID().slice(0, 8);
     set(
@@ -322,28 +339,16 @@ export function Editor({
                 : "Saved locally. No runs or publishing."}
             </small>
             <div className="spacer" />
-            <Button
-              disabled={busy}
-              onClick={async () => {
-                wait(true);
-                warn("");
-                try {
-                  await save(
-                    validateBreakdown(
-                      {
-                        ...p,
-                        checks: p.checks.filter((c) => c.trim()),
-                      },
-                      d.idea,
-                    ),
-                  );
-                } catch (e) {
-                  warn(message(e));
-                } finally {
-                  wait(false);
-                }
-              }}
-            >
+            {!planning && (
+              <Button
+                kind="secondary"
+                disabled={busy}
+                onClick={() => submit(true)}
+              >
+                Plan remaining tasks
+              </Button>
+            )}
+            <Button disabled={busy} onClick={() => submit(false)}>
               <Check />
               {planning ? "Keep edits" : "Save feature"}
             </Button>

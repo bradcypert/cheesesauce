@@ -1,6 +1,6 @@
 import type { Step } from "../features/model";
 import type { Audience } from "../workspace/model";
-import type { Branch, Plan } from "../tasks/types";
+import type { Branch } from "../tasks/types";
 import type { Snapshot } from "../projects/model";
 
 export const briefFields = {
@@ -21,7 +21,10 @@ export const planFields = {
 export const fields = { title: "Title", ...briefFields, ...planFields };
 export type Section = "brief" | "plan" | "tasks";
 export type Field = keyof typeof fields;
-export type Item = Omit<Step, "project" | "existing"> & { covers: string[] };
+export type Item = Omit<Step, "project" | "existing"> & {
+  covers: string[];
+  target?: number;
+};
 export type Paper = Record<Field, string> & { steps: Item[] };
 export type Change = Partial<Paper>;
 export type Entry = { role: "user" | "assistant"; text: string };
@@ -31,6 +34,9 @@ export type Idea = Audience & {
   updated: number;
   model: string;
   project?: string;
+  scope?: { id: string; name: string }[];
+  finished?: boolean;
+  suggestion?: "task" | "plan" | "finish";
   session?: string;
   paper: Paper;
   messages: Entry[];
@@ -44,11 +50,14 @@ export type Idea = Audience & {
   };
   pending?: { patch: Change; section: Section; conflict: boolean };
 };
-export type Row = Pick<Idea, "id" | "updated" | "project"> & {
+export type Row = Pick<
+  Idea,
+  "id" | "updated" | "project" | "scope" | "finished"
+> & {
   title: string;
   stage: string;
 };
-export type Scope = { key: string; plan: Plan };
+export type Scope = import("../features/approval").Scope;
 export type Preview = {
   id: string;
   version: number;
@@ -67,15 +76,20 @@ export type Action =
       model: string;
       text: string;
       project?: string;
+      projects?: string[];
       session?: string;
       messages?: number[];
     }
   | { type: "open"; id: string }
   | ((
+      | { type: "scope"; projects: string[] }
+      | { type: "finish" | "reopen" }
+      | { type: "createFeature"; projects: { id: string; version: number }[] }
       | { type: "edit"; patch: Change }
       | { type: "undo" | "keep" | "use" | "confirmPlan" | "confirmTasks" }
       | { type: "ask"; section: Section; text: string }
       | { type: "inspect"; project: string; projectVersion: number }
+      | { type: "saveFeature"; project: string; projectVersion: number }
       | { type: "approve"; ticket: string; scopes: Scope[] }
     ) &
       Target);

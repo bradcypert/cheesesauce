@@ -17,7 +17,8 @@ import {
   type Change,
   type Section,
 } from "./model";
-import { breakdown, change, discuss, inspectCode, scopes, text } from "./agent";
+import { inspectCode, scopes } from "../features/inspection";
+import { breakdown, change, discuss, text } from "./agent";
 
 const same = (a: unknown, b: unknown) =>
   JSON.stringify(a) === JSON.stringify(b);
@@ -124,13 +125,17 @@ export class Ideas {
               updated: i.updated,
               title: i.paper.title || "Untitled idea",
               project: i.project,
-              stage: linked.has(i.id)
-                ? "Implementation"
-                : i.paper.steps.length
-                  ? "Tasks"
-                  : i.paper.approach
-                    ? "Plan"
-                    : "Brief",
+              scope: i.scope,
+              finished: i.finished,
+              stage: i.finished
+                ? "Finished"
+                : linked.has(i.id)
+                  ? "Implementation"
+                  : i.paper.steps.length
+                    ? "Tasks"
+                    : i.paper.approach
+                      ? "Plan"
+                      : "Brief",
             };
           }),
       };
@@ -139,6 +144,10 @@ export class Ideas {
       const seed = text(a.text);
       if (!agent.info().models.some((m) => m.id === a.model))
         throw Error("Choose an available model.");
+      const scope =
+        a.projects === undefined
+          ? undefined
+          : this.projects.names(o, a.projects);
       const i: Idea = {
         id: randomUUID(),
         version: 0,
@@ -146,7 +155,8 @@ export class Ideas {
         account: o.account,
         provider: o.provider,
         model: a.model,
-        project: a.project,
+        scope,
+        project: scope ? scope[0]?.id : a.project,
         paper: {
           ...blank(),
           title: seed.trim().split("\n")[0].slice(0, 90),
@@ -180,9 +190,37 @@ export class Ideas {
       throw Error("Review the latest version.");
     const i = this.get(o, a.id, a.version);
     if (this.linked(i.id)) throw Error("This idea already has a feature.");
+    if (i.finished && a.type !== "reopen")
+      throw Error("Reopen this work before editing.");
+    i.suggestion = undefined;
     switch (a.type) {
+      case "finish":
+      case "reopen":
+        if (this.asking.has(i.id) || i.pending)
+          throw Error("Finish the current suggestion first.");
+        i.finished = a.type === "finish";
+        break;
+      case "scope": {
+        if (this.asking.has(i.id) || i.pending)
+          throw Error("Finish the current suggestion first.");
+        const scope = this.projects.names(o, a.projects);
+        if (!same(scope, i.scope)) {
+          for (const step of i.paper.steps) {
+            const previous = step.target && i.scope?.[step.target - 1]?.id;
+            const next = scope.findIndex((p) => p.id === previous);
+            if (next < 0) delete step.target;
+            else step.target = next + 1;
+          }
+          i.scope = scope;
+          i.project = scope[0]?.id;
+          i.previous = undefined;
+          i.planned = undefined;
+          i.split = undefined;
+        }
+        break;
+      }
       case "edit":
-        apply(i, change(a.patch));
+        apply(i, change(a.patch, undefined, i.scope?.length));
         break;
       case "undo": {
         if (!i.previous) throw Error("There is no agent edit to undo.");
@@ -224,6 +262,7 @@ export class Ideas {
             latest.messages.push({ role: "user", text: instruction });
           latest.messages.push({ role: "assistant", text: answer.message });
           const conflict = !same(latest.paper, i.paper);
+          latest.suggestion = conflict ? undefined : answer.suggestion;
           const replace =
             a.section === "tasks"
               ? !!latest.paper.steps.length
@@ -240,19 +279,96 @@ export class Ideas {
           this.asking.delete(i.id);
         }
       }
+      case "createFeature": {
+        const issue = readiness(i);
+        if (issue || this.asking.has(i.id))
+          throw Error(issue || "Wait for the agent.");
+        const scope = i.scope;
+        if (
+          !scope ||
+          scope.length < 2 ||
+          !Array.isArray(a.projects) ||
+          a.projects.length !== scope.length ||
+          a.projects.some(
+            (p, n) => p?.id !== scope[n].id || !Number.isSafeInteger(p.version),
+          )
+        )
+          throw Error("Review the selected projects first.");
+        const plan = breakdown(i);
+        const repos = await Promise.all(
+          a.projects.map((p) => this.checkout(o, p.id, p.version)),
+        );
+        plan.projects = repos.map(({ setup, base }, n) => {
+          if (setup.name !== scope[n].name)
+            throw Error(
+              "The project name changed. Update the project selection.",
+            );
+          return {
+            id: setup.id,
+            name: setup.name,
+            version: setup.version,
+            base,
+            reason: "",
+          };
+        });
+        plan.steps.forEach((s, n) => {
+          s.project = scope[(i.paper.steps[n].target ?? 0) - 1]?.id;
+        });
+        const { root, base, identity, setup } = repos[0];
+        return {
+          feature: await this.tasks.features.fromIdea(
+            i,
+            root,
+            base,
+            identity,
+            plan,
+            setup,
+            undefined,
+            () => {
+              this.get(o, i.id, i.version);
+              if (this.asking.has(i.id)) throw Error("Wait for the agent.");
+            },
+          ),
+        };
+      }
+      case "saveFeature":
       case "inspect":
       case "approve": {
+        if ((i.scope?.length ?? 0) > 1)
+          throw Error("Assign tasks across the selected projects first.");
         const problem = readiness(i);
         if (problem || this.asking.has(i.id))
           throw Error(problem || "Wait for the agent.");
         const plan = breakdown(i);
-        if (a.type === "inspect") {
-          const { root, base, setup } = await this.checkout(
+        if (a.type === "inspect" || a.type === "saveFeature") {
+          const { root, base, setup, identity } = await this.checkout(
             o,
             a.project,
             a.projectVersion,
           );
-          const result = await inspectCode(agent, i, root, base, setup);
+          if (a.type === "saveFeature") {
+            this.get(o, i.id, i.version);
+            if (this.asking.has(i.id)) throw Error("Wait for the agent.");
+            this.previews.delete(i.id);
+            return {
+              feature: await this.tasks.features.fromIdea(
+                i,
+                root,
+                base,
+                identity,
+                plan,
+                setup,
+              ),
+            };
+          }
+          const result = await inspectCode(
+            agent,
+            i,
+            i.paper,
+            root,
+            base,
+            setup,
+          );
           this.get(o, i.id, i.version);
           const preview = {
             id: i.id,
@@ -268,7 +384,7 @@ export class Ideas {
         const v = this.previews.get(i.id);
         if (!v || v.ticket !== a.ticket || v.version !== i.version)
           throw Error("Inspect the current plan and checkout again.");
-        const reviewed = scopes(i, v.project, a.scopes);
+        const reviewed = scopes(i.paper, v.project, a.scopes);
         if (!same(reviewed, a.scopes))
           throw Error(
             "Keep the saved project checks and review the exact task scopes.",
@@ -285,7 +401,7 @@ export class Ideas {
         this.get(o, i.id, i.version);
         if (this.previews.get(i.id) !== v || this.asking.has(i.id))
           throw Error("Review the current batch.");
-        const feature = this.tasks.features.fromIdea(
+        const feature = await this.tasks.features.fromIdea(
           i,
           root,
           base,

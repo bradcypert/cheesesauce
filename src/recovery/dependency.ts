@@ -22,4 +22,6 @@ export function dependencyApproval(f: Feature, step: Step, tasks: Task[]) {
     }),
   };
 }
-export type DependencyApproval = ReturnType<typeof dependencyApproval>;
+export type DependencyApproval = ReturnType<typeof dependencyApproval> & {
+  references?: import("../features/repositories").Reference[];
+};

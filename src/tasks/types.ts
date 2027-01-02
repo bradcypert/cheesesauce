@@ -232,6 +232,7 @@ export type TaskAction =
       expected?: string;
     }
   | { type: "toggleRestore"; id: string; revision: number; dir: string }
+  | import("../features/approval").BatchAction
   | import("../features/model").FeatureAction
   | import("../combine/types").CombineAction
   | import("../delivery/types").DeliveryAction
@@ -330,6 +331,7 @@ export type Result = {
   dependencies?: import("../dependencies/model").Readiness;
   reviewPreview?: { input: string; stamp: string };
   project?: import("../projects/model").Snapshot;
+  batchPreview?: import("../features/approval").BatchPreview;
   features?: import("../features/model").Feature[];
   diff?: string;
   group?: import("../combine/types").Preview;

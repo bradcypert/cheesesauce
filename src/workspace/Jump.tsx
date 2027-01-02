@@ -6,6 +6,7 @@ import { ProjectMark } from "./Horizon";
 import { Modal } from "../design/Controls";
 import { useRef, useState, useLayoutEffect } from "react";
 import {
+  Plus,
   Check,
   CornerDownLeft,
   FolderGit2,
@@ -126,6 +127,14 @@ export function Jump({
         shortcut: mod + " N",
       });
     choices.push(
+      {
+        id: "new-work",
+        title: "Start new work",
+        note: "Describe a goal with or without projects",
+        icon: Plus,
+        run: create.work,
+        shortcut: mod + " ⇧ N",
+      },
       {
         id: "task",
         title: "Plan a local task",

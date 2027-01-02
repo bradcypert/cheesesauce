@@ -35,7 +35,7 @@ type Props = {
   scope: Scope;
   selected: Issue[];
   tasks: Task[];
-  open: (id: string) => Promise<void>;
+  open: (id: string, batch?: boolean) => Promise<void>;
   single: (issue: Issue) => void;
 };
 const reference = ({ id, key }: Issue) => ({ id, key });
@@ -183,7 +183,7 @@ function Planner({
     }, 450);
     return () => clearTimeout(timer);
   }, [d, dirty, busy]);
-  async function run(req: Request | "close", force = false) {
+  async function run(req: Request | "close", force = false, batch = false) {
     if (busy) return;
     if (
       p &&
@@ -227,7 +227,7 @@ function Planner({
         return;
       }
       if (value.saved) {
-        await open(value.saved);
+        await open(value.saved, batch);
         close();
         return;
       }
@@ -721,26 +721,42 @@ function Planner({
                       </Button>
                     </>
                   ) : tab === "Save" ? (
-                    <Button
-                      disabled={
-                        !b ||
-                        !!changed.length ||
-                        !!invalid() ||
-                        (mismatch && !ack)
-                      }
-                      onClick={() =>
-                        run({
-                          type: "save",
-                          ticket: repo!.ticket,
-                          branch: b!.name,
-                          sha: b!.sha,
-                          acknowledge: ack,
-                        })
-                      }
-                    >
-                      <Check />
-                      Save feature
-                    </Button>
+                    <>
+                      {[true, false].map((batch) => (
+                        <Button
+                          key={String(batch)}
+                          kind={batch ? "secondary" : "primary"}
+                          disabled={
+                            !b ||
+                            !!changed.length ||
+                            !!invalid() ||
+                            (mismatch && !ack)
+                          }
+                          onClick={() =>
+                            run(
+                              {
+                                type: "save",
+                                ticket: repo!.ticket,
+                                branch: b!.name,
+                                sha: b!.sha,
+                                acknowledge: ack,
+                              },
+                              false,
+                              batch,
+                            )
+                          }
+                        >
+                          {batch ? (
+                            "Plan remaining tasks"
+                          ) : (
+                            <>
+                              <Check />
+                              Save feature
+                            </>
+                          )}
+                        </Button>
+                      ))}
+                    </>
                   ) : tab === "Coverage" ? (
                     <Button onClick={() => go("Save")}>
                       Choose checkout

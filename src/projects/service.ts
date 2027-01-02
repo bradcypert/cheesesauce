@@ -58,6 +58,24 @@ export class Projects {
       throw Error(stale);
     return p;
   }
+  // Planning only needs the selected names. Never open the working directories here.
+  names(o: Audience, ids: string[]) {
+    if (
+      !Array.isArray(ids) ||
+      ids.length > 12 ||
+      new Set(ids).size !== ids.length
+    )
+      throw Error("Choose up to 12 distinct projects.");
+    const saved = this.all(o);
+    return ids.map((id) => {
+      const p = saved.find((p) => p.id === id);
+      if (!p)
+        throw Error(
+          "A selected project is no longer available. Review your selection.",
+        );
+      return { id: p.id, name: p.name };
+    });
+  }
   async checkout(o: Audience, id: string, version?: number) {
     const p = this.get(o, id, version);
     const repo = await inspect(p.root);

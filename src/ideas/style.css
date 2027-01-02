@@ -351,3 +351,143 @@
     display: none;
   }
 }
+
+.nw-start h2 {
+  letter-spacing: -0.65px;
+  font-size: 25px;
+}
+.nw-composer {
+  border: 1px solid var(--outline);
+  background: var(--field);
+  border-radius: var(--radius-panel);
+  padding: 6px;
+  transition: border-color var(--ease);
+}
+.nw-composer:focus-within {
+  border-color: var(--accent);
+}
+.nw-composer textarea {
+  margin: 0;
+  min-height: 114px;
+  background: transparent;
+  font-size: 16px;
+  resize: none;
+}
+.nw-composer:has(textarea:focus-visible) {
+  outline: var(--focus);
+  outline-offset: 2px;
+}
+.ds-surface .nw-composer textarea:focus-visible {
+  outline: none !important;
+}
+.nw-next button {
+  color: var(--agent);
+  background: var(--agent-wash);
+  white-space: normal;
+  text-align: left;
+}
+.nw-search {
+  width: 100%;
+  margin-bottom: 8px;
+}
+.nw-projects,
+.nw-group strong {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.nw-projects button,
+.nw-choose {
+  color: var(--text);
+  font-size: var(--control);
+  background: var(--slab);
+  padding: 6px 9px;
+  gap: 7px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.nw-projects .nw-suggest {
+  background: transparent;
+  color: var(--muted);
+}
+.nw-projects .lucide-x,
+.nw-choose .lucide-chevron-down {
+  width: 13px;
+  height: 13px;
+}
+.nw-row-scope,
+.nw-choose span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 145px;
+}
+.nw-choose {
+  flex-shrink: 0;
+}
+.nw-start .nw-disclosure {
+  font-size: var(--control);
+  margin: 12px 0 22px;
+}
+.nw-picker {
+  padding: 18px 22px;
+  overflow: auto;
+}
+.nw-picker p {
+  margin: 0 0 12px;
+  color: var(--muted);
+  line-height: 1.55;
+}
+.nw-picker input {
+  width: 100%;
+}
+.nw-options {
+  margin: 10px 0 18px;
+  max-height: 44vh;
+  overflow: auto;
+}
+.nw-options button {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  min-height: 43px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.nw-options button[aria-pressed="true"] {
+  color: var(--accent);
+  background: var(--selection);
+}
+.nw-options small {
+  font-size: var(--caption);
+}
+.nw-group {
+  margin: 12px 0;
+  border-left: 2px solid var(--outline);
+  padding-left: 14px;
+}
+.nw-group div {
+  padding: 7px 0;
+}
+.id-editor .id-toolbar input {
+  min-width: 0;
+}
+.id-editor .id-toolbar button {
+  flex-shrink: 0;
+}
+.id-paper fieldset select {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+}
+@media (max-width: 950px) {
+  .id-editor .nw-choose span {
+    max-width: 85px;
+  }
+  .id-editor .id-toolbar {
+    gap: 6px;
+  }
+}

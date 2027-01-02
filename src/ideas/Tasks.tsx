@@ -1,3 +1,4 @@
+import { ScopeFields, cleanScope } from "../features/ScopeFields";
 import { useState } from "react";
 import { Plus, GitBranch, CircleCheck, Trash2 } from "lucide-react";
 import { Button, Note } from "../design/Controls";
@@ -16,10 +17,12 @@ export function Steps({
   paper: p,
   edit,
   locked,
+  scope,
 }: {
   paper: Paper;
   edit: (steps: Item[]) => void;
   locked: boolean;
+  scope: { id: string; name: string }[];
 }) {
   const [selected, select] = useState("");
   const row = p.steps.find((s) => s.key === selected) ?? p.steps[0];
@@ -52,6 +55,9 @@ export function Steps({
               <span>{n + 1}</span>
               <strong>{s.title || "Untitled task"}</strong>
               <small>
+                {scope.length > 1 &&
+                  ((s.target && scope[s.target - 1]?.name) || "Unassigned") +
+                    " · "}
                 {s.needs.length
                   ? "After " +
                     s.needs
@@ -80,6 +86,25 @@ export function Steps({
       )}
       {row && (
         <fieldset disabled={locked}>
+          {scope.length > 1 && (
+            <label>
+              Project for this task
+              <select
+                aria-label="Project for this task"
+                value={row.target ?? ""}
+                onChange={(e) =>
+                  change({ target: Number(e.target.value) || undefined })
+                }
+              >
+                <option value="">Choose project</option>
+                {scope.map((p, i) => (
+                  <option key={p.id} value={i + 1}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <label>
             Task title
             <input
@@ -196,6 +221,7 @@ export function Batch({
   project,
   pick,
   inspect,
+  workspace,
   set,
   approve,
   model,
@@ -207,6 +233,7 @@ export function Batch({
   project: string;
   pick: (id: string) => void;
   inspect: () => void;
+  workspace: (batch: boolean) => void;
   set: (scopes: Scope[]) => void;
   approve: (scopes: Scope[]) => void;
   model: string;
@@ -253,6 +280,20 @@ export function Batch({
         </div>
       )}
       {chosen && <small>{chosen.root}</small>}
+      {!preview && chosen && (
+        <div className="fb-idea">
+          <button disabled={busy} onClick={() => workspace(false)}>
+            Save as feature
+          </button>
+          <button disabled={busy} onClick={() => workspace(true)}>
+            Plan remaining tasks
+          </button>
+          <small>
+            Both save a linked feature. Add repositories first or go straight to
+            the batch preview. No runs start.
+          </small>
+        </div>
+      )}
       {preview && (
         <>
           <h3>
@@ -298,37 +339,11 @@ export function Batch({
                 </small>
                 <p>{step.goal}</p>
                 <p>Acceptance · {step.criteria}</p>
-                <label>
-                  Implementation
-                  <textarea
-                    maxLength={32000}
-                    value={plan.body}
-                    onChange={(e) => edit({ body: e.target.value })}
-                  />
-                </label>
-                <label>
-                  Editable paths · one per line
-                  <textarea
-                    spellCheck={false}
-                    className="id-code"
-                    value={plan.files.join("\n")}
-                    onChange={(e) =>
-                      edit({ files: e.target.value.split("\n") })
-                    }
-                  />
-                </label>
-                <label>
-                  Offline checks · one per line
-                  <textarea
-                    spellCheck={false}
-                    className="id-code"
-                    placeholder="No checks configured"
-                    value={plan.checks.join("\n")}
-                    onChange={(e) =>
-                      edit({ checks: e.target.value.split("\n") })
-                    }
-                  />
-                </label>
+                <ScopeFields
+                  plan={plan}
+                  edit={edit}
+                  project={preview.project}
+                />
               </fieldset>
             );
           })}
@@ -338,21 +353,7 @@ export function Batch({
             prerequisite’s changes to start dependent work. Downloads and
             publishing require separate approval.
           </Note>
-          <Button
-            busy={busy}
-            onClick={() =>
-              approve(
-                scopes.map(({ key, plan }) => ({
-                  key,
-                  plan: {
-                    body: plan.body,
-                    files: lines(plan.files.join("\n")),
-                    checks: lines(plan.checks.join("\n")),
-                  },
-                })),
-              )
-            }
-          >
+          <Button busy={busy} onClick={() => approve(scopes.map(cleanScope))}>
             <CircleCheck />
             Approve &amp; queue {scopes.length}{" "}
             {scopes.length === 1 ? "task" : "tasks"}

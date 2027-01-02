@@ -107,6 +107,7 @@ export function ProjectsButton({ label }: { label?: string }) {
 }
 export const CurrentProject = createContext<Project | undefined>(undefined);
 export function ProjectSelect({
+  preferred: preferredId,
   preferCurrent,
   scope,
   use,
@@ -115,6 +116,7 @@ export function ProjectSelect({
   compact,
   selected,
 }: {
+  preferred?: string;
   preferCurrent?: boolean;
   scope?: Scope;
   use?: (repo: Repository, p: Project) => void;
@@ -155,7 +157,11 @@ export function ProjectSelect({
   useEffect(() => {
     const preferred =
       preferCurrent &&
-      list.find((p) => p.id === current?.id && (!scope || linked.includes(p)));
+      list.find(
+        (p) =>
+          p.id === (preferredId ?? current?.id) &&
+          (!scope || linked.includes(p)),
+      );
     const candidate =
       preferred || (linked.length === 1 ? linked[0] : undefined);
     if (!tried.current && candidate && !disabled && !selected && !open)

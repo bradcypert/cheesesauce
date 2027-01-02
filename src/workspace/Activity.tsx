@@ -18,7 +18,15 @@ export function activity(list: Task[]) {
     );
 }
 type Entries = ReturnType<typeof activity>;
+type Decisions = {
+  id: string;
+  title: string;
+  feature: string;
+  reason: string;
+  open: () => void;
+}[];
 export function ActivityButton({
+  decisions = [],
   entries,
   open,
   compact = false,
@@ -26,6 +34,7 @@ export function ActivityButton({
   entries: Entries;
   open: () => void;
   compact?: boolean;
+  decisions?: Decisions;
 }) {
   const pending = useMissed();
   const groups = ["Needs you", "Running", "Queued"].map((group) => ({
@@ -33,7 +42,14 @@ export function ActivityButton({
     titles: entries
       .filter((e) => e.item.group === group)
       .map((e) => e.item.title)
-      .concat(group === "Needs you" ? pending.map((r) => r.recipe.title) : []),
+      .concat(
+        group === "Needs you"
+          ? [
+              ...pending.map((r) => r.recipe.title),
+              ...decisions.map((d) => d.title),
+            ]
+          : [],
+      ),
   }));
   return (
     <button
@@ -67,6 +83,7 @@ export function ActivityButton({
   );
 }
 export function ActivityPanel({
+  decisions = [],
   entries,
   limit,
   act,
@@ -75,6 +92,7 @@ export function ActivityPanel({
   close,
 }: {
   combine: () => void;
+  decisions?: Decisions;
   entries: Entries;
   limit: number;
   act: TaskBridge["act"];
@@ -131,7 +149,9 @@ export function ActivityPanel({
               <b>
                 {entries.filter((e) => g === "All" || e.item.group === g)
                   .length +
-                  (g === "All" || g === "Needs you" ? pending.length : 0)}
+                  (g === "All" || g === "Needs you"
+                    ? pending.length + decisions.length
+                    : 0)}
               </b>
             </button>
           ))}
@@ -143,7 +163,25 @@ export function ActivityPanel({
       </div>
       <div className="i-scroll activity-rows" key={filter}>
         {(filter === "All" || filter === "Needs you") && <Missed />}
-        {!entries.length && !pending.length && (
+        {(filter === "All" || filter === "Needs you") &&
+          decisions.map((d) => (
+            <div className="activity-row" key={d.id}>
+              <button
+                className="activity-link"
+                onClick={() => {
+                  close();
+                  d.open();
+                }}
+              >
+                <span className="activity-meta">
+                  {d.feature} · Review prerequisites
+                </span>
+                <strong>{d.title}</strong>
+                <span>{d.reason}</span>
+              </button>
+            </div>
+          ))}
+        {!entries.length && !pending.length && !decisions.length && (
           <p>
             No active tasks or pending decisions. Approved plans will appear
             here.
@@ -155,7 +193,7 @@ export function ActivityPanel({
           if (!rows.length)
             return filter === g &&
               entries.length &&
-              !(g === "Needs you" && pending.length) ? (
+              !(g === "Needs you" && (pending.length || decisions.length)) ? (
               <p key={g}>
                 {g === "Needs you"
                   ? "No tasks need your attention."

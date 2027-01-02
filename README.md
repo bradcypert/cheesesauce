@@ -10,12 +10,24 @@ Ordinary chat sends prompts and selected text files to OpenAI. It accepts up to 
 
 Manage accounts and plan usage from **Connection settings**. OpenAI determines eligibility, limits, and model access. There is no fallback to API-key billing. The subscription connection follows OpenAI’s [local application sign-in flow](https://developers.openai.com/siwc/token-sharing-open-source) and [Codex integration](https://developers.openai.com/siwc/token-sharing-open-source/codex-app-server). Check [preview limitations](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations) before changing distribution or enabling additional tools.
 
+## Start with a goal
+
+Choose **New** or press **Ctrl/Cmd+Shift+N**. Describe the outcome in your own words. For example, “Help me decide how to explain a breaking change to our users” or “Make the command line and desktop app read the same report.”
+
+- **No project** is the default, even inside a project. Keep it for independent work or choose up to 12 saved projects. You can change this later. **Manage projects** lets you connect an existing checkout.
+- **Save for later** keeps your goal on this desktop. **Talk it through** sends the goal and any selected project names to the displayed agent. The discussion can use your brief and previous replies. Selecting projects shares no repository files, local paths, project memory or tracker records.
+- If the answer or document is all you need, choose **Finish**. Return through **New** or **Ideas** to look it up and **Reopen work**. No repository is required.
+- With one project, **Draft one task** opens a local task form filled from the brief. Check the branch and scope before asking for a plan. The brief stays available in Ideas.
+- For larger goals, choose **Draft plan** and **Break into tasks**. With multiple projects, review the project assigned to each task, then choose **Review projects**. **Save as feature** pins each default branch. **Plan remaining tasks** saves and opens the [shared approval preview](#approve-the-remaining-tasks-together). You decide when to inspect code and when to approve local work.
+
+The arrow beside **New** opens the direct shortcuts. **Ctrl/Cmd+N** still starts a conversation.
+
 ## Work inside a project
 
 Open **Overview → Manage projects** or use the settings button beside **All work**. Save a checkout, review its checks and optionally link a GitHub repository or Linear team. Choose the project in the switcher above **New**. Returning to a project restores its own view and list filters. The switcher shows checkout paths when names repeat.
 
 - **Overview** shows decisions, runs and recent work. **Conversations**, **Issues**, **Tasks**, **Pull requests** and **Features** narrow the list. A shared feature appears in each participating project. Choose **All work** for unassigned work and cross-project triage.
-- **New** starts a conversation, issue, local task or local diff review. In a conversation, use **Preview** to inspect the project snapshot before sharing code. Selecting a project leaves running tasks alone and sends no code to an agent.
+- Use the arrow beside **New** to start a conversation, idea, issue, local task or local diff review. In a conversation, use **Preview** to inspect the project snapshot before sharing code. Selecting a project leaves running tasks alone and sends no code to an agent.
 - **Home** and **Find work** span projects. **Activity** counts tasks across projects, including those queued or running. The project overview also includes other decisions, such as incoming reviews. Look for **Last opened** to see where you left off. Each row keeps its specific next action.
 
 ### Find your next task
@@ -119,7 +131,7 @@ Run `npm run test:projects` with the six tools installed to exercise a trial and
 | Goal | Next step |
 | --- | --- |
 | Fix one thing | Choose **One task** → **Preview task**. Edit the goal and acceptance criteria. **Save for later** creates a local task. **Save & draft plan** also asks the selected agent for a plan. You review it before coding starts. |
-| Coordinate several tasks | Choose **Feature** → **Plan a feature** for linked tasks with individual plan approvals. For one batch approval, choose **Start with a brief**. Review the idea and included messages before saving or asking the agent. |
+| Coordinate several tasks | Choose **Feature** → **Plan a feature** to break the work into tasks. **Plan remaining tasks** opens one approval preview for the whole breakdown. Choose **Start with a brief** if you want to refine the idea first. |
 | Keep tasks and issue drafts together | Choose **Tasks & drafts** → **Preview work**. Select the items to keep and choose a repository or team for each draft. **Save selected** keeps them locally. Retry failed items individually. Review each draft for private information in Issues before publishing. |
 
 **Source session** returns to the discussion. A saved task can also start planning later from Home with **Draft plan**. Planning reads committed code at the saved revision. Confirm the starting point when the checkout moved or the discussion included local edits. Cancelling that confirmation leaves the task saved.
@@ -128,7 +140,7 @@ The picker previews up to 100 changed files totaling 2 MB. Selected edits must f
 
 ## Develop an idea before you have a repository
 
-1. Choose **Ideas** in the sidebar or **New → Idea**. Describe a problem, a rough example or a goal. From an open conversation, optionally select up to 12 messages. **Save for later** stores the idea locally. **Develop with agent** also sends the idea and selected text to your connected agent.
+1. Choose **Ideas** in the sidebar or **More ways to start → Idea**. Describe a problem, a rough example or a goal. From an open conversation, optionally select up to 12 messages. **Save for later** stores the idea locally. **Develop with agent** also sends the idea and selected text to your connected agent.
 2. Answer one focused question at a time or edit the **Brief** directly. You can leave questions open, record decisions and exclude work. The agent highlights changed fields. Use **Undo** to restore the previous version before making more edits. If you edit while the agent is replying, compare the suggestion with your saved version before applying it.
 3. Choose **Draft plan**. Review the approach, tradeoffs, risks and success criteria. Enter one outcome per line. Ask for revisions in the discussion or edit directly. Confirm that the plan still fits if you change the brief.
 4. Choose **Break into tasks**. Review 1–12 tasks. Select a task to edit its acceptance criteria, choose the outcomes it covers and mark only the tasks whose code it needs. Each dependency requires a reason. Cover every outcome and remove dependency cycles before implementation. Return to **Ideas** to resume later.
@@ -136,17 +148,25 @@ The picker previews up to 100 changed files totaling 2 MB. Selected edits must f
 6. **Approve & queue** authorizes local work for this batch with the displayed agent and scopes. Independent tasks enter the coding queue. Review each diff, send feedback and choose **Accept locally** to unlock dependent work on the exact accepted changes. A changed plan, checkout or prerequisite can hold affected work for review. The existing restart, overlap and download controls still apply. One-task ideas use the individual task’s delivery controls.
 7. Use **Source idea** from a task or feature to revisit the original discussion and approved brief. After approval, revise remaining work in the feature workspace. Testing the combined result, publishing tracker updates, commits, pushes and PRs remain separate decisions.
 
-Ideas are stored on this desktop under the current provider account. A project is optional until implementation. The first implementation batch uses one saved checkout and the idea’s agent. No project memory, chat attachments or repository content are added automatically to the initial brainstorming conversation.
+Ideas are stored on this desktop under the current provider account. A project is optional until implementation. Direct approval uses one saved checkout and the idea’s agent. After **Connect project**, choose **Plan remaining tasks** for the shared preview and per-task agents. To assign multiple repositories first, choose **Save as feature** → **Edit feature**. No project memory, chat attachments or repository content are added automatically to the initial brainstorming conversation.
 
 ## Plan and deliver a feature
 
 1. From a repository discussion, choose **Turn into work** → **Feature**, select the messages to share and choose **Plan a feature**. Edit the proposed outcome, tasks, acceptance criteria and checks. Add a prerequisite with a reason, or link a compatible existing task. **Save feature** stores the breakdown locally. Saving makes no tracker updates and starts no coding runs.
-2. Open **Features** or find the feature on **Home**. Select a task to see what it needs and what it unlocks. **Plan task** opens the task planner. Approve each task individually. Independent tasks use the normal coding queue.
+2. Open **Features** or find the feature on **Home**. Select a task to see what it needs and what it unlocks. Choose **Plan task** for individual approval or **Plan remaining tasks** for a single approval across the feature. Independent tasks use the normal coding queue.
 3. **Accept locally** unlocks dependent tasks before merge. Review any overlapping inputs, then inspect **View inherited code** before drafting the next plan. Each task's review shows its contribution against the inherited files. Use **Feature** to see the cumulative diff. If a prerequisite changes, review the new input and rebuild affected tasks. Previous work remains available in Task activity.
 4. Once all contributions are accepted, choose **Test feature** to review the complete diff and run the combined checks with approval. For an early subset use **Test together** and select prerequisites first. Keep results local or choose a delivery strategy in **Edit feature** before delivery starts.
 5. **One combined PR** uses the combined review. **Separate task PRs** lets independent tasks ship first. Refresh PR status and update your local target branch after prerequisite PRs merge. Choose **Prepare separate branch** to inspect merged inputs and reconcile any differences. Run the checks on the new review. Each commit, push and draft PR still needs separate approval. **Refresh PRs** updates the feature with available CI, merge and release evidence.
 
 A single-repository feature spans 2–12 tasks from one checkout, account and base commit. Selected local edits can inform the discussion but stay outside the starting code. The desktop keeps inherited trees reachable under local Git refs in `refs/cheesesauce/inputs/`. It uses new worktrees for execution and delivery. Separate PRs target the original named branch, so keep that branch up to date locally. Transfer changes made only in the combined review back to the relevant source tasks before separate delivery.
+
+### Approve the remaining tasks together
+
+1. Choose **Plan remaining tasks** from the breakdown or a saved feature. Check the ready and waiting counts. Drafts, linked tasks, earlier approvals and existing reviews stay on their current path. If the checkout is missing, save it in **Projects** and return to the feature.
+2. Choose **Inspect repository** or **Inspect repositories**. The feature’s agent separately reads each pinned commit. It receives the feature goal, that repository’s remaining tasks, eligible paths, configured checks and requested code excerpts. Uncommitted edits stay out.
+3. Review the proposal by repository. Choose **Edit** on a task to change the agent, implementation, editable paths or extra checks. Required project checks stay in place. For a dependency in another repository, choose whether to pause for text references after local acceptance. Use **Review batch** to return to the summary.
+4. Choose **Approve** with the displayed task count. This covers every remaining task’s local implementation and checks. Cancelling leaves the feature saved. If a checkout, setup or existing plan has changed since inspection, inspect again. Downloads, integration checks, tracker updates and delivery still need separate approval.
+5. Review each result and choose **Accept locally** to release its dependents. Open **Task activity** to review changed prerequisites or pick references. Tasks inherit accepted code only within their own repository. Other repositories receive only the reference text you explicitly select and approve.
 
 ### Plan from existing issues
 
@@ -154,7 +174,7 @@ A single-repository feature spans 2–12 tasks from one checkout, account and ba
 2. **Find related issues** searches one page of open issues. Inspect up to 20 candidate titles before choosing **Suggest related issues**. The agent sees your guidance and the issue identifiers and titles. Read each suggestion and choose **Include** to add it. You can skip discovery entirely.
 3. Select any comments you want from the first page of discussion. **Preview agent context** shows the selected issue descriptions, comments and guidance. Choose **Draft feature**, then edit the breakdown, answer questions in the guidance field or ask for a revision. Review both versions before replacing your edits. Changing the selected source material asks you to reset the breakdown.
 4. Open **Coverage** and switch between issues and tasks. Check the quoted evidence and decide whether each issue is fully or partially covered, supplies context or should be deferred. A task can serve several issues. Only explicit code dependencies block execution. Unmapped work stays local and still counts toward feature verification.
-5. Choose a trusted checkout and branch. Confirm the checkout for Linear or a different GitHub origin. **Save feature** pins the reviewed commit and creates a local feature with links to the existing issues. It creates no parent issue, issue drafts or worktrees. Open it from a source issue, **Features** or **Home**.
+5. Choose a trusted checkout and branch. Confirm the checkout for Linear or a different GitHub origin. **Save feature** pins the reviewed commit and creates a local feature with links to the existing issues. It creates no parent issue, issue drafts or worktrees. Choose **Plan remaining tasks** to save and go straight to the batch preview, or return from a source issue, **Features** or **Home**.
 
 **Issue coverage** tracks verified merges for the tasks mapped to each issue. **Review changes** shows changes in scope and affected work. Recheck the coverage or use **Plan local follow-up** for new requirements. Completion is proposed only for fully covered issues once every mapped contribution has merged. Preview and approve the updates you want. A tracker outage can hide the source snapshots until access is verified again. Saved local feature text and tasks remain on this device.
 
@@ -363,7 +383,7 @@ When you ask the issue assistant for help, it receives the instruction, relevant
 
 ## Start a local task
 
-Choose **New → Local task** or the plus beside **Tasks**. Enter a title and optional requirements, select a trusted local Git checkout and base branch, then choose **Draft plan**. This needs a connected agent and Git. It works without a Git remote, GitHub CLI, or Linear key. The task stays on this device, and planning sends the task description and relevant committed code to the selected agent. Continue with the same approval and review steps below.
+Choose **More ways to start → Local task** or the plus beside **Tasks**. Enter a title and optional requirements, select a trusted local Git checkout and base branch, then choose **Draft plan**. This needs a connected agent and Git. It works without a Git remote, GitHub CLI, or Linear key. The task stays on this device, and planning sends the task description and relevant committed code to the selected agent. Continue with the same approval and review steps below.
 
 To associate it with an issue later, open that issue and choose **Link task**. Select **Link** next to the task. **Linked tasks** lets you return to it or remove the link. The app verifies the issue and saves a local reference. Linking preserves the discussion, plan, approval and review, and sends no tracker update.
 
@@ -406,7 +426,7 @@ Open the task from **Home**, **Activity** or its feature. The review shows where
 - **Discuss the blocker.** Choose **Ask agent**, enter a question and optionally select up to eight files from the plan. **Preview context** shows the plan, recent discussion, run events, bounded diagnostics and up to the first 120 lines per selected file. Check the preview for sensitive content before sending. The agent can explain the failure or propose a plan change. The discussion is stored locally with the attempt. **Use as guidance** copies an answer into the next pass for editing. **Draft local follow-up** opens an editable local task without starting work.
 - **Amend the plan.** Review added and removed paths, changes to instructions and the order of offline checks. Expand **Review and edit full plan** to make corrections. **Approve changes & continue** applies the amendment to this task and runs one local pass. **Decline** keeps the existing files and plan. If the files change before approval, refresh the diff and request a fresh proposal.
 - **Try another approach.** From **Checkpoints**, compare a saved revision with the current files. **Create separate worktree** makes an isolated copy with the current plan. The original stays selected. Choose **Compare attempt → Use this attempt** to switch, then continue or rerun checks. Switching keeps both folders, clears acceptance and runs no agent or checks. Each attempt has its own feedback and results. Earlier attempts are visible in **Storage** and protected from batch cleanup.
-- **Resume a batch.** Choose **Accept locally** on the result you want. If an Ideas batch has a dependent task waiting on an amended prerequisite, open the feature, select the dependent and expand **Review changed prerequisites**. Confirm the accepted inputs and the dependent’s scope with **Approve inputs & queue task**. Independent tasks keep their existing approvals. For a changed feature breakdown or a conflict, use the feature’s existing replanning or conflict resolution controls.
+- **Resume a batch.** Choose **Accept locally** on the result you want. If a feature batch has a dependent task waiting on an amended prerequisite, open the feature, select the dependent and expand **Review changed prerequisites**. Confirm the accepted inputs and the dependent’s scope with **Approve inputs & queue task**. Independent tasks keep their existing approvals. For a changed feature breakdown or a conflict, use the feature’s existing replanning or conflict resolution controls.
 
 Recovery is available on the desktop for local coding tasks before delivery, including tasks from issues and Ideas. Scheduled routines, combined reviews and PR fixes keep their dedicated controls. Checkpoints contain Git-tracked and eligible non-ignored files. They exclude ignored dependencies and do not reproduce the index’s staged selection. Cheesesauce retains new agent snapshots through local Git references scoped to the worktree. Older snapshots may be unavailable if Git has already pruned them. Recovery never publishes changes.
 
@@ -416,7 +436,7 @@ Windows checks use a fresh [AppContainer](https://learn.microsoft.com/en-us/wind
 
 ## Review and request changes
 
-Open a task awaiting review, or choose **New → Local diff review** to start from your own changes. For an existing diff, select a trusted Git repository, a comparison branch and optional test commands. The app copies the current tracked and non-ignored untracked files into a new worktree and creates a local branch. The original checkout and staging area stay intact. Revisions to that copy can edit eligible files in the imported diff. Check the file list and commands in the confirmation dialog.
+Open a task awaiting review, or choose **More ways to start → Local diff review** to start from your own changes. For an existing diff, select a trusted Git repository, a comparison branch and optional test commands. The app copies the current tracked and non-ignored untracked files into a new worktree and creates a local branch. The original checkout and staging area stay intact. Revisions to that copy can edit eligible files in the imported diff. Check the file list and commands in the confirmation dialog.
 
 1. Click a line number to write feedback. Shift-click another number on the same side of the same hunk to extend the selection. **Add comment** saves a local draft. Use the file or thread counts to jump around. A typed comment survives switching views during this session. Add it to keep it across restarts.
 2. **AI review** starts a separate read-only agent request with eligible diff lines, the plan and check status. It accepts up to 400 KB of serialized context. Verify suggestions before acting on them. Findings start unchecked. The app keeps findings with invalid locations out of the diff.

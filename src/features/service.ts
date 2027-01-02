@@ -130,18 +130,19 @@ export class Features {
       throw Error("Include the original saved checkout and starting branch.");
     return { ...f, bindings };
   }
-  fromIdea(
+  async fromIdea(
     i: import("../ideas/model").Idea,
     root: string,
     base: Feature["base"],
     identity: string,
     plan: import("./model").Breakdown,
     project: import("../projects/model").Snapshot,
-    scopes: import("../ideas/model").Scope[],
+    scopes?: import("./approval").Scope[],
+    verify?: () => void,
   ) {
     if (this.records.some((f) => f.id === i.id))
       throw Error("This idea already has a feature.");
-    return this.save({
+    const record: Feature = {
       ...validateBreakdown(plan, true),
       id: i.id,
       root,
@@ -152,8 +153,59 @@ export class Features {
       account: i.account,
       model: i.model,
       source: { idea: i.id, message: 0, edits: 0, identity },
-      batch: { version: 1, ideaVersion: i.version, project, scopes, holds: [] },
+      batch: scopes
+        ? { version: 1, ideaVersion: i.version, project, scopes, holds: [] }
+        : undefined,
+    };
+    if (record.projects) {
+      const bound = await this.bind(record);
+      verify?.();
+      if (this.records.some((f) => f.id === i.id))
+        throw Error("This idea already has a feature.");
+      return this.save(bound);
+    }
+    return this.save(record);
+  }
+  async batchRepositories(f: Feature) {
+    if (!this.projects)
+      throw Error("Save the feature checkout in Projects first.");
+    if (f.projects) {
+      const current = await this.bind(f);
+      if (!same(current.bindings, f.bindings))
+        throw Error("Repository settings changed. Reopen the feature.");
+      return current.bindings!.map((b, i) => ({
+        ...b,
+        base: f.projects![i].base,
+      }));
+    }
+    const setup = await this.projects.resolve({
+      ...f,
+      checkoutIdentity: f.source.identity,
     });
+    if (!setup)
+      throw Error(
+        "Save this checkout in Projects first. Your feature is saved.",
+      );
+    const repo = await this.projects.checkout(f, setup.id, setup.version);
+    if (repo.root !== f.root || !repo.branches.some((b) => same(b, f.base)))
+      throw Error(
+        "The feature branch moved. Review its starting commit before batch approval.",
+      );
+    return [{ root: f.root, identity: f.source.identity, setup, base: f.base }];
+  }
+  async verifyBatchInputs(f: Feature, steps: Step[]) {
+    const required = new Set(
+      steps.flatMap((s) => parents(f, s).map((p) => p.key)),
+    );
+    const acceptedInputs = progress(f, this.list()).flatMap((row) =>
+      required.has(row.s.key) && row.ok ? [row.task!] : [],
+    );
+    await verifyInputs(acceptedInputs, acceptedInputs.map(input));
+  }
+  installBatch(f: Feature, batch: NonNullable<Feature["batch"]>) {
+    if (this.get(f.id) !== f || this.locked.has(f.id))
+      throw Error("The feature changed or is busy. Review the current batch.");
+    this.save({ ...f, batch, updated: Date.now() });
   }
   holdStep(f: Feature, key: string, reason: string, recheck?: number) {
     if (!f.batch || this.get(f.id) !== f || !this.store.saveFeature) return;
@@ -351,7 +403,7 @@ export class Features {
         f.batch.holds.some(
           (h) =>
             h.key === m.key &&
-            !(m.inputApproval === f.version && h.recheck === f.version),
+            !(m.inputApproval && m.inputApproval === h.recheck),
         ))
     )
       throw Error("The approved feature plan changed.");
@@ -434,21 +486,27 @@ export class Features {
       )
         throw Error("The feature changed. Reopen it.");
       if (f.batch) {
-        const holds = [...f.batch.holds];
+        const holds = f.batch.holds.map((h) => ({ ...h }));
         for (const step of next.steps) {
-          const chain = [...parents(next, step), step];
-          if (
-            !holds.some((h) => h.key === step.key) &&
-            (next.projects ||
-              chain.some((s) => {
-                const previous = f.steps.find((x) => x.key === s.key);
-                return !previous || spec(previous, f) !== spec(s, next);
-              }))
-          )
-            holds.push({
+          if (!f.batch.scopes.some((scope) => scope.key === step.key)) continue;
+          const changed = [...parents(next, step), step].some((s) => {
+            const previous = f.steps.find((x) => x.key === s.key);
+            return !previous || spec(previous, f) !== spec(s, next);
+          });
+          const hold = holds.find((h) => h.key === step.key);
+          if (changed) {
+            const invalid = {
               key: step.key,
               reason: "The approved scope or a prerequisite changed.",
-            });
+              recheck: undefined,
+            };
+            if (hold) Object.assign(hold, invalid);
+            else holds.push(invalid);
+          } else if (
+            hold?.recheck === f.version &&
+            !taskFor(f, step, this.list())
+          )
+            hold.recheck = next.version;
         }
         next.batch = { ...f.batch, holds };
       }

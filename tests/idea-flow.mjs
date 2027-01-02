@@ -14,7 +14,7 @@ export function ideaResponse(input) {
       },
     };
   }
-  if (prompt.includes("Read-only feasibility review of an idea")) {
+  if (prompt.includes("Read-only feasibility review of a feature")) {
     const data = JSON.parse(
       input
         .findLast((m) => m.role === "user")
@@ -24,7 +24,7 @@ export function ideaResponse(input) {
     if (!data.contents["calc.js"]) return { read: ["calc.js"] };
     return {
       differences: "Add a reader beside the counter.",
-      scopes: ["read", "diff"].map((key) => ({
+      scopes: data.document.steps.map(({ key }) => ({
         key,
         plan: {
           body: "Add diagnostics " + key,
@@ -63,6 +63,17 @@ export function ideaResponse(input) {
     };
   }
   if (!prompt.includes("You are helping develop an idea.")) return;
+  const coordinated = prompt.includes("Compare across both projects");
+  if (
+    coordinated &&
+    !prompt.includes("Develop a concrete approach") &&
+    !prompt.includes("Split the plan into")
+  )
+    return {
+      message: "We should coordinate the two projects.",
+      next: "plan",
+      patch: { title: "Coordinated reports" },
+    };
   if (prompt.includes("Split the plan into"))
     return {
       message: "Two tasks, with a parser first.",
@@ -70,6 +81,7 @@ export function ideaResponse(input) {
         steps: [
           {
             key: "read",
+            target: coordinated ? 1 : undefined,
             title: "Read reports",
             goal: "Load JSON reports.",
             criteria: "Read a valid report.",
@@ -78,6 +90,7 @@ export function ideaResponse(input) {
           },
           {
             key: "diff",
+            target: coordinated ? 2 : undefined,
             title: "Compare reports",
             goal: "Ignore ordering.",
             criteria: "Compare the same entries in different orders.",
@@ -108,6 +121,21 @@ export function ideaResponse(input) {
 export async function testIdeas(win) {
   const click = (name) =>
     win.getByRole("button", { name, exact: true }).click({ timeout: 15000 });
+  await click("New");
+  await win.getByLabel("Work goal").fill("Draft a release announcement");
+  await win.screenshot({ path: "release/new-work.png", scale: "css" });
+  await click("Save for later");
+  await click("Finish");
+  await win.getByText(/Finished. Your discussion/).waitFor();
+  await win.keyboard.press("Escape");
+  await click("Ideas");
+  await win
+    .locator(".id-row")
+    .filter({ hasText: "Draft a release announcement" })
+    .click();
+  await click("Reopen work");
+  await win.getByRole("button", { name: "Finish", exact: true }).waitFor();
+  await win.keyboard.press("Escape");
   await click("Ideas");
   await win
     .getByLabel("New idea", { exact: true })
@@ -158,9 +186,10 @@ export async function testIdeaBatch(win) {
   await win
     .getByLabel("Implementation project")
     .selectOption({ label: "Counter · main" });
+  await click("Plan remaining tasks");
   await click("Inspect repository");
   const approve = win.getByRole("button", {
-    name: "Approve & queue 2 tasks",
+    name: "Approve 2 tasks",
     exact: true,
   });
   await approve.waitFor({ timeout: 30000 });
@@ -249,8 +278,17 @@ export async function testIdeaBatch(win) {
   await click("Source idea");
   await click("Open feature");
   await win
-    .locator(".ft-split aside")
-    .getByRole("button", { name: /Compare reports/ })
+    .locator(".ft-summary")
+    .getByText("Compare diagnostics", { exact: true })
+    .waitFor();
+  await win
+    .getByRole("region", { name: "Feature workspace" })
+    .getByRole("button", { name: "Close panel" })
+    .click();
+  await click("Task activity");
+  await win
+    .getByRole("dialog", { name: "Task activity" })
+    .getByRole("button", { name: /Review prerequisites.*Compare reports/ })
     .click();
   await win.locator(".rc-dependency summary").click({ timeout: 18000 });
   await click("Approve inputs & queue task");

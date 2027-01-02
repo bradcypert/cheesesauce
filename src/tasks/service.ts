@@ -13,7 +13,7 @@ import { distribute } from "../features/planning";
 import { taskDependencies } from "../dependencies/task";
 import { verifyProject } from "../projects/runner";
 import { mergeChecks, projectChecks, setupCommands } from "../projects/model";
-import { Batches } from "../ideas/batch";
+import { Batches } from "../features/batch";
 import { Features } from "../features/service";
 import type { Feature } from "../features/model";
 import { Combinations, verifyCombined } from "../combine/service";
@@ -281,6 +281,7 @@ export class Tasks {
       () => this.list(),
       (t) => this.queue.stageApproved(t, options(t)),
       () => this.queue.dispatch(),
+      (f, choice) => this.agent(f, choice),
     );
     this.routines = new Routines(
       store,
@@ -448,6 +449,7 @@ export class Tasks {
     this.lastTick = undefined;
     this.routines.suspend();
     this.merges.changeAccount();
+    this.batches.changeAccount();
   }
   async recover() {
     this.queue.open();
@@ -544,7 +546,12 @@ export class Tasks {
     }
     this.notify();
   }
-  private agent(t: Task, choice = assigned(t)) {
+  private agent(
+    t: import("./types").Assignment & {
+      executor?: import("./types").Assignment;
+    },
+    choice = assigned(t),
+  ) {
     if (
       !this.agents.some(
         (p) => p.info().id === t.provider && p.info().active === t.account,
@@ -679,8 +686,15 @@ export class Tasks {
     }
     change(t, a);
     this.persist(t);
-    if (a.type === "accept" && t.feature?.batch)
-      await this.advanceIdea(t.feature.id);
+    if (a.type === "accept") {
+      for (const f of this.features.all()) {
+        if (
+          f.batch &&
+          (t.feature?.id === f.id || f.steps.some((s) => s.existing === t.id))
+        )
+          await this.batches.advance(f.id);
+      }
+    }
   }
   private async capture(t: Task) {
     try {
@@ -1109,6 +1123,12 @@ export class Tasks {
         limit: this.limit,
         routines: this.routines.list(),
       };
+    if (
+      a.type === "inspectFeature" ||
+      a.type === "cancelFeatureInspection" ||
+      a.type === "approveFeature"
+    )
+      return this.batches.handle(a);
     if (a.type === "approveDependency") return this.batches.release(a);
     if (a.type === "featureMerges") return this.merges.handle(a);
     if (

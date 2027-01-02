@@ -185,6 +185,8 @@ function App() {
   const [idea, openIdea] = useState<
     IdeaStart & { account: string; provider: string }
   >();
+  const startWork = () =>
+    active && model ? openIdea({ ...owner, work: true }) : show(true);
   const visitIdeas = (id?: string) =>
     active && model
       ? openIdea({
@@ -200,6 +202,8 @@ function App() {
         })
       : show(true);
   const features = useFeatures({
+    activityOpen,
+    acceptances: tasks.acceptances,
     idea: visitIdeas,
     homeVisible: home && !pull && !task,
     book,
@@ -862,6 +866,11 @@ function App() {
       if (document.querySelector('dialog[open],[role="dialog"]') && !settings)
         return;
       if ((e.ctrlKey || e.metaKey) && !settings && !provider?.welcome) {
+        if (e.shiftKey && e.key.toLowerCase() === "n") {
+          e.preventDefault();
+          startWork();
+          return;
+        }
         if (e.shiftKey && e.key.toLowerCase() === "p" && active) {
           e.preventDefault();
           ws.find("Projects");
@@ -973,12 +982,14 @@ function App() {
   );
   const activityControl = active && (
     <ActivityButton
+      decisions={features.decisions}
       compact={!panel}
       entries={entries}
       open={() => displayActivity(true)}
     />
   );
   const create = {
+    work: startWork,
     idea: () => visitIdeas(),
     session: () => go(),
     issue: () => capture("create"),
@@ -1631,7 +1642,7 @@ function App() {
           toggle={() => toggle(!panel)}
           quick={
             <>
-              <button onClick={create.idea}>New idea</button>
+              <button onClick={startWork}>Start new work</button>
               <button onClick={create.session}>Start a conversation</button>
               <button onClick={() => capture("create")}>New issue</button>
               <button
@@ -1664,9 +1675,14 @@ function App() {
             projects={projects}
             project={project?.id}
             start={idea}
+            task={(title, body, project) => {
+              if (!screens.stack.leave()) return;
+              openIdea(undefined);
+              tasks.prepare({ followUp: { title, body, project } });
+            }}
             close={() => openIdea(undefined)}
-            feature={async (id) => {
-              await features.fromBacklog(id);
+            feature={async (id, batch) => {
+              await features.fromBacklog(id, batch);
               openIdea(undefined);
             }}
           />
@@ -1684,6 +1700,7 @@ function App() {
       )}
       {activityOpen && active && (
         <ActivityPanel
+          decisions={features.decisions}
           entries={entries.map(({ task, item }) => ({
             task,
             item: withComment(item, book),

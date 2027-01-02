@@ -369,6 +369,62 @@ export async function testExplore(app, win, requests) {
   );
   await selectProject("Counter");
   assert.equal(await messageBox.inputValue(), "Counter question");
+  const beforeWork = requests.length;
+  await button("New").click();
+  await win.getByLabel("Work goal").fill("Export the report from both apps");
+  await button("Choose projects · No project").click();
+  const options = win.getByRole("dialog", { name: "Choose projects" });
+  await options.getByRole("button", { name: /^Counter/ }).click();
+  await options.getByRole("button", { name: /^Report CLI/ }).click();
+  await button("Use 2 projects").click();
+  await win.screenshot({ path: "release/new-work-projects.png", scale: "css" });
+  await button("Save for later").click();
+  await button("Choose projects · 2 projects").waitFor();
+  await win.keyboard.press("Escape");
+  await button("Ideas").click();
+  await win
+    .locator(".id-row")
+    .filter({ hasText: "Export the report from both apps" })
+    .click();
+  await button("Choose projects · 2 projects").click();
+  await options.getByRole("button", { name: /^Counter/ }).click();
+  await button("Use 1 project").click();
+  await button("Draft one task").click();
+  const setup = win.getByRole("dialog", { name: "New local task" });
+  await setup
+    .locator(".t-repo")
+    .filter({ hasText: /report-cli$/ })
+    .waitFor({ timeout: 6000 });
+  assert.equal(
+    await setup.getByLabel("Task title").inputValue(),
+    "Export the report from both apps",
+  );
+  await win.keyboard.press("Escape");
+  assert.equal(requests.length, beforeWork);
+  await button("New").click();
+  await win.getByLabel("Work goal").fill("Compare across both projects");
+  await button("Choose projects · No project").click();
+  await options.getByRole("button", { name: /^Counter/ }).click();
+  await options.getByRole("button", { name: /^Report CLI/ }).click();
+  await button("Use 2 projects").click();
+  await button("Talk it through").click();
+  await button("Plan this work").click({ timeout: 20000 });
+  await button("Break into tasks").click({ timeout: 20000 });
+  await button("Review projects").click({ timeout: 20000 });
+  const details = win.getByRole("dialog", { name: "Work details" });
+  await details.getByText("Report CLI", { exact: true }).waitFor();
+  await win.screenshot({ path: "release/work-assignments.png", scale: "css" });
+  await details.getByRole("button", { name: "Plan remaining tasks" }).click();
+  const shared = win.getByRole("dialog", { name: "Plan remaining tasks" });
+  await shared.getByText("2 to approve").waitFor({ timeout: 10000 });
+  await shared.getByRole("button", { name: "Cancel" }).click();
+  await win
+    .getByRole("region", { name: "Feature workspace" })
+    .getByRole("button", { name: "Close panel" })
+    .click();
+  console.log(
+    "Saved independent work, switched projects, drafted a single task and handed a multi-project discussion to feature approval.",
+  );
   await button("Conversations").click();
   await rows.filter({ hasText: "How does the counter work?" }).click();
   console.log(
@@ -418,7 +474,30 @@ export async function testExplore(app, win, requests) {
   await win
     .getByLabel("Task repository")
     .selectOption({ label: "Report CLI · develop" });
-  await button("Save feature").click();
+  await button("Plan remaining tasks").click();
+  const batch = win.getByRole("dialog", { name: "Plan remaining tasks" });
+  await batch.getByText("3 to approve").waitFor();
+  await button("Inspect repositories").click();
+  await button("Approve 3 tasks").waitFor({ timeout: 30000 });
+  await batch.getByRole("button", { name: /^Shared CSV writer/ }).click();
+  await batch
+    .getByRole("textbox", { name: "Implementation", exact: true })
+    .fill("Keep the header stable.");
+  await batch.getByRole("button", { name: /^CLI export/ }).click();
+  await batch.getByLabel(/Pause before starting/).check();
+  await button("Review batch").click();
+  await batch.getByText("Keep the header stable.").waitFor();
+  await batch.getByText(/Pause for reference selection/).waitFor();
+  await win.screenshot({ path: "release/feature-batch.png", scale: "css" });
+  await batch.getByRole("button", { name: /^Shared CSV writer/ }).click();
+  assert.equal(
+    await batch
+      .getByRole("textbox", { name: "Implementation", exact: true })
+      .inputValue(),
+    "Keep the header stable.",
+  );
+  await batch.getByRole("button", { name: "Cancel" }).click();
+  await button("Plan remaining tasks").waitFor();
   await button("Integration & delivery").waitFor();
   await selectProject("Report CLI");
   await messageBox.waitFor();

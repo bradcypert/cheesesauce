@@ -22,6 +22,7 @@ import {
   type Breakdown,
 } from "../src/features/model";
 import { input } from "../src/combine/types";
+import { waitingFor } from "../src/features/approval";
 import { repositoryIdentity } from "../src/explore/repository";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -2453,7 +2454,12 @@ async function featureFixture(
     });
     return tasks.list().find((x) => x.id === r.id)!;
   }
-  async function implement(task: Task, file: string, edit: object) {
+  async function implement(
+    task: Task,
+    file: string,
+    edit: object,
+    accept = true,
+  ) {
     const plan = { files: [file], body: "Test", checks: [] };
     responses.splice(
       0,
@@ -2474,12 +2480,13 @@ async function featureFixture(
     await f.settle();
     assert.equal(task.phase, "review", task.error ?? task.run?.reason);
     assert.ok(task.revision?.patch, task.error);
-    await tasks.handle({
-      type: "accept",
-      id: task.id,
-      tree: task.revision.tree,
-      serial: task.review!.serial,
-    });
+    if (accept)
+      await tasks.handle({
+        type: "accept",
+        id: task.id,
+        tree: task.revision.tree,
+        serial: task.review!.serial,
+      });
     return task;
   }
   return { ...f, saved, request, prepare, implement, feature: () => feature };
@@ -6367,4 +6374,593 @@ test("recovery runs a separate attempt from a prior checkpoint, preserves the or
   assert.equal(current().review!.threads[0].text, "Original note");
   assert.equal(current().revision!.tree, second.revision!.tree);
   assert.equal(current().review!.accepted, undefined);
+});
+
+async function featureBatchFixture(
+  t: import("node:test").TestContext,
+  multi = false,
+  agents: AgentProvider[] = [],
+) {
+  const f = await featureFixture(t, exportPlan, agents);
+  const { tasks, request, feature, git, saved, responses } = f;
+  const root = feature().root;
+  const roots = [root];
+  if (multi) {
+    const client = path.join(path.dirname(root), "batch-client");
+    git(root, "clone", "--local", root, client);
+    roots.push(client);
+  }
+  const projects = await Promise.all(
+    roots.map(async (root, i) => {
+      const id = randomUUID(),
+        name = i ? "Client" : "API";
+      saved.push({
+        id,
+        name,
+        root,
+        identity: await repositoryIdentity(root),
+        origin: await originStamp(root),
+        branch: "main",
+        version: 1,
+        targets: [],
+        links: [],
+        trials: [],
+        updated: 0,
+      });
+      return { id, name, version: 1, base: feature().base, reason: "" };
+    }),
+  );
+  if (multi) {
+    const plan = {
+      ...exportPlan,
+      projects,
+      steps: exportPlan.steps.map((s, i) => ({
+        ...s,
+        project: projects[i % 2].id,
+      })),
+    };
+    await tasks.handle({ type: "editFeature", ...request, plan });
+    request.version++;
+  }
+  const inspect = async (...groups: string[][]) => {
+    responses.splice(
+      0,
+      responses.length,
+      ...groups.flatMap((keys) => [
+        { read: ["main.js"] },
+        {
+          differences: "Verified base",
+          scopes: keys.map((key) => ({
+            key,
+            plan: { body: "Build " + key, files: [key + ".js"], checks: [] },
+          })),
+        },
+      ]),
+    );
+    const { batchPreview: p } = await tasks.handle({
+      type: "inspectFeature",
+      ...request,
+    });
+    return {
+      type: "approveFeature" as const,
+      ...request,
+      ticket: p!.ticket,
+      scopes: p!.repositories.flatMap((r) => r.scopes),
+    };
+  };
+  const run = (turn: Turn) => {
+    const path = JSON.parse(turn.text.split("\n").at(-1)!).plan.files[0];
+    turn.onText(
+      JSON.stringify({ edits: [{ path, create: "// " + path + "\n" }] }),
+    );
+  };
+  const find = (key: string) =>
+    tasks.list().find((t) => t.feature?.key === key)!;
+  return { ...f, inspect, run, find };
+}
+
+test("feature approval checks the entire preview and keeps a manually prepared prerequisite untouched", async (t) => {
+  const {
+    tasks,
+    request,
+    prepare,
+    inspect,
+    implement,
+    find,
+    settle,
+    responses,
+    run,
+    feature,
+  } = await featureBatchFixture(t);
+  const stale = await inspect(["writer", "desktop", "cli", "compare"]);
+  const writer = await prepare("writer");
+  await assert.rejects(tasks.handle(stale), /changed/);
+  assert.equal(tasks.list().length, 1);
+  await implement(
+    writer,
+    "writer.js",
+    {
+      path: "writer.js",
+      create: "writer\n",
+    },
+    false,
+  );
+  const prior = structuredClone(writer);
+  const a = await inspect(["desktop", "cli", "compare"]);
+  assert.equal(feature().batch, undefined);
+  await assert.rejects(
+    tasks.handle({ ...a, scopes: a.scopes.slice(1) }),
+    /every/,
+  );
+  const bad = structuredClone(a);
+  bad.scopes[0].plan.files = ["../untrusted"];
+  await assert.rejects(tasks.handle(bad), /relative/);
+  const clicks = await Promise.allSettled([tasks.handle(a), tasks.handle(a)]);
+  assert.equal(clicks.filter((x) => x.status === "fulfilled").length, 1);
+  assert.deepEqual(writer, prior);
+  assert.equal(tasks.list().length, 1);
+  responses.push(run, run);
+  await tasks.handle({ type: "accept", ...at(writer) });
+  await settle();
+  assert.equal(tasks.list().length, 3);
+  assert.equal(find("desktop").feature?.start, writer.revision!.tree);
+  assert.equal(find("cli").phase, "review", find("cli").queue?.reason);
+  await assert.rejects(tasks.handle({ ...a, ...request }), /remaining|changed/);
+});
+
+test("feature approval separates repository inspection, inherited code and explicit reference recovery", async (t) => {
+  const { tasks, feature, inspect, find, prompts, responses, run, settle } =
+    await featureBatchFixture(t, true);
+  const a = await inspect(["writer", "cli"], ["desktop", "compare"]);
+  assert.doesNotMatch(prompts[1], /Implement desktop|Keep my edits/);
+  assert.doesNotMatch(prompts[3], /Implement cli|Keep my edits/);
+  responses.push(run, run, run);
+  await tasks.handle({
+    ...a,
+    scopes: a.scopes.map((s) => ({
+      ...s,
+      reviewReferences: s.key === "desktop",
+    })),
+  });
+  await settle();
+  const writer = find("writer");
+  assert.equal(writer.phase, "review", writer.queue?.reason);
+  await tasks.handle({ type: "accept", ...at(writer) });
+  await settle();
+  assert.equal(find("cli").feature?.start, writer.revision!.tree);
+  assert.equal(find("desktop"), undefined);
+  const f = feature(),
+    step = f.steps[1];
+  assert.equal(f.batch!.holds[0].key, "desktop");
+  const consumer = progress(f, tasks.list()).find(
+    (r) => r.s.key === "desktop",
+  )!;
+  assert.equal(consumer.blocked.length, 0);
+  assert.equal(
+    waitingFor(consumer, f.batch!.scopes),
+    "Waiting for reference selection",
+  );
+  assert.equal(waitingFor(consumer, a.scopes), undefined);
+  const release = dependencyApproval(f, step, tasks.list());
+  const reference = (
+    await tasks.handle({
+      type: "featureReference",
+      feature: f.id,
+      version: f.version,
+      key: step.key,
+      input: input(writer),
+      path: "writer.js",
+    })
+  ).reference!;
+  await assert.rejects(
+    tasks.handle({
+      ...release,
+      references: [{ ...reference, text: "changed" }],
+    }),
+    /reference/,
+  );
+  await tasks.handle({ ...release, references: [reference] });
+  await settle();
+  const desktop = find("desktop");
+  assert.equal(desktop.phase, "review", desktop.queue?.reason);
+  assert.equal(desktop.project!.id, f.projects![1].id);
+  assert.equal(desktop.feature?.start, undefined);
+  assert.equal(existsSync(path.join(desktop.folder, "writer.js")), false);
+  assert.match(prompts.at(-1)!, /writer.js/);
+  await assert.rejects(tasks.handle(release), /held/);
+});
+test("feature approval rejects a moved checkout before queuing anything", async (t) => {
+  const { tasks, inspect, git, root, feature } = await featureBatchFixture(t);
+  const a = await inspect(["writer", "desktop", "cli", "compare"]);
+  git(
+    root,
+    "-c",
+    "user.name=Test",
+    "-c",
+    "user.email=test@example.invalid",
+    "commit",
+    "--allow-empty",
+    "-m",
+    "moved",
+  );
+  await assert.rejects(tasks.handle(a), /branch moved/);
+  assert.equal(tasks.list().length, 0);
+  assert.equal(feature().batch, undefined);
+});
+
+test("feature approval keeps a linked draft manual and holds changed inputs for review across restart", async (t) => {
+  const {
+    tasks,
+    request,
+    feature,
+    inspect,
+    implement,
+    run,
+    responses,
+    service,
+  } = await featureBatchFixture(t);
+  const id = randomUUID(),
+    f = feature();
+  await tasks.defer(
+    id,
+    f.root,
+    f.base,
+    { ...workspace, model: "test" },
+    "Writer",
+    "Existing work",
+    { session: "source", message: 0, edits: 0, identity: f.source.identity },
+  );
+  const writer = tasks.list()[0];
+  const plan = structuredClone(exportPlan);
+  plan.steps = plan.steps.slice(0, 2);
+  plan.steps[0].existing = id;
+  await tasks.handle({ type: "editFeature", ...request, plan });
+  request.version++;
+  const a = await inspect(["desktop"]);
+  await tasks.handle(a);
+  assert.equal(writer.version, 0);
+  assert.equal(writer.feature, undefined);
+  assert.equal(tasks.list().length, 1);
+  await implement(writer, "writer.js", {
+    path: "writer.js",
+    create: "existing writer\n",
+  });
+  assert.equal(tasks.list().length, 1);
+  const reopened = service();
+  await reopened.recover();
+  const record = reopened.features.get(f.id);
+  assert.equal(record.batch!.holds[0]?.key, "desktop");
+  const release = dependencyApproval(record, record.steps[1], reopened.list());
+  responses.push(run);
+  await reopened.handle(release);
+  for (let i = 0; i < 1500 && reopened.busy; i++) await wait(20);
+  assert.equal(reopened.list().length, 2);
+  const desktop = reopened.list().find((x) => x.feature)!;
+  assert.equal(desktop.phase, "review", desktop.queue?.reason);
+  assert.equal(desktop.feature?.start, writer.revision!.tree);
+  await assert.rejects(reopened.handle(release), /held/);
+});
+
+test("feature approval adds only new work and retains earlier waiting approvals across restart", async (t) => {
+  const {
+    tasks,
+    request,
+    feature,
+    inspect,
+    run,
+    responses,
+    service,
+    settle,
+    find,
+  } = await featureBatchFixture(t);
+  const a = await inspect(["writer", "desktop", "cli", "compare"]);
+  responses.push(run);
+  await tasks.handle(a);
+  await settle();
+  const writer = structuredClone(find("writer"));
+  const plan = structuredClone(exportPlan);
+  plan.steps.push({ ...plan.steps[0], key: "guide", title: "Guide" });
+  await tasks.handle({ type: "editFeature", ...request, plan });
+  request.version++;
+  const additions = await inspect(["guide"]);
+  responses.push(run);
+  await tasks.handle(additions);
+  await settle();
+  assert.equal(feature().batch!.scopes.length, 5);
+  assert.equal(feature().batch!.holds.length, 0);
+  assert.equal(find("guide").feature?.batch, 2);
+  assert.deepEqual(find("writer"), writer);
+  const reopened = service();
+  await reopened.recover();
+  responses.push(run, run);
+  await reopened.handle({
+    type: "accept",
+    ...at(reopened.list().find((x) => x.id === writer.id)!),
+  });
+  for (let i = 0; i < 1500 && reopened.busy; i++) await wait(20);
+  assert.equal(reopened.list().length, 4);
+  assert.equal(reopened.features.get(request.feature).batch!.holds.length, 0);
+  assert.equal(
+    reopened.list().find((x) => x.feature?.key === "desktop")?.feature?.batch,
+    1,
+  );
+});
+test("feature approval can start from an Idea without granting the original inspection permission to run", async (t) => {
+  const { tasks, call, split, ref, approve, responses } = await preparedIdea(t);
+  const { feature } = await call({
+    ...ref(split),
+    type: "saveFeature",
+    project: "desktop",
+    projectVersion: 1,
+  });
+  const f = tasks.features.get(feature!);
+  assert.equal(f.source.idea, split.id);
+  assert.equal(f.batch, undefined);
+  await assert.rejects(call(approve), /already/);
+  responses.push(
+    { read: ["main.js"] },
+    { differences: "Reviewed", scopes: approve.scopes },
+  );
+  const result = await tasks.handle({
+    type: "inspectFeature",
+    feature: f.id,
+    version: f.version,
+  });
+  assert.equal(result.batchPreview!.repositories[0].scopes.length, 3);
+  assert.equal(tasks.list().length, 0);
+});
+
+test("feature approval cancels inspection, drops the previous preview and ignores a late agent response", async (t) => {
+  const { tasks, request, inspect, responses, feature } =
+    await featureBatchFixture(t);
+  const previous = await inspect(["writer", "desktop", "cli", "compare"]);
+  const started = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<void>();
+  responses.push(async (turn: Turn) => {
+    started.resolve();
+    await finish.promise;
+    turn.onText(JSON.stringify({ read: ["main.js"] }));
+  });
+  const pending = tasks.handle({ type: "inspectFeature", ...request });
+  await started.promise;
+  await assert.rejects(tasks.handle(previous), /inspection/);
+  await tasks.handle({ type: "cancelFeatureInspection", ...request });
+  finish.resolve();
+  await assert.rejects(pending, /abort/i);
+  await assert.rejects(tasks.handle(previous), /preview/);
+  assert.equal(feature().batch, undefined);
+  assert.equal(tasks.list().length, 0);
+});
+
+test("feature approval validates all selected agents before dispatch and preserves the feature owner", async (t) => {
+  const executor = { provider: "claude", account: "team", model: "sonnet" };
+  let calls = 0;
+  const alternate = {
+    info: () => ({
+      id: "claude",
+      active: "team",
+      models: [{ id: "sonnet" }],
+      capabilities: { readOnly: true },
+    }),
+    run: async (turn: Turn) => {
+      calls++;
+      turn.onText(
+        JSON.stringify({
+          edits: [{ path: "writer.js", create: "// writer\n" }],
+        }),
+      );
+    },
+  } as unknown as AgentProvider;
+  const { tasks, feature, inspect, find, settle, service } =
+    await featureBatchFixture(t, false, [alternate]);
+  const a = await inspect(["writer", "desktop", "cli", "compare"]);
+  await assert.rejects(
+    tasks.handle({
+      ...a,
+      scopes: a.scopes.map((s) =>
+        s.key === "compare"
+          ? { ...s, executor: { ...executor, account: "other" } }
+          : s,
+      ),
+    }),
+    /Reconnect/,
+  );
+  assert.equal(tasks.list().length, 0);
+  assert.equal(feature().batch, undefined);
+  await tasks.handle({
+    ...a,
+    scopes: a.scopes.map((s) => (s.key === "writer" ? { ...s, executor } : s)),
+  });
+  await settle();
+  const writer = find("writer");
+  assert.equal(writer.phase, "review", writer.queue?.reason);
+  assert.equal(calls, 1);
+  assert.equal(writer.provider, feature().provider);
+  assert.deepEqual(service().list()[0].executor, executor);
+});
+
+test("new work stays independent through discussion, finish and reopen without a checkout or task", async (t) => {
+  const { call, create, ref, saved, prompts, responses, tasks } =
+    await ideaFixture(t);
+  saved.length = 0;
+  const initial = (
+    await call({
+      type: "create",
+      text: "Write an announcement",
+      model: "test",
+      projects: [],
+    })
+  ).idea!;
+  assert.deepEqual(initial.scope, []);
+  assert.equal(prompts.length, 0);
+  responses.splice(0, responses.length, {
+    message: "Here is a draft.",
+    next: "finish",
+    patch: { decisions: "Keep it short." },
+  });
+  const draft = (
+    await call({ ...ref(initial), type: "ask", section: "brief", text: "" })
+  ).idea!;
+  assert.equal(draft.suggestion, "finish");
+  assert.equal(draft.finished, undefined);
+  assert.match(prompts[0], /"projects":\[\]/);
+  const finished = (await call({ ...ref(draft), type: "finish" })).idea!;
+  assert.equal(
+    (await call({ type: "list" })).rows!.find((r) => r.id === finished.id)
+      ?.stage,
+    "Finished",
+  );
+  await assert.rejects(
+    call({ ...ref(finished), type: "ask", section: "plan", text: "" }),
+    /Reopen/,
+  );
+  const reopened = (
+    await create().handle(workspace, { type: "reopen", ...ref(finished) })
+  ).idea!;
+  assert.equal(reopened.finished, false);
+  assert.deepEqual(reopened.messages, finished.messages);
+  assert.equal(reopened.paper.decisions, "Keep it short.");
+  assert.equal(tasks.list().length, 0);
+  assert.deepEqual(tasks.features.all(), []);
+});
+
+test("new work shares only selected project names and validates scope changes before saving", async (t) => {
+  const { call, ref, idea, saved, responses, prompts, tasks, root } =
+    await ideaFixture(t);
+  saved.push({
+    ...saved[0],
+    id: "docs",
+    root: "unavailable",
+    name: "Reference manual",
+  });
+  for (const projects of [
+    ["missing"],
+    ["docs", "docs"],
+    Array(13).fill("docs"),
+  ])
+    await assert.rejects(
+      call({ type: "scope", ...ref(idea), projects }),
+      /project/,
+    );
+  const named = (
+    await call({ type: "scope", ...ref(idea), projects: ["docs"] })
+  ).idea!;
+  assert.equal(named.project, "docs");
+  responses.splice(0, responses.length, {
+    message: "Which audience?",
+    patch: {},
+  });
+  const updated = (
+    await call({ type: "ask", section: "brief", text: "", ...ref(named) })
+  ).idea!;
+  assert.match(prompts[0], /"projects":\["Reference manual"\]/);
+  assert.ok(!prompts[0].includes(root));
+  assert.doesNotMatch(prompts[0], /unavailable|main\.js|Keep my edits|"Test"/);
+  await assert.rejects(
+    call({ type: "scope", ...ref(named), projects: [] }),
+    /changed/,
+  );
+  const detached = (
+    await call({ type: "scope", ...ref(updated), projects: [] })
+  ).idea!;
+  assert.equal(detached.project, undefined);
+  assert.deepEqual(detached.scope, []);
+  assert.deepEqual(detached.messages, updated.messages);
+  assert.equal(tasks.list().length, 0);
+});
+
+test("new work maps tasks across projects, preserves assignments when reordered and pins a feature only on request", async (t) => {
+  const { call, ref, idea, saved, git, root, responses, tasks, create } =
+    await ideaFixture(t);
+  const cli = path.join(path.dirname(root), "work-cli");
+  git(root, "clone", "--local", root, cli);
+  saved.push({
+    ...saved[0],
+    id: "cli",
+    name: "CLI",
+    root: cli,
+    identity: await repositoryIdentity(cli),
+    origin: await originStamp(cli),
+  });
+  const scoped = (
+    await call({ type: "scope", ...ref(idea), projects: ["desktop", "cli"] })
+  ).idea!;
+  const steps = ["read", "display"].map((key, n) => ({
+    key,
+    title: key,
+    goal: "Implement " + key,
+    criteria: "Test " + key,
+    target: n + 1,
+    covers: [1],
+    needs: n ? [{ key: "read", reason: "Match the format" }] : [],
+  }));
+  responses.splice(
+    0,
+    responses.length,
+    {
+      message: "Ready",
+      patch: { approach: "Coordinate reports", success: "Match output" },
+    },
+    { message: "Bad", patch: { steps: [{ ...steps[0], target: 3 }] } },
+    { message: "Two tasks", patch: { steps } },
+  );
+  const plan = (
+    await call({ type: "ask", ...ref(scoped), section: "plan", text: "" })
+  ).idea!;
+  await assert.rejects(
+    call({ type: "ask", ...ref(plan), section: "tasks", text: "" }),
+    /selected projects/,
+  );
+  const split = (
+    await call({ type: "ask", ...ref(plan), section: "tasks", text: "" })
+  ).idea!;
+  assert.equal(readiness(split), undefined);
+  await assert.rejects(
+    call({
+      type: "saveFeature",
+      project: "desktop",
+      projectVersion: 1,
+      ...ref(split),
+    }),
+    /across/,
+  );
+  const reordered = (
+    await call({ type: "scope", projects: ["cli", "desktop"], ...ref(split) })
+  ).idea!;
+  assert.deepEqual(
+    reordered.paper.steps.map((s) => s.target),
+    [2, 1],
+  );
+  assert.match(readiness(reordered)!, /plan/);
+  const confirmed = (await call({ type: "confirmPlan", ...ref(reordered) }))
+    .idea!;
+  const ready = (await call({ type: "confirmTasks", ...ref(confirmed) })).idea!;
+  const projects = ready.scope!.map((p) => ({ id: p.id, version: 1 }));
+  const action = { type: "createFeature" as const, ...ref(ready), projects };
+  await assert.rejects(
+    call({ ...action, projects: [...projects].reverse() }),
+    /selected projects/,
+  );
+  await assert.rejects(
+    call({ ...action, projects: projects.map((p) => ({ ...p, version: 2 })) }),
+    /project|settings/i,
+  );
+  assert.deepEqual(tasks.features.all(), []);
+  const result = await call(action);
+  const f = tasks.features.get(result.feature!);
+  assert.equal(f.source.idea, idea.id);
+  assert.equal(f.bindings?.length, 2);
+  assert.equal(f.root, cli);
+  assert.deepEqual(
+    f.steps.map((s) => s.project),
+    ["desktop", "cli"],
+  );
+  assert.equal(f.steps[1].needs[0].key, "read");
+  assert.equal(f.batch, undefined);
+  assert.equal(tasks.list().length, 0);
+  assert.equal(
+    (await create().handle(workspace, { type: "open", id: idea.id })).feature,
+    f.id,
+  );
+  await assert.rejects(call(action), /already/);
 });
